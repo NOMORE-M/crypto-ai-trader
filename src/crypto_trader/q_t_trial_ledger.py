@@ -24,6 +24,7 @@ TRIAL_PARTITIONS = (
     "unseen_instrument_test",
 )
 FALSE_ALERT_UNIT = "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+FAMILY_FALSE_ALERT_BUDGET_PER_DAY = Decimal("0.1")
 
 PartitionName = Literal[
     "train",
@@ -33,6 +34,7 @@ PartitionName = Literal[
     "temporal_test",
     "unseen_instrument_test",
 ]
+OwnerLane = Literal["W1", "W2", "SHARED"]
 TrialKind = Literal[
     "METHODOLOGY",
     "MODEL_FORM",
@@ -109,6 +111,7 @@ class TrialPartition:
     iso_weeks: tuple[tuple[int, int], ...] = ()
     start_at: datetime | None = None
     end_at: datetime | None = None
+    point_in_time_input_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         if self.name not in TRIAL_PARTITIONS:
@@ -157,6 +160,15 @@ class TrialPartition:
             raise TrialLedgerError("Partition start_at must precede end_at.")
         object.__setattr__(self, "start_at", start)
         object.__setattr__(self, "end_at", end)
+        if self.point_in_time_input_fingerprint is not None:
+            object.__setattr__(
+                self,
+                "point_in_time_input_fingerprint",
+                _required_text(
+                    self.point_in_time_input_fingerprint,
+                    "point_in_time_input_fingerprint",
+                ),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +177,9 @@ class TrialRegistration:
 
     study_id: str
     trial_id: str
+    issue_number: int
+    issue_url: str
+    owner_lane: OwnerLane
     candidate_id: str
     parameterisation_id: str
     trial_kind: TrialKind
@@ -192,6 +207,8 @@ class TrialRegistration:
     feature_transform_fingerprint: str | None
     calibration_method: str
     class_support_policy_id: str
+    report_template_id: str
+    calibrator_artifact_id: str | None
     partitions: tuple[TrialPartition, ...]
     dependence_group_id: str
     finalist_eligible: bool = True
@@ -202,6 +219,7 @@ class TrialRegistration:
         text_fields = (
             "study_id",
             "trial_id",
+            "issue_url",
             "candidate_id",
             "parameterisation_id",
             "candidate_formula_version",
@@ -217,6 +235,7 @@ class TrialRegistration:
             "entry_gate",
             "calibration_method",
             "class_support_policy_id",
+            "report_template_id",
             "dependence_group_id",
         )
         for field_name in text_fields:
@@ -225,11 +244,32 @@ class TrialRegistration:
                 field_name,
                 _required_text(getattr(self, field_name), field_name),
             )
+        if (
+            isinstance(self.issue_number, bool)
+            or not isinstance(self.issue_number, int)
+            or self.issue_number < 1
+        ):
+            raise TrialLedgerError("issue_number must be a positive integer.")
+        if self.owner_lane not in {"W1", "W2", "SHARED"}:
+            raise TrialLedgerError("owner_lane must be W1, W2 or SHARED.")
+        if self.trial_kind not in {
+            "METHODOLOGY", "MODEL_FORM", "FEATURE", "CALIBRATION",
+            "ALERT_POLICY", "SCALING", "ABLATION", "DIAGNOSTIC",
+        }:
+            raise TrialLedgerError("Unknown trial_kind.")
+        if self.registration_basis not in {
+            "ISSUE_TEXT_PRE_REGISTERED",
+            "PROSPECTIVE_PRE_REGISTERED",
+            "RETROSPECTIVE_IMPORT",
+        }:
+            raise TrialLedgerError("Unknown registration_basis.")
         if self.false_alert_unit != FALSE_ALERT_UNIT:
             raise TrialLedgerError("False-alert rate must use unique physical Q episodes per day.")
         budget = self.false_alert_budget_per_day
-        if not isinstance(budget, Decimal) or not budget.is_finite() or budget < 0:
-            raise TrialLedgerError("false_alert_budget_per_day must be a finite non-negative Decimal.")
+        if not isinstance(budget, Decimal) or not budget.is_finite():
+            raise TrialLedgerError("false_alert_budget_per_day must be a finite Decimal.")
+        if budget != FAMILY_FALSE_ALERT_BUDGET_PER_DAY:
+            raise TrialLedgerError("The family false-alert budget is frozen at 0.1 unique episodes/day.")
         object.__setattr__(self, "preregistered_at", _utc(self.preregistered_at, "preregistered_at"))
         cutoff = _optional_utc(self.training_data_cutoff, "training_data_cutoff")
         object.__setattr__(self, "training_data_cutoff", cutoff)
@@ -242,6 +282,12 @@ class TrialRegistration:
             object.__setattr__(self, "model_version", _required_text(version or "", "model_version"))
             if cutoff is None:
                 raise TrialLedgerError("A model artifact requires a training_data_cutoff.")
+        if self.calibrator_artifact_id is not None:
+            object.__setattr__(
+                self,
+                "calibrator_artifact_id",
+                _required_text(self.calibrator_artifact_id, "calibrator_artifact_id"),
+            )
         if self.feature_transform_fingerprint is not None:
             object.__setattr__(
                 self,
@@ -326,6 +372,11 @@ class TrialOutcome:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "trial_id", _required_text(self.trial_id, "trial_id"))
+        if self.disposition not in {
+            "COMPLETED", "RETAINED", "NULL", "REJECTED", "FAILED", "ABANDONED",
+            "DUPLICATE", "SYNTHETIC_ONLY", "SUPERSEDED", "NOT_EVALUABLE",
+        }:
+            raise TrialLedgerError("Unknown trial disposition.")
         object.__setattr__(self, "recorded_at", _utc(self.recorded_at, "recorded_at"))
         object.__setattr__(self, "summary", _required_text(self.summary, "summary"))
         if self.evidence_ref is not None:
@@ -429,8 +480,15 @@ def _registry_fingerprint(registrations: Sequence[TrialRegistration]) -> str:
 def register_trial(ledger: TrialLedger, registration: TrialRegistration) -> TrialLedger:
     """Append one frozen registration; edits require a new trial ID."""
 
-    if ledger.finalist_freeze is not None or ledger.validation_accesses or ledger.holdout_accesses:
-        raise TrialLedgerError("The registered trial set is already frozen or exposed.")
+    if (
+        ledger.finalist_freeze is not None
+        or ledger.validation_accesses
+        or ledger.holdout_accesses
+        or ledger.outcomes
+    ):
+        raise TrialLedgerError(
+            "Register the complete trial set before recording any outcome or exposure."
+        )
     if any(item.trial_id == registration.trial_id for item in ledger.registrations):
         raise TrialLedgerError("trial_id already exists; register a new attempt with a new ID.")
     if ledger.study_id is not None and ledger.study_id != registration.study_id:
@@ -485,6 +543,47 @@ def _outcome_for(ledger: TrialLedger, trial_id: str) -> TrialOutcome:
     return outcome
 
 
+def _assert_paired_registration_population(
+    registrations: Sequence[TrialRegistration],
+) -> None:
+    """Require identical row, episode and time manifests across candidate trials."""
+
+    if len(registrations) < 2:
+        raise TrialLedgerError("Paired comparison requires at least two registrations.")
+    reference = registrations[0]
+    for candidate in registrations[1:]:
+        scalar_fields = (
+            "study_id",
+            "event_population_id",
+            "label_version",
+            "label_config_fingerprint",
+            "horizon_tau_scope",
+            "primary_metric",
+            "false_alert_budget_per_day",
+            "false_alert_unit",
+            "selection_rule",
+        )
+        if any(getattr(candidate, name) != getattr(reference, name) for name in scalar_fields):
+            raise TrialLedgerError(
+                "Paired trials must share the same event, label, H/tau and objective contract."
+            )
+        for left, right in zip(reference.partitions, candidate.partitions, strict=True):
+            left_identity = (
+                left.name, left.manifest_id, left.row_ids, left.episode_ids,
+                left.utc_days, left.iso_weeks, left.start_at, left.end_at,
+                left.point_in_time_input_fingerprint,
+            )
+            right_identity = (
+                right.name, right.manifest_id, right.row_ids, right.episode_ids,
+                right.utc_days, right.iso_weeks, right.start_at, right.end_at,
+                right.point_in_time_input_fingerprint,
+            )
+            if left_identity != right_identity:
+                raise TrialLedgerError(
+                    f"Paired trials must share exact {left.name} row/episode/time/input manifests."
+                )
+
+
 def record_validation_comparison(
     ledger: TrialLedger,
     trial_ids: Sequence[str],
@@ -509,6 +608,7 @@ def record_validation_comparison(
         if access_time < registration.preregistered_at:
             raise TrialLedgerError("Validation access cannot predate preregistration.")
         known.append(registration)
+    _assert_paired_registration_population(known)
     manifests = {
         next(part.manifest_id for part in item.partitions if part.name == "validation_audit")
         for item in known
@@ -549,6 +649,8 @@ def freeze_finalist(
         raise TrialLedgerError("Every registered trial needs a recorded disposition before freeze.")
     registration = _registration_for(ledger, trial_id)
     outcome = _outcome_for(ledger, trial_id)
+    if registration.report_template_id != report_template_id:
+        raise TrialLedgerError("Report template differs from its pre-registered identity.")
     if not registration.finalist_eligible or outcome.disposition not in {"COMPLETED", "RETAINED"}:
         raise TrialLedgerError("Only an eligible completed/retained trial can be the finalist.")
     freeze_time = _utc(frozen_at, "frozen_at")
@@ -629,6 +731,8 @@ def record_holdout_access(
         raise TrialLedgerError("Freeze the finalist and complete report template before test access.")
     if ledger.validation_state == "SEALED":
         raise TrialLedgerError("Validation must be audited once or explicitly marked consumed.")
+    if partition not in {"temporal_test", "unseen_instrument_test"}:
+        raise TrialLedgerError("Only a frozen temporal or unseen-instrument test can be opened.")
     expected = (
         freeze.temporal_test_manifest_id
         if partition == "temporal_test"
