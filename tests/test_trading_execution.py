@@ -4184,6 +4184,7 @@ async def test_trusted_protective_exit_linkage_failure_halts_before_fill_or_expi
             (instrument_key,),
         )
     module.store._connection.commit()
+    clock.advance(timedelta(seconds=31))
     before = _paper_money_snapshot(module)
 
     # An inconsistent trusted obligation must be retained and halted, never
