@@ -412,3 +412,72 @@ def test_support_gate_stays_not_evaluable_when_one_required_cell_is_missing() ->
     assert report.support_status == "NOT_EVALUABLE"
     assert report.not_evaluable_replication_count == 3
     assert "required_enabled_cell_unavailable" in report.support_reasons
+
+
+def test_seeded_monte_carlo_reference_report_is_emitted_for_vm_checkpoint(
+    capsys,
+) -> None:
+    """Expose a reproducible screening table in the owner's PASS-line output."""
+    scenarios = (
+        StressScenario("poisson", 10, 0.08),
+        StressScenario("poisson", 10, 0.12),
+        StressScenario("poisson", 20, 0.10),
+        StressScenario("gamma_poisson", 20, 0.12, weekly_fano=2.0),
+        StressScenario("negative_binomial", 20, 0.12, weekly_fano=4.0),
+        StressScenario("burst_markov", 20, 0.08),
+        StressScenario("symbol_cluster", 20, 0.12, weekly_fano=2.0),
+        StressScenario("poisson", 20, 0.12, week_allocation="extreme"),
+    )
+    report_rows = []
+    for index, scenario in enumerate(scenarios):
+        report = run_monte_carlo(
+            scenario,
+            replications=250,
+            bootstrap_draws=1_000,
+            seed=DEFAULT_SEED + 10_000 * index,
+        )
+        report_rows.append(
+            {
+                "dgp": scenario.dgp,
+                "weeks": scenario.week_count,
+                "days": report.complete_day_count,
+                "true_rate": scenario.true_rate_per_day,
+                "fano_parameter": scenario.weekly_fano,
+                "allocation": scenario.week_allocation,
+                "support_status": report.support_status,
+                "not_evaluable_rate": (
+                    report.not_evaluable_replication_count / report.replication_count
+                ),
+                "mean_sample_fano": report.mean_sample_weekly_fano,
+                "median_sample_fano": report.median_sample_weekly_fano,
+                "procedures": [
+                    {
+                        "name": item.name,
+                        "coverage": item.coverage,
+                        "coverage_ci_95": item.coverage_ci_95,
+                        "false_pass": item.false_pass_probability,
+                        "false_pass_ci_95": item.false_pass_ci_95,
+                        "false_reject": item.false_reject_probability,
+                        "false_reject_ci_95": item.false_reject_ci_95,
+                        "mean_bound_width": item.mean_bound_width,
+                        "median_bound_width": item.median_bound_width,
+                        "not_evaluable_rate": item.not_evaluable_rate,
+                    }
+                    for item in report.procedures
+                ],
+            }
+        )
+    summary = {
+        "seed": DEFAULT_SEED,
+        "replications": 250,
+        "bootstrap_draws": 1_000,
+        "family_budget_per_day": 0.1,
+        "scenarios": report_rows,
+        "scope": "synthetic reference slice, not full required_scenario_grid",
+    }
+    with capsys.disabled():
+        print(
+            "PASS: W2-495-MC-REPORT "
+            + json.dumps(summary, sort_keys=True, separators=(",", ":")),
+            flush=True,
+        )
