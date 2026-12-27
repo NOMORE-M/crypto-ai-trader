@@ -5978,6 +5978,7 @@ class LocalApplicationOrchestrator:
             self._protection_recovery_blocked_instruments = (
                 "<persisted-protection-recovery-state>",
             )
+        self._protection_recovery_pending_buy_instruments: tuple[str, ...] = ()
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -6873,7 +6874,11 @@ class LocalApplicationOrchestrator:
             for instrument in selected:
                 last_cursor = _application_instrument_key(instrument)
                 processed += 1
-                if self._protection_recovery_status == "unknown":
+                instrument_key = _application_instrument_key(instrument)
+                if (
+                    self._protection_recovery_status == "unknown"
+                    or instrument_key in self._protection_recovery_pending_buy_instruments
+                ):
                     skipped += 1
                     continue
                 try:
@@ -7848,6 +7853,7 @@ class LocalApplicationOrchestrator:
             )
             return True
         blocked = False
+        pending_buy_instruments: set[str] = set()
         for details in open_orders:
             request = details.request
             if request.side is not OrderSide.BUY or request.reduce_only:
@@ -7896,6 +7902,7 @@ class LocalApplicationOrchestrator:
                     raise LearningApplicationError(
                         "Open BUY does not match its durable protection intent."
                     )
+                pending_buy_instruments.add(instrument_key)
             except Exception as exc:
                 blocked = True
                 self._mark_protection_recovery_unknown(
@@ -7903,6 +7910,9 @@ class LocalApplicationOrchestrator:
                     exc,
                     cycle_id,
                 )
+        self._protection_recovery_pending_buy_instruments = tuple(
+            sorted(pending_buy_instruments)
+        )
         return blocked
 
     async def _ensure_protective_plan(
