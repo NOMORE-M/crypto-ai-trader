@@ -18,6 +18,7 @@ from .market_intelligence import Candle
 from .q_t_features import QTFeatureRow
 
 _ZERO = Decimal("0")
+_ONE = Decimal("1")
 _TARGET_FRACTION = Decimal("0.05")
 _STOP_FRACTION = Decimal("0.06")
 _FIVE_MINUTES = timedelta(minutes=5)
@@ -108,7 +109,11 @@ class QTOutcomeLabel:
                 raise QTLabelValidationError("excluded_record_metadata_invalid")
         else:
             raise QTLabelValidationError("unknown_label_status")
-        if (self.target_touch_lower_bound_at is None) != (self.target_touch_upper_bound_at is None):
+        if (
+            self.target_touch_lower_bound_at is None
+        ) != (
+            self.target_touch_upper_bound_at is None
+        ):
             raise QTLabelValidationError("target_touch_interval_bounds_incomplete")
         lower_value = self.target_touch_lower_bound_at
         upper_value = self.target_touch_upper_bound_at
@@ -141,6 +146,79 @@ def default_qt_tau_variants(
     selected_horizons = _validate_horizons(horizons)
     variants: dict[str, tuple[tuple[str, timedelta], ...]] = {}
     for horizon_name, horizon in selected_horizons:
+        if not horizon_name or horizon <= timedelta(0):
+            raise QTLabelValidationError("invalid_horizon_configuration")
+        candidates = (
+            ("primary_min_h3_15m", min(horizon / 3, _DEFAULT_TAU_CAP)),
+            ("horizon_third", horizon / 3),
+            *_FIXED_TAU_CANDIDATES,
+        )
+        selected: list[tuple[str, timedelta]] = []
+        seen_durations: set[timedelta] = set()
+        for tau_id, tau in candidates:
+            if tau <= timedelta(0) or tau >= horizon or tau in seen_durations:
+                continue
+            selected.append((tau_id, tau))
+            seen_durations.add(tau)
+        variants[horizon_name] = tuple(selected)
+    return MappingProxyType(variants)
+
+
+def build_qt_outcome_labels(
+    feature_row: QTFeatureRow,
+    future_candles: Sequence[Candle],
+    *,
+    q_episode_id: str,
+    available_at: datetime,
+    episode_start_feature_as_of: datetime,
+    horizons: Sequence[tuple[str, timedelta]] = DEFAULT_QT_HORIZONS,
+) -> QTLabelBuildResult:
+    """Build interval-censored labels using evaluator-supplied episode identity.
+
+    The full-grid Q-episode assembler owns the physical episode boundary and
+    must supply its exact q_episode_id and episode-start feature timestamp.
+    This row-level labeler never reconstructs a physical episode ID.
+
+    The first future candle opens exactly one millisecond after the inclusive
+    feature-candle close timestamp. The feature candle is never in the forward
+    path. Every horizon must have a complete, contiguous, valid 5m path before
+    any of its tau variants receives a state; incomplete evidence is excluded.
+    """
+    _validate_feature_row(feature_row)
+    q_episode_id = _validate_q_episode_id(q_episode_id)
+    feature_as_of = _aware_utc(feature_row.feature_as_of, "feature_as_of")
+    received_at = _aware_utc(available_at, "available_at")
+    if received_at < feature_as_of:
+        raise QTLabelValidationError("available_at_precedes_feature_as_of")
+    feature_available_at = _aware_utc(
+        feature_row.available_at,
+        "feature_row_available_at",
+    )
+    if received_at < feature_available_at:
+        raise QTLabelValidationError("available_at_precedes_feature_row_availability")
+
+    episode_start = _aware_utc(
+        episode_start_feature_as_of,
+        "episode_start_feature_as_of",
+    )
+    if episode_start > feature_as_of:
+        raise QTLabelValidationError("episode_start_after_feature_as_of")
+    if not _is_five_minute_open(episode_start + _ONE_MILLISECOND):
+        raise QTLabelValidationError("episode_start_not_5m_aligned")
+
+    selected_horizons = _validate_horizons(horizons)
+    tau_variants = default_qt_tau_variants(selected_horizons)
+    if not isinstance(future_candles, Sequence):
+        raise QTLabelValidationError("future_candles_must_be_a_sequence")
+
+    identity = feature_row.instrument_identity
+    anchor = feature_as_of + _ONE_MILLISECOND
+    if not _is_five_minute_open(anchor):
+        raise QTLabelValidationError("feature_as_of_not_5m_aligned")
+    records: list[QTOutcomeLabel] = []
+    exclusions: Counter[str] = Counter()
+
+    for horizon_name, horizon in selected_horizons:
         horizon_records, horizon_exclusions = _build_horizon_tau_labels(
             feature_row=feature_row,
             q_episode_id=q_episode_id,
@@ -160,7 +238,6 @@ def default_qt_tau_variants(
         labels=tuple(records),
         exclusions=MappingProxyType(dict(exclusions)),
     )
-
 
 
 def _build_horizon_tau_labels(
