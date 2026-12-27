@@ -169,7 +169,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BR
      git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh"; then
     if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
        VM_BRANCH_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
-       bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" w2/qt-labeler-restore-api-20261228 w2/partial-entry-protection-recovery-order-20261228 > /tmp/vm_test.log 2>&1; then
+       bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
       grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
       printf 'VM_COMMAND=COMPLETED\n'
     else
@@ -197,10 +197,11 @@ status-propagating pipeline. Do not clear/remove `/tmp/vm_test.log` after
 validation. The log is authoritative even when the summary filter finds no
 PASS/FAIL lines.
 
-- The listed batch explicitly validates main, the active W1 fail-closed
-  branch, W2's Q_t collection repair and W2's partial-entry protection PR.
-  Replace branch names only when the corresponding ready branch changes.
-  Always use `--no-merge`; validation is read-only.
+- For PR #509 acceptance, the listed batch validates the pinned main
+  baseline and the active W1 fail-closed branch only. W2 branches are
+  validated separately in their own lane and are not acceptance inputs for
+  this W1 infrastructure exception. Replace the W1 branch name only when
+  the active branch changes. Always use `--no-merge`; validation is read-only.
 - Tell the owner in one line: "Paste the output into both worker chats as
   `VM RESULTS:` at the start of the next task."
 - A fully green batch prints exact `PASS:` lines and `ALL_BRANCHES=PASS`.
