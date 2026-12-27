@@ -586,7 +586,6 @@ def _procedure_summary(
     truths: Sequence[float],
     point_rates: Sequence[float],
     budget: float,
-    support_evaluable: bool,
 ) -> ProcedureSummary:
     valid = [
         (upper, truth, point)
@@ -646,7 +645,10 @@ def run_monte_carlo(
     baseline_reasons = tuple(
         reason for reason, failed in (
             ("insufficient_complete_utc_days", scenario.week_count * 7 < 70),
-            ("insufficient_complete_calendar_week_clusters", scenario.week_count < MIN_COMPLETE_WEEKS),
+            (
+                "insufficient_complete_calendar_week_clusters",
+                scenario.week_count < MIN_COMPLETE_WEEKS,
+            ),
         )
         if failed
     )
@@ -718,25 +720,25 @@ def run_monte_carlo(
             "current_ewt1_week_bootstrap_plus_fano_poisson",
             "PROVISIONAL; observed-week Fano adjustment; full-week non-overlap bootstrap",
             False,
-            current_bounds, truths, point_rates, budget, support_evaluable,
+            current_bounds, truths, point_rates, budget,
         ),
         _procedure_summary(
             "two_week_circular_moving_block_sensitivity",
             "PROVISIONAL; circular two-week moving-block bootstrap plus same Fano-Poisson term",
             False,
-            moving_bounds, truths, point_rates, budget, support_evaluable,
+            moving_bounds, truths, point_rates, budget,
         ),
         _procedure_summary(
             "exact_homogeneous_poisson_garwood_sensitivity",
             "Exact one-sided 95% only under homogeneous independent Poisson episode counts",
             dgp_matches_poisson,
-            poisson_bounds, truths, point_rates, budget, support_evaluable,
+            poisson_bounds, truths, point_rates, budget,
         ),
         _procedure_summary(
             "arbitrary_dependence_distribution_free",
             "No non-trivial finite upper bound from finite exposure without further assumptions",
             False,
-            arbitrary_bounds, truths, point_rates, budget, False,
+            arbitrary_bounds, truths, point_rates, budget,
         ),
     )
     frequencies = {
@@ -753,7 +755,6 @@ def run_monte_carlo(
         complete_day_count=7 * scenario.week_count,
         complete_week_count=scenario.week_count,
         family_budget_per_day=budget,
-        support_status="EVALUABLE" if support_evaluable else "NOT_EVALUABLE",
         support_status=(
             "EVALUABLE" if not_evaluable_replications == 0
             else "NOT_EVALUABLE" if evaluable_replications == 0
@@ -802,6 +803,47 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
             scenarios.append(StressScenario("burst_markov", weeks, rate))
             scenarios.append(StressScenario("symbol_cluster", weeks, rate))
     return tuple(scenarios)
+
+
+
+def required_cell_overlap_scenarios(
+    *,
+    week_count: int = 20,
+    true_rate_per_day: float = 0.12,
+) -> tuple[StressScenario, ...]:
+    """Hold the physical episode process fixed while varying 28-cell overlap."""
+    return tuple(
+        StressScenario(
+            "poisson",
+            week_count,
+            true_rate_per_day,
+            cell_overlap=mode,
+        )
+        for mode in (
+            "perfect_positive",
+            "independent",
+            "negative_association",
+            "disjoint",
+        )
+    )
+
+
+def run_bootstrap_draw_sensitivity(
+    scenario: StressScenario,
+    *,
+    replications: int = 250,
+    seed: int = DEFAULT_SEED,
+) -> tuple[MonteCarloReport, MonteCarloReport]:
+    """Compare 2,000 and 10,000 resamples on identical outer simulation seeds."""
+    return tuple(
+        run_monte_carlo(
+            scenario,
+            replications=replications,
+            bootstrap_draws=draws,
+            seed=seed,
+        )
+        for draws in SENSITIVITY_BOOTSTRAP_DRAWS
+    )  # type: ignore[return-value]
 
 
 def monte_carlo_report_json(report: MonteCarloReport) -> str:
