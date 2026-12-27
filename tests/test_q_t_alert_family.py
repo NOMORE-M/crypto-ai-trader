@@ -456,7 +456,9 @@ def test_missing_enabled_cell_makes_union_not_evaluable_instead_of_a_zero_alert_
     assert "enabled_cell_unavailable" in " ".join(
         selection.union_selection.candidate_metrics[0].not_evaluable_reasons
     )
+    assert selection.union_selection.candidate_metrics[0].missing_cell_episode_count == 30
     assert selection.canonical_selection.status == "SELECTED"
+    assert selection.canonical_selection.candidate_metrics[0].missing_cell_episode_count == 0
 
 
 def test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once() -> None:
@@ -542,6 +544,10 @@ def test_validation_audit_rejects_changed_rows_after_selection() -> None:
 
     with pytest.raises(ValueError, match="Validation-audit rows changed"):
         audit_q_t_alert_family_policy(selection, changed, AUDIT_DAYS)
+
+    duplicated = (*audit, audit[0])
+    with pytest.raises(ValueError, match="duplicate-row count changed"):
+        audit_q_t_alert_family_policy(selection, duplicated, AUDIT_DAYS)
 
 
 def test_family_recall_threshold_is_selected_on_calibration_fit_and_audited_once() -> None:
