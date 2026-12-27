@@ -6711,14 +6711,21 @@ class LocalApplicationOrchestrator:
         try:
             try:
                 async with self._protective_exit_lock:
-                    protective_results = await self.trading.process_protective_exits()
+                    recovery_blocked = await self._recover_positive_long_protection(
+                        cycle_id
+                    )
+                    protective_results = await self.trading.process_protective_exits(
+                        advance_open_orders=not recovery_blocked
+                    )
                 protective_updates = len(protective_results)
-                portfolio = await self.trading.get_portfolio_snapshot()
-                if not portfolio.halted:
-                    for position in portfolio.positions:
-                        await self._ensure_protective_plan(position.instrument)
+                if recovery_blocked:
+                    errors += max(1, len(self._protection_recovery_blocked_instruments))
+                # Portfolio snapshots fetch quotes and update persisted marks. This
+                # must remain after protection recovery and its order-advance gate.
+                await self.trading.get_portfolio_snapshot()
             except Exception as exc:
                 errors += 1
+                self._protection_recovery_status = "unknown"
                 self._record_issue(cycle_id, "paper_position_maintenance", exc)
 
             instruments = await self.market.discover_instruments(
@@ -6939,6 +6946,9 @@ class LocalApplicationOrchestrator:
                 ]
                 if not directional_assessments:
                     continue
+                if self._protection_recovery_status == "unknown":
+                    skipped += 1
+                    continue
 
                 directions = {item.decision.direction for item in directional_assessments}
                 if len(directions) != 1:
@@ -7038,13 +7048,47 @@ class LocalApplicationOrchestrator:
                     if order is None:
                         skipped += 1
                         continue
+                    protection_intent = _ProtectiveRecoveryIntent(
+                        instrument_key=_application_instrument_key(instrument),
+                        client_order_id=order.client_order_id,
+                        submitted_at=submission_time,
+                        feature_as_of=best.features.as_of,
+                        forecast_generated_at=best.forecast.generated_at,
+                        inference_completed_at=best.inference_completed_at,
+                        horizon_name=best.decision.horizon.name,
+                        horizon_exit_at=horizon_exit_at,
+                        stop_loss_fraction=self.config.stop_loss_fraction,
+                        take_profit_fraction=self.config.take_profit_fraction,
+                        trailing_activation_fraction=self.config.trailing_activation_fraction,
+                        trailing_distance_fraction=self.config.trailing_distance_fraction,
+                        model_id=best.decision.model_id,
+                        model_version=best.decision.model_version,
+                        model_registry_status=best.forecast.model_registry_status,
+                    )
+                    # The exact strategy intent must be durable before the fill
+                    # transaction can commit a positive position.
+                    self.store.set_state_value(
+                        _protection_intent_state_key(instrument),
+                        protection_intent.to_json(),
+                        submission_time,
+                    )
                     self._update_decision_order_link(
                         cycle_id,
                         best,
                         order.client_order_id,
                         None,
                     )
-                    result = await self.trading.submit_order(order)
+                    try:
+                        result = await self.trading.submit_order(order)
+                    except Exception:
+                        self._protection_recovery_status = "unknown"
+                        self._protection_recovery_blocked_instruments = tuple(
+                            sorted(
+                                set(self._protection_recovery_blocked_instruments)
+                                | {_application_instrument_key(instrument)}
+                            )
+                        )
+                        raise
                     self._update_decision_order_link(
                         cycle_id,
                         best,
@@ -7060,16 +7104,19 @@ class LocalApplicationOrchestrator:
                         try:
                             await self._ensure_protective_plan(
                                 instrument,
-                                horizon_exit_at=horizon_exit_at,
+                                intent=protection_intent,
                             )
                         except Exception as exc:
                             errors += 1
-                            self._record_issue(
-                                cycle_id,
-                                "protective_plan",
-                                exc,
+                            self._mark_protection_recovery_unknown(
                                 _application_instrument_key(instrument),
+                                exc,
+                                cycle_id,
                             )
+                    else:
+                        self.store.delete_state_value(
+                            _protection_intent_state_key(instrument)
+                        )
                 except Exception as exc:
                     errors += 1
                     self._record_issue(
@@ -7341,12 +7388,12 @@ class LocalApplicationOrchestrator:
         interval = self.config.protective_exit_check_interval_seconds
         while not self._stop_event.is_set():
             try:
-                if (
-                    not self.trading.store.is_halted()
-                    and self.trading.store.list_exit_plans()
-                ):
+                if not self.trading.store.is_halted():
                     async with self._protective_exit_lock:
                         if not self._stop_event.is_set():
+                            await self._recover_positive_long_protection()
+                            # The independent monitor never advances ordinary BUY
+                            # orders; recovery is nevertheless mandatory before it polls.
                             await self.trading.process_protective_exits(
                                 advance_open_orders=False
                             )
@@ -7575,78 +7622,209 @@ class LocalApplicationOrchestrator:
             self.store.close()
             self._closed = True
 
+    def _mark_protection_recovery_unknown(
+        self,
+        instrument_key: str,
+        error: Exception,
+        cycle_id: str | None = None,
+    ) -> None:
+        blocked = set(self._protection_recovery_blocked_instruments)
+        blocked.add(instrument_key)
+        self._protection_recovery_blocked_instruments = tuple(sorted(blocked))
+        self._protection_recovery_status = "unknown"
+        if cycle_id is not None:
+            self._record_issue(
+                cycle_id,
+                "protection_recovery_unknown",
+                error,
+                instrument_key,
+            )
+        else:
+            self.logger.error(
+                "Protection recovery is UNKNOWN for %s (%s). Risk-increasing "
+                "orders and ordinary BUY refresh remain blocked.",
+                instrument_key,
+                type(error).__name__,
+            )
+
+    async def _recover_positive_long_protection(
+        self,
+        cycle_id: str | None = None,
+    ) -> bool:
+        """Restore every positive LONG plan without quote or order refresh side effects."""
+        blocked: set[str] = set()
+        try:
+            positions = self.trading.store.list_positions(self.config.quote_asset)
+        except Exception as exc:
+            self._mark_protection_recovery_unknown(
+                "<position-enumeration>",
+                exc,
+                cycle_id,
+            )
+            return True
+        for position in positions:
+            if position.quantity <= _ZERO:
+                continue
+            instrument_key = _application_instrument_key(position.instrument)
+            try:
+                await self._ensure_protective_plan(position.instrument)
+            except Exception as exc:
+                blocked.add(instrument_key)
+                self._mark_protection_recovery_unknown(
+                    instrument_key,
+                    exc,
+                    cycle_id,
+                )
+        if blocked:
+            self._protection_recovery_blocked_instruments = tuple(sorted(blocked))
+            self._protection_recovery_status = "unknown"
+        else:
+            self._protection_recovery_blocked_instruments = ()
+            self._protection_recovery_status = "ready"
+        return bool(blocked)
+
     async def _ensure_protective_plan(
         self,
         instrument: Instrument,
         *,
-        horizon_exit_at: datetime | None = None,
+        intent: _ProtectiveRecoveryIntent | None = None,
     ) -> None:
-        """Attach configured protection and optional forecast-window expiry."""
+        """Validate an existing plan or reconstruct one from the pre-submit intent."""
         position = await self.trading.get_position(instrument)
-        if position.quantity == _ZERO:
+        if position.quantity <= _ZERO:
             return
+        state_key = _protection_intent_state_key(instrument)
         current = await self.trading.get_exit_plan(instrument)
-        entry_price = position.average_entry_price
-        trailing_activation_price: Decimal | None = None
-        if self.config.trailing_activation_fraction is not None:
-            trailing_activation_price = (
-                entry_price * (_ONE + self.config.trailing_activation_fraction)
-                if position.quantity > _ZERO
-                else entry_price * (_ONE - self.config.trailing_activation_fraction)
-            )
         if current is not None:
-            # Only model-created positions receive a horizon expiry. Existing
-            # manually-opened/legacy positions keep their original no-expiry plan.
+            if current.quantity <= _ZERO or current.quantity > position.quantity:
+                raise LearningApplicationError(
+                    "Existing protective plan quantity is inconsistent with LONG inventory."
+                )
             if (
-                horizon_exit_at is not None
-                and (
-                    current.horizon_exit_at is None
-                    or horizon_exit_at < current.horizon_exit_at
-                )
+                current.stop_loss_price is None
+                and current.take_profit_price is None
+                and current.trailing_activation_price is None
+                and current.horizon_exit_at is None
             ):
-                await self.trading.tighten_horizon_exit_at(
-                    instrument,
-                    horizon_exit_at,
+                raise LearningApplicationError(
+                    "Existing protective plan has no executable exit instruction."
                 )
-                current = await self.trading.get_exit_plan(instrument)
-                assert current is not None
-            # Upgrade old stop-only plans without discarding their horizon expiry.
-            if trailing_activation_price is not None and current.trailing_activation_price is None:
-                await self.trading.set_exit_plan(
-                    instrument,
-                    quantity=min(current.quantity, abs(position.quantity)),
-                    stop_loss_price=current.stop_loss_price,
-                    take_profit_price=current.take_profit_price,
-                    trailing_activation_price=trailing_activation_price,
-                    trailing_distance_fraction=self.config.trailing_distance_fraction,
-                    horizon_exit_at=current.horizon_exit_at,
+            if (current.trailing_activation_price is None) != (
+                current.trailing_distance_fraction is None
+            ):
+                raise LearningApplicationError(
+                    "Existing protective plan has incomplete trailing configuration."
                 )
+            self.store.delete_state_value(state_key)
             return
-
-        stop_price: Decimal | None = None
-        target_price: Decimal | None = None
-        if position.quantity > _ZERO:
-            if self.config.stop_loss_fraction is not None:
-                stop_price = entry_price * (_ONE - self.config.stop_loss_fraction)
-            if self.config.take_profit_fraction is not None:
-                target_price = entry_price * (_ONE + self.config.take_profit_fraction)
-        else:
-            if self.config.stop_loss_fraction is not None:
-                stop_price = entry_price * (_ONE + self.config.stop_loss_fraction)
-            if self.config.take_profit_fraction is not None:
-                target_price = entry_price * (_ONE - self.config.take_profit_fraction)
-
-        if stop_price is None and target_price is None:
-            return
+        if intent is None:
+            serialized = self.store.get_state_value(state_key)
+            if serialized is None:
+                raise LearningApplicationError(
+                    "Original persisted forecast and protection intent is missing."
+                )
+            intent = _ProtectiveRecoveryIntent.from_json(serialized)
+        await self._validate_recovery_intent(instrument, position, intent)
+        entry_price = position.average_entry_price
+        stop_price = (
+            entry_price * (_ONE - intent.stop_loss_fraction)
+            if intent.stop_loss_fraction is not None else None
+        )
+        target_price = (
+            entry_price * (_ONE + intent.take_profit_fraction)
+            if intent.take_profit_fraction is not None else None
+        )
+        trailing_price = (
+            entry_price * (_ONE + intent.trailing_activation_fraction)
+            if intent.trailing_activation_fraction is not None else None
+        )
         await self.trading.set_exit_plan(
             instrument,
-            quantity=abs(position.quantity),
+            quantity=position.quantity,
             stop_loss_price=stop_price,
             take_profit_price=target_price,
-            trailing_activation_price=trailing_activation_price,
-            trailing_distance_fraction=self.config.trailing_distance_fraction,
-            horizon_exit_at=horizon_exit_at,
+            trailing_activation_price=trailing_price,
+            trailing_distance_fraction=intent.trailing_distance_fraction,
+            horizon_exit_at=intent.horizon_exit_at,
         )
+        restored = await self.trading.get_exit_plan(instrument)
+        if restored is None or restored.quantity != position.quantity:
+            raise LearningApplicationError(
+                "Recovered protective plan was not persisted at actual LONG quantity."
+            )
+        if (
+            restored.stop_loss_price != stop_price
+            or restored.take_profit_price != target_price
+            or restored.trailing_activation_price != trailing_price
+            or restored.trailing_distance_fraction != intent.trailing_distance_fraction
+            or restored.horizon_exit_at != intent.horizon_exit_at
+        ):
+            raise LearningApplicationError(
+                "Persisted protective plan differs from original strategy intent."
+            )
+        self.store.delete_state_value(state_key)
+
+    async def _validate_recovery_intent(
+        self,
+        instrument: Instrument,
+        position: PaperPosition,
+        intent: _ProtectiveRecoveryIntent,
+    ) -> None:
+        """Prove the intent belongs to this exact positive inventory and its fills."""
+        if intent.instrument_key != _application_instrument_key(instrument):
+            raise LearningApplicationError(
+                "Protection recovery intent instrument identity does not match."
+            )
+        details = await self.trading.get_order_details(intent.client_order_id)
+        if details is None:
+            raise LearningApplicationError(
+                "Persisted entry order for protection recovery is unavailable."
+            )
+        request = details.request
+        result = details.result
+        if (
+            request.instrument != instrument
+            or request.side is not OrderSide.BUY
+            or request.reduce_only
+            or request.client_order_id != intent.client_order_id
+            or request.created_at != intent.submitted_at
+            or result.client_order_id != intent.client_order_id
+            or result.filled_quantity <= _ZERO
+            or result.filled_quantity != position.quantity
+        ):
+            raise LearningApplicationError(
+                "Persisted entry order does not prove the current positive LONG quantity."
+            )
+        attribution = (intent.model_id, intent.model_version, intent.model_registry_status)
+        if (
+            (request.model_id, request.model_version, request.model_registry_status)
+            != attribution
+            or (position.model_id, position.model_version, position.model_registry_status)
+            != attribution
+        ):
+            raise LearningApplicationError(
+                "Persisted entry forecast attribution differs from positive LONG inventory."
+            )
+        fill_quantity = _ZERO
+        now = _aware(self.clock.now_utc(), "protection recovery time")
+        for fill in details.fills:
+            if (
+                fill.instrument != instrument
+                or fill.side is not OrderSide.BUY
+                or fill.filled_at is None
+                or fill.filled_at < intent.submitted_at
+                or fill.filled_at > now
+                or (fill.model_id, fill.model_version, fill.model_registry_status)
+                != attribution
+            ):
+                raise LearningApplicationError(
+                    "Persisted fill lineage is incomplete or inconsistent for protection recovery."
+                )
+            fill_quantity += fill.quantity
+        if not details.fills or fill_quantity != result.filled_quantity:
+            raise LearningApplicationError(
+                "Persisted fill quantities do not reconcile to the positive LONG inventory."
+            )
 
     async def run_training_cycle(
         self,
