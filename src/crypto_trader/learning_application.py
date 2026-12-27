@@ -5113,10 +5113,10 @@ class _ProtectiveRecoveryIntent:
     model_registry_status: str | None
 
     def __post_init__(self) -> None:
-        if not self.instrument_key.strip() or not self.client_order_id.strip():
-            raise ValueError("Protection recovery intent identity cannot be empty.")
-        if not self.horizon_name.strip():
-            raise ValueError("Protection recovery horizon cannot be empty.")
+        for name in ("instrument_key", "client_order_id", "horizon_name"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} cannot be empty.")
         for name in (
             "submitted_at",
             "feature_as_of",
@@ -5208,8 +5208,31 @@ class _ProtectiveRecoveryIntent:
     def from_json(cls, serialized: str) -> _ProtectiveRecoveryIntent:
         try:
             payload = json.loads(serialized)
-            if not isinstance(payload, dict) or payload.get("version") != 1:
-                raise ValueError("Unsupported protection recovery intent version.")
+            required = {
+                "version",
+                "instrument_key",
+                "client_order_id",
+                "submitted_at",
+                "feature_as_of",
+                "forecast_generated_at",
+                "inference_completed_at",
+                "horizon_name",
+                "horizon_exit_at",
+                "stop_loss_fraction",
+                "take_profit_fraction",
+                "trailing_activation_fraction",
+                "trailing_distance_fraction",
+                "model_id",
+                "model_version",
+                "model_registry_status",
+            }
+            if (
+                not isinstance(payload, dict)
+                or type(payload.get("version")) is not int
+                or payload.get("version") != 1
+                or not required.issubset(payload)
+            ):
+                raise ValueError("Unsupported or incomplete protection recovery intent.")
             optional_decimal = lambda key: (
                 Decimal(payload[key]) if payload.get(key) is not None else None
             )
@@ -6720,9 +6743,6 @@ class LocalApplicationOrchestrator:
                 protective_updates = len(protective_results)
                 if recovery_blocked:
                     errors += max(1, len(self._protection_recovery_blocked_instruments))
-                # Portfolio snapshots fetch quotes and update persisted marks. This
-                # must remain after protection recovery and its order-advance gate.
-                await self.trading.get_portfolio_snapshot()
             except Exception as exc:
                 errors += 1
                 self._protection_recovery_status = "unknown"
