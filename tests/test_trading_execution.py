@@ -4091,6 +4091,8 @@ async def test_untrusted_reduce_only_sell_still_expires_after_generic_ttl(
         ("plan_remaining_mismatch", "plan_remaining_quantity_mismatch"),
         ("missing_position", "position_missing"),
         ("no_exit_instruction", "exit_plan_without_exit_instruction"),
+        ("plan_instrument_mismatch", "exit_plan_instrument_mismatch"),
+        ("position_instrument_mismatch", "position_instrument_mismatch"),
     ),
 )
 @pytest.mark.asyncio
@@ -4148,6 +4150,16 @@ async def test_trusted_protective_exit_linkage_failure_halts_before_fill_or_expi
                 horizon_exit_at = NULL, deferred_trigger = NULL
             WHERE instrument_key = ?
             """,
+            (instrument_key,),
+        )
+    elif corruption == "plan_instrument_mismatch":
+        module.store._connection.execute(
+            "UPDATE paper_exit_plans SET symbol = 'ETH/USDT' WHERE instrument_key = ?",
+            (instrument_key,),
+        )
+    elif corruption == "position_instrument_mismatch":
+        module.store._connection.execute(
+            "UPDATE paper_positions SET symbol = 'ETH/USDT' WHERE instrument_key = ?",
             (instrument_key,),
         )
     else:
