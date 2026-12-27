@@ -6486,9 +6486,25 @@ class TradingExecutionModule(OrderExecutor):
             return tuple(cancelled)
 
     async def resume(self) -> None:
-        """Clear a persisted paper halt; this does not enable any live trading."""
+        """Clear a paper halt only after trusted protective obligations reconcile."""
         self._ensure_open()
         async with self._order_lock:
+            for details in self.store.list_open_orders():
+                if not details.is_protective_exit:
+                    continue
+                obligation_issue = self.store.protective_exit_obligation_issue(details)
+                if obligation_issue is not None:
+                    self.store.set_halted(True)
+                    _LOGGER.error(
+                        "Paper trading resume refused: trusted protective exit %s "
+                        "has invalid obligation linkage: %s",
+                        details.request.client_order_id,
+                        obligation_issue,
+                    )
+                    raise PaperPortfolioError(
+                        "Cannot resume paper trading while a trusted protective "
+                        f"exit has invalid obligation linkage: {obligation_issue}"
+                    )
             self.store.set_halted(False)
 
     def _require_result(self, client_order_id: str) -> OrderResult:
