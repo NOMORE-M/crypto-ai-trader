@@ -281,6 +281,7 @@ def _validate_manifest_rows(
     calibration_attestation_id: str,
 ) -> None:
     row_keys: set[tuple[str, str, str]] = set()
+    global_row_ids: set[str] = set()
     for rows in partitions:
         for row in rows:
             if row.partition_manifest_id != partition_manifest_id:
@@ -288,9 +289,10 @@ def _validate_manifest_rows(
             if row.calibration_attestation_id != calibration_attestation_id:
                 raise ValueError("Every forecast must match the frozen calibration attestation.")
             key = (row.horizon, row.tau_id, row.row_id)
-            if key in row_keys:
-                raise ValueError("A cell row ID cannot be reused across data partitions.")
+            if key in row_keys or row.row_id in global_row_ids:
+                raise ValueError("Feature row IDs must be globally unique across all partitions.")
             row_keys.add(key)
+            global_row_ids.add(row.row_id)
 
 
 def _validate_days(days: Sequence[date], name: str) -> tuple[date, ...]:
