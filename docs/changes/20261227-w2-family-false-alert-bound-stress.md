@@ -1,5 +1,4 @@
 # Change — W2 family false-alert stress (2026-12-27)
-
 - #495: synthetic EWT-1 harness reproduces seeded 2,000 full-week bootstrap and Fano upper.
 - DGPs: Poisson, Gamma-Poisson, negative-binomial, Markov bursts and symbol/cohort shocks.
 - Deduplicates physical q_episode_id across all 28 cell-overlap patterns.
