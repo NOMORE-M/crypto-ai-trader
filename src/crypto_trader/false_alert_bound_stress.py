@@ -169,9 +169,10 @@ def _poisson_draw(rng: Random, mean: float) -> int:
         return 0
     chunks = max(1, ceil(mean / 20.0))
     chunk_mean = mean / chunks
-    limit = exp(-chunk_mean)
     total = 0
     for _ in range(chunks):
+        # Work in log space: exp(-lambda) rounds to 1.0 for sub-ulp
+        # intensities, which otherwise makes the standard sampler return -1.
         log_product = 0.0
         count = 0
         log_limit = -chunk_mean
