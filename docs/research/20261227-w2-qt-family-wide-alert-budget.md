@@ -41,7 +41,7 @@ A threshold is considered feasible only when the mode is evaluable and its provi
 
 Canonical and union are selected independently on the same calibration_fit rows. The best feasible operating point from each is compared using the same ordered metrics; exact metric ties prefer canonical. This makes the simpler one-channel comparator the predeclared fallback, not a result-chosen cell.
 
-Rows are required to carry partition-manifest and calibration-attestation IDs; the scan-ledger manifest ID is a caller attestation supplied at selection and re-supplied exactly for validation audit. UTC row dates and complete-day manifests are kept disjoint, and calibration, validation, temporal-test and unseen-test day manifests are frozen in the selection. A Q episode appearing in multiple partitions is purged from calibration-fit and excluded from validation-audit metric output when it overlaps another partition. The full supplied validation population remains fingerprinted and excluded validation IDs are returned. Validation and test probabilities/outcomes are not scored during selection; validation rows are fingerprinted to freeze the later audit. Test data remains sealed. Exact duplicate cell row IDs are collapsed and counted; conflicting duplicate cell row IDs are rejected. The audit API has no persistent state to prevent a second identical call; operational discipline is to archive the first audit output and never use repeat calls as a tuning loop.
+Rows are required to carry partition-manifest and calibration-attestation IDs; the scan-ledger manifest ID is a caller attestation supplied at selection and re-supplied exactly for validation audit. UTC row dates and complete-day manifests are kept disjoint, and calibration, validation, temporal-test and unseen-test day manifests are frozen in the selection. A Q episode appearing in multiple partitions is purged from calibration-fit and excluded from validation-audit metric output when it overlaps another partition. The full supplied validation population remains fingerprinted and excluded validation IDs are returned. Validation and test probabilities/outcomes are not scored during selection; validation rows are fingerprinted to freeze the later audit. Test data remains sealed. Exact duplicate same-cell row IDs are collapsed and counted; conflicting duplicates and any row-ID reuse across cells or partitions are rejected. The audit API has no persistent state to prevent a second identical call; operational discipline is to archive the first audit output and never use repeat calls as a tuning loop.
 
 ## One-alert and outcome semantics
 
@@ -69,7 +69,7 @@ These references justify the discipline around multiple variants and selection i
 
 ## Synthetic acceptance matrix
 
-The test module contains 19 synthetic tests covering:
+The test module contains 20 synthetic tests covering:
 
 | Requirement | Fixture / expected invariant |
 |---|---|
@@ -86,7 +86,7 @@ The test module contains 19 synthetic tests covering:
 | Globally unavailable cell | Union is NOT_EVALUABLE when a required cell never has an available fit forecast; canonical remains independently evaluable |
 | Episode spanning dates | Rows on an adjacent incomplete date do not add another episode or cell row to the complete-day metrics |
 | Overlapping windows | Different Q IDs at the same time remain distinct physical exposures |
-| Duplicate IDs | Exact duplicate cell row is collapsed/counted; conflicting duplicate key is rejected |
+| Duplicate IDs | Exact duplicate same-cell duplicate is collapsed/counted; conflicting duplicates and row-ID reuse across cells or partitions are rejected |
 | Split isolation | Changing validation/test scores cannot change calibration-fit selection; overlapping validation/test Q IDs are removed from audit metrics |
 
 | One-shot audit | Changing validation values, duplicate multiplicity or complete-day manifest is rejected |
