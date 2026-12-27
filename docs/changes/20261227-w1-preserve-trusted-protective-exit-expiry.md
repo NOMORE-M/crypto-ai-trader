@@ -1,8 +1,9 @@
-# W1 #499
-- Preserve trusted persisted reduce-only MARKET SELL exits beyond generic paper-order age expiry while their protective plan and LONG inventory remain linked.
-- Fail closed with a persistent paper halt when the trusted order, active exit instruction, remaining plan tranche, or positive LONG position is missing or inconsistent.
-- Retain the order and prior fills for reconciliation; do not turn invalid linkage into silent expiry or cancellation.
-- Keep generic TTL behavior unchanged for BUYs and untrusted/manual SELLs, including spoofed `protect-` client IDs.
-- Add synthetic fake-clock, restart, stale-quote, partial-fill, spoofed-prefix, and obligation-linkage regressions.
-- No schema, TTL setting, TIF, fee, fill-accounting, W2 contract, or live behavior changes.
-- Paper-only and synthetic-only; owner VMware exact-SHA gate remains mandatory.
+# W1 #499 — preserve trusted protective exits from generic age expiry
+- What/why: Keep persisted internal protective MARKET SELL residuals open beyond generic TTL while their exact plan and LONG inventory remain linked.
+- Fail closed: missing, mismatched or malformed plan/position linkage persists paper halt; reconciliation surfaces the reason; `resume()` refuses until repaired.
+- TTL: ordinary BUYs and manual reduce-only SELLs remain subject to generic expiry; spoofed `protect-` IDs gain no exception.
+- Files: `src/crypto_trader/trading_execution.py`, `tests/test_trading_execution.py`, W1 note and coordination.
+- Tests: fake-clock TTL/restart/stale-quote/partial residual; spoofed prefix; missing/mismatched/malformed plan and inventory.
+- Validation: hosted Ruff failed; mypy/pytest skipped; history check conflicts with `AGENTS.md`; no local run claimed.
+- VM: pending exact-current-main/final-head `bash scripts/vm_test.sh --no-merge main w1/preserve-trusted-protective-exit-expiry-20261227` PASS.
+- Scope: paper-only/synthetic-only; no schema, TIF, TTL setting, W2 or live behavior changes.
