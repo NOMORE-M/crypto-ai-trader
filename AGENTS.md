@@ -171,19 +171,19 @@ if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BR
        VM_BRANCH_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
        bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" w2/qt-labeler-restore-api-20261228 w2/partial-entry-protection-recovery-order-20261228 > /tmp/vm_test.log 2>&1; then
       grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-      printf 'VM_COMMAND=COMPLETED\\n'
+      printf 'VM_COMMAND=COMPLETED\n'
     else
       grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
       grep -A32 '^FAIL:' /tmp/vm_test.log || true
-      printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\\n'
+      printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
     fi
-    printf 'Candidate wrapper/runner retained at %s\\n' "$CANDIDATE_DIR"
+    printf 'Candidate wrapper/runner retained at %s\n' "$CANDIDATE_DIR"
   else
-    printf 'CANDIDATE_EXTRACTION_FAILED: validation was not run; tmux shell remains open.\\n'
+    printf 'CANDIDATE_EXTRACTION_FAILED: validation was not run; tmux shell remains open.\n'
   fi
-  printf 'Full output retained at /tmp/vm_test.log\\n'
+  printf 'Full output retained at /tmp/vm_test.log\n'
 else
-  printf 'GIT_SYNC_FAILED: validation was not run; tmux shell remains open.\\n'
+  printf 'GIT_SYNC_FAILED: validation was not run; tmux shell remains open.\n'
 fi
 ```
 
