@@ -148,6 +148,8 @@ class MonteCarloReport:
     median_early_episode_count: float
     mean_early_event_week_count: float
     median_early_event_week_count: float
+    mean_sample_weekly_fano: float | None
+    median_sample_weekly_fano: float | None
     zero_false_episode_replications: int
     one_false_episode_replications: int
     two_false_episode_replications: int
@@ -693,6 +695,7 @@ def run_monte_carlo(
     point_rates: list[float] = []
     sampled_early_counts: list[int] = []
     sampled_early_weeks: list[int] = []
+    sample_fanos: list[float] = []
     support_failure_reasons: set[str] = set(baseline_reasons)
     not_evaluable_replications = 0
     evaluable_replications = 0
@@ -721,6 +724,8 @@ def run_monte_carlo(
             raise RuntimeError("Cell union changed physical weekly episode counts.")
         total = sum(counts)
         total_counts.append(total)
+        if counts:
+            sample_fanos.append(_weekly_fano(counts))
         point_rates.append(
             total / (7.0 * scenario.week_count)
             if scenario.week_count else 0.0
@@ -811,6 +816,10 @@ def run_monte_carlo(
             sum(sampled_early_weeks) / len(sampled_early_weeks)
         ),
         median_early_event_week_count=median(sampled_early_weeks),
+        mean_sample_weekly_fano=(
+            sum(sample_fanos) / len(sample_fanos) if sample_fanos else None
+        ),
+        median_sample_weekly_fano=median(sample_fanos) if sample_fanos else None,
         mean_naive_cell_inflation=(
             sum(naive_inflations) / len(naive_inflations)
         ),
