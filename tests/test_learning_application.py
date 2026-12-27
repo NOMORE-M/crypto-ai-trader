@@ -1586,11 +1586,15 @@ def make_application_runtime(
     )
     return application, trading, selected
 
+
 async def leave_unprotected_partial_entry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    extra_fill_slices: int = 0,
 ) -> tuple[Path, Path, Instrument, str, datetime]:
     """Simulate process loss after the fill commit but before plan persistence."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
     application_path = tmp_path / "application.sqlite3"
     paper_path = tmp_path / "paper.sqlite3"
     application, trading, selected = make_application_runtime(
@@ -1617,6 +1621,12 @@ async def leave_unprotected_partial_entry(
     assert details is not None
     assert details.result.status is OrderStatus.PARTIALLY_FILLED
     assert details.result.filled_quantity == Decimal("0.4")
+    for _ in range(extra_fill_slices):
+        await trading.process_open_orders()
+    details = await trading.get_order_details(client_order_id)
+    assert details is not None
+    expected_fill_quantity = Decimal("0.4") * Decimal(extra_fill_slices + 1)
+    assert details.result.filled_quantity == expected_fill_quantity
     assert await trading.get_exit_plan(selected) is None
     assert application.store.get_state_value(
         _protection_intent_state_key(selected)
@@ -2332,6 +2342,64 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
     assert restarted.health_snapshot().protection_recovery_status == "ready"
     await trading.close()
     restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_recovery_protects_cumulative_quantity_after_multiple_partial_buy_slices(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_unprotected_partial_entry(
+            tmp_path,
+            monkeypatch,
+            extra_fill_slices=1,
+        )
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    await restarted.run_cycle()
+    details = await trading.get_order_details(client_order_id)
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert details is not None
+    assert details.result.status is OrderStatus.CANCELLED
+    assert position.quantity == Decimal("0.8")
+    assert plan is not None
+    assert plan.quantity == position.quantity
+    assert plan.quantity <= position.quantity
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_zero_fill_buy_does_not_create_a_protective_plan(
+    tmp_path: Path,
+) -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(tmp_path / "application.sqlite3"),
+        paper_database_path=str(tmp_path / "paper.sqlite3"),
+        maximum_fill_quantity_per_tick=Decimal("1E-30"),
+    )
+    summary = await application.run_cycle()
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert summary.orders_submitted == 1
+    assert position.quantity == Decimal("0")
+    assert plan is None
+    await trading.close()
+    application.close()
 
 
 @pytest.mark.asyncio
