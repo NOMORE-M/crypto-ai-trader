@@ -5133,7 +5133,9 @@ class _ProtectiveRecoveryIntent:
             if self.horizon_exit_at <= self.submitted_at:
                 raise ValueError("Protection recovery horizon must be after submission.")
         if (
-            self.forecast_generated_at > self.submitted_at
+            self.feature_as_of > self.forecast_generated_at
+            or self.feature_as_of > self.inference_completed_at
+            or self.forecast_generated_at > self.submitted_at
             or self.inference_completed_at > self.submitted_at
         ):
             raise ValueError("Protection recovery forecast was unavailable at submission.")
@@ -5239,6 +5241,7 @@ class _ProtectiveRecoveryIntent:
                 or not required.issubset(payload)
             ):
                 raise ValueError("Unsupported or incomplete protection recovery intent.")
+
             def optional_decimal(key: str) -> Decimal | None:
                 value = payload[key]
                 if value is None:
@@ -5254,6 +5257,7 @@ class _ProtectiveRecoveryIntent:
                 if not isinstance(value, str):
                     raise ValueError(f"{key} must be stored as timestamp text.")
                 return datetime.fromisoformat(value)
+
             return cls(
                 instrument_key=payload["instrument_key"],
                 client_order_id=payload["client_order_id"],
@@ -7710,7 +7714,7 @@ class LocalApplicationOrchestrator:
         """Restore every positive LONG plan without quote or order refresh side effects."""
         blocked: set[str] = set()
         try:
-            positions = self.trading.store.list_positions(self.config.quote_asset)
+            positions = self.trading.store.list_positions(self.trading.config.quote_asset)
         except Exception as exc:
             self._mark_protection_recovery_unknown(
                 "<position-enumeration>",
