@@ -4479,6 +4479,112 @@ class SQLitePaperTradingStore:
         )
 
     @staticmethod
+    def _protective_exit_obligation_issue(
+        order: OrderRequest,
+        filled_quantity: Decimal,
+        plan_row: sqlite3.Row | None,
+        position_row: sqlite3.Row | None,
+    ) -> str | None:
+        """Require a trusted residual SELL to exactly match live protected LONG inventory."""
+        if not (
+            order.side is OrderSide.SELL
+            and order.order_type is OrderType.MARKET
+            and order.reduce_only
+            and order.instrument.product_type.strip().lower() == "spot"
+            and order.instrument.supports_long
+        ):
+            return "order_shape_invalid"
+        if (
+            not order.quantity.is_finite()
+            or order.quantity <= _ZERO
+            or not filled_quantity.is_finite()
+            or filled_quantity < _ZERO
+            or filled_quantity >= order.quantity
+        ):
+            return "remaining_quantity_invalid"
+        remaining_quantity = order.quantity - filled_quantity
+        if plan_row is None:
+            return "exit_plan_missing"
+        if SQLitePaperTradingStore._instrument_from_row(plan_row) != order.instrument:
+            return "exit_plan_instrument_mismatch"
+        if position_row is None:
+            return "position_missing"
+        if SQLitePaperTradingStore._instrument_from_row(position_row) != order.instrument:
+            return "position_instrument_mismatch"
+        position_quantity = Decimal(position_row["quantity"])
+        if not position_quantity.is_finite() or position_quantity <= _ZERO:
+            return "position_not_positive"
+        plan_quantity = Decimal(plan_row["quantity"])
+        if not plan_quantity.is_finite() or plan_quantity <= _ZERO:
+            return "exit_plan_quantity_invalid"
+        if plan_quantity > position_quantity:
+            return "exit_plan_exceeds_position"
+        if remaining_quantity > position_quantity:
+            return "remaining_quantity_exceeds_position"
+        if plan_quantity != remaining_quantity:
+            return "plan_remaining_quantity_mismatch"
+        return None
+
+    def protective_exit_obligation_issue(
+        self,
+        details: PaperOrderDetails,
+    ) -> str | None:
+        """Return why a persisted trusted exit is no longer backed by its plan."""
+        if not details.is_protective_exit:
+            return None
+        instrument = details.request.instrument
+        key = _instrument_key(instrument)
+        with self._lock:
+            if self._closed:
+                raise TradingExecutionError("Paper trading store is closed.")
+            plan_row = self._connection.execute(
+                "SELECT * FROM paper_exit_plans WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+            position_row = self._connection.execute(
+                "SELECT * FROM paper_positions WHERE instrument_key = ?",
+                (key,),
+            ).fetchone()
+        return self._protective_exit_obligation_issue(
+            details.request,
+            details.result.filled_quantity,
+            plan_row,
+            position_row,
+        )
+
+    @staticmethod
+    def _audit_trusted_protective_orders(
+        order_rows: Sequence[sqlite3.Row],
+        plan_rows: Sequence[sqlite3.Row],
+        position_by_key: dict[str, sqlite3.Row],
+        issues: list[str],
+    ) -> None:
+        """Require every open trusted protective order to retain its exact plan tranche."""
+        plans_by_key = {
+            str(row["instrument_key"]): row
+            for row in plan_rows
+        }
+        for order_row in order_rows:
+            if (
+                not bool(order_row["is_protective_exit"])
+                or str(order_row["status"]) not in _OPEN_STATUSES
+            ):
+                continue
+            order = SQLitePaperTradingStore._row_to_request(order_row)
+            key = str(order_row["instrument_key"])
+            issue = SQLitePaperTradingStore._protective_exit_obligation_issue(
+                order,
+                Decimal(order_row["filled_quantity"]),
+                plans_by_key.get(key),
+                position_by_key.get(key),
+            )
+            if issue is not None:
+                issues.append(
+                    "protective_exit_order_obligation_invalid:"
+                    f"{order.client_order_id}:{issue}"
+                )
+
+    @staticmethod
     def _audit_protective_plan_consistency(
         plan_rows: Sequence[sqlite3.Row],
         position_by_key: dict[str, sqlite3.Row],
@@ -4698,6 +4804,12 @@ class SQLitePaperTradingStore:
                 issues.append(f"daily_pnl_fill_mismatch:{day}")
 
         self._audit_protective_plan_consistency(plan_rows, position_by_key, issues)
+        self._audit_trusted_protective_orders(
+            order_rows,
+            plan_rows,
+            position_by_key,
+            issues,
+        )
 
         return PaperReconciliationReport(
             consistent=not issues,
@@ -5408,7 +5520,25 @@ class TradingExecutionModule(OrderExecutor):
             return tuple()
         results: list[OrderResult] = []
         async with self._order_lock:
-            for details in self.store.list_open_orders():
+            open_orders = self.store.list_open_orders()
+            for details in open_orders:
+                if not details.is_protective_exit:
+                    continue
+                obligation_issue = self.store.protective_exit_obligation_issue(details)
+                if obligation_issue is not None:
+                    # Do not cancel or expire the trusted exit: halt all paper
+                    # matching and retain the order, plan and fill history for
+                    # explicit reconciliation and repair.
+                    self.store.set_halted(True)
+                    _LOGGER.error(
+                        "Paper trading halted: trusted protective exit %s has "
+                        "invalid obligation linkage: %s",
+                        details.request.client_order_id,
+                        obligation_issue,
+                    )
+                    return tuple()
+
+            for details in open_orders:
                 order = details.request
                 contract_reason = self._validate_order_contract(order)
                 if contract_reason is not None:
@@ -5468,8 +5598,10 @@ class TradingExecutionModule(OrderExecutor):
                     continue
                 now = _aware_utc(self.clock.now_utc(), "clock time")
                 if (
-                    now - order.created_at
-                ).total_seconds() >= self.config.order_expiry_seconds:
+                    not details.is_protective_exit
+                    and (now - order.created_at).total_seconds()
+                    >= self.config.order_expiry_seconds
+                ):
                     self.store.set_order_state(
                         order.client_order_id,
                         OrderStatus.EXPIRED,
