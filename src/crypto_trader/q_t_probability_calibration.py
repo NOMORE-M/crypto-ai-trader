@@ -8,15 +8,14 @@ model artifact.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, localcontext
 from hashlib import sha256
-from math import isfinite
 from types import MappingProxyType
 from typing import Literal, Mapping, Sequence
 
-from .early_warning_threshold import EarlyWarningScoreRow
+from .early_warning_threshold import DEFAULT_EARLY_THRESHOLD_GRID, EarlyWarningScoreRow
 from .surge_evaluation import DEFAULT_SURGE_HORIZONS, FourStateSurgeProbabilities
 
 QT_PROBABILITY_CALIBRATION_ID = "q_t_probability_temperature_split_v1"
@@ -170,12 +169,6 @@ class QTProbabilityCalibrationResult:
     purged_validation_audit_episode_ids: tuple[str, ...]
     not_evaluable_reasons: tuple[str, ...]
     provenance: Literal["CALLER_ATTESTED"] = "CALLER_ATTESTED"
-
-
-def _utc(value: datetime, name: str) -> datetime:
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{name} must be timezone-aware.")
-    return value.astimezone(UTC)
 
 
 def _week(day: date) -> tuple[int, int]:
@@ -388,7 +381,7 @@ def _materialize_calibrated_rows(
         probabilities = _softmax(item.logits, beta)
         distribution = FourStateSurgeProbabilities(*probabilities)
         result.append(
-            __import__("dataclasses").replace(
+            replace(
                 item.row,
                 partition_manifest_id=partition_manifest_id,
                 calibration_attestation_id=calibration_attestation_id,
@@ -620,7 +613,6 @@ def qt_probability_calibration_diagnostics(
     )
     bins: list[QTReliabilityBin] = []
     for class_name in CLASSES:
-        class_index = CLASSES.index(class_name)
         buckets: list[list[tuple[Decimal, bool, str]]] = [
             [] for _ in range(reliability_bin_count)
         ]
@@ -680,4 +672,33 @@ def qt_probability_calibration_diagnostics(
                 and row.forecast_available_at >= row.target_touch_lower_bound_at
             )
         }),
+    )
+
+
+def select_q_t_alert_family_policy_after_calibration(
+    result: QTProbabilityCalibrationResult,
+    *,
+    candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
+):
+    """Run the unchanged family selector on the frozen, later threshold_fit block."""
+    if (
+        result.status != "CALIBRATED"
+        or result.temperature is None
+        or result.calibration_attestation_id is None
+    ):
+        raise ValueError("Probability calibration is NOT_EVALUABLE; threshold selection is blocked.")
+    from .q_t_alert_family import select_q_t_alert_family_policy
+
+    return select_q_t_alert_family_policy(
+        result.threshold_fit_rows,
+        result.validation_audit_rows,
+        result.complete_threshold_fit_days,
+        complete_validation_days=result.complete_validation_audit_days,
+        complete_temporal_test_days=result.complete_temporal_test_days,
+        complete_unseen_instrument_test_days=result.complete_unseen_instrument_test_days,
+        partition_manifest_id=result.combined_partition_manifest_id,
+        scan_ledger_manifest_id=result.scan_ledger_manifest_id,
+        calibration_attestation_id=result.calibration_attestation_id,
+        candidate_thresholds=candidate_thresholds,
+        fit_partition="threshold_fit",
     )
