@@ -810,6 +810,7 @@ def dominates_quality_frontier(
         lm.complete_fill_eq_p90,
         lm.cost_complete_fill_coverage_among_warnings,
         lm.after_cost_outcome_coverage_among_warnings,
+        lm.median_after_cost_net_return,
     )
     right_values = (
         rm.definitely_early_warning_recall,
@@ -822,6 +823,7 @@ def dominates_quality_frontier(
         rm.complete_fill_eq_p90,
         rm.cost_complete_fill_coverage_among_warnings,
         rm.after_cost_outcome_coverage_among_warnings,
+        rm.median_after_cost_net_return,
     )
     if any(value is None for value in (*left_values, *right_values)):
         return False
@@ -846,6 +848,7 @@ def dominates_quality_frontier(
         >= rm.cost_complete_fill_coverage_among_warnings
         and lm.after_cost_outcome_coverage_among_warnings
         >= rm.after_cost_outcome_coverage_among_warnings
+        and lm.median_after_cost_net_return >= rm.median_after_cost_net_return
     )
     if not no_worse:
         return False
@@ -869,5 +872,6 @@ def dominates_quality_frontier(
             lm.after_cost_outcome_coverage_among_warnings,
             rm.after_cost_outcome_coverage_among_warnings,
         ),
+        (lm.median_after_cost_net_return, rm.median_after_cost_net_return),
     ))
     return strict
