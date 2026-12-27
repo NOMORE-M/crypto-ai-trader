@@ -124,6 +124,7 @@ class FamilyThresholdMetrics:
     late_target_only_false_alerts: int
     stop_first_false_alerts: int
     no_event_false_alerts: int
+    physical_q_episode_count: int
     operational_first_alert_episode_count: int
     duplicate_alerts_suppressed: int
     cross_cell_disagreement_episode_count: int
@@ -674,7 +675,6 @@ def _eligible_family_episodes(
 
 def _cell_metrics(
     rows: Sequence[EarlyWarningScoreRow],
-    episodes: Sequence[FamilyAlertEpisodeResult],
     cell_maps: Mapping[str, Mapping[CellKey, _CellEpisode]],
     complete_day_count: int,
 ) -> tuple[FamilyCellMetrics, ...]:
@@ -815,7 +815,7 @@ def _family_metric_for_threshold(
         if row.q_episode_id in eligible_episode_ids
         and row.feature_as_of.date() in complete_day_set
     )
-    per_cell = _cell_metrics(metric_rows, episodes, cell_maps, len(complete_days))
+    per_cell = _cell_metrics(metric_rows, cell_maps, len(complete_days))
     active_cells = (CANONICAL_CELL,) if mode == "canonical" else DEFAULT_CELL_PRIORITY
     unavailable = [
         f"enabled_cell_unavailable:{cell[0]}:{cell[1]}"
@@ -897,6 +897,7 @@ def _family_metric_for_threshold(
         late_target_only_false_alerts=false_classes["late_target_only"],
         stop_first_false_alerts=false_classes["stop_first"],
         no_event_false_alerts=false_classes["no_event"],
+        physical_q_episode_count=len(episodes),
         operational_first_alert_episode_count=sum(
             event.winner_cell is not None for event in episodes
         ),
