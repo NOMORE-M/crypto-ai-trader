@@ -6274,6 +6274,72 @@ async def test_execution_diagnostics_reject_inconsistent_time_and_order_provenan
 
 
 @pytest.mark.asyncio
+async def test_protective_exit_diagnostics_preserve_pre_submission_quote() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        slippage_basis_points=Decimal("0"),
+    )
+    source.set_quote(instrument, last="100", bid="99", ask="101")
+    opened = await module.submit_order(
+        make_order(instrument, clock, "diagnostic-protective-prefetch-open")
+    )
+    assert opened.status is OrderStatus.FILLED
+    await module.set_exit_plan(instrument, stop_loss_price=Decimal("96"))
+
+    quote_observed_at = clock.now_utc() - timedelta(seconds=1)
+    trigger_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=quote_observed_at,
+        last_price=Decimal("95"),
+        bid_price=Decimal("94"),
+        ask_price=Decimal("96"),
+    )
+    selected_quote = MarketTicker(
+        instrument=instrument,
+        observed_at=quote_observed_at,
+        last_price=Decimal("95"),
+        bid_price=Decimal("94"),
+        ask_price=Decimal("96"),
+    )
+    source.queue_tickers(trigger_quote, selected_quote)
+
+    exits = await module.process_protective_exits(advance_open_orders=False)
+
+    assert len(exits) == 1
+    assert exits[0].status is OrderStatus.FILLED
+    details = await module.get_order_details(exits[0].client_order_id)
+    assert details is not None
+    assert details.is_protective_exit is True
+    assert details.persisted_submitted_at == clock.now_utc()
+    assert len(details.fills) == 1
+    assert details.fills[0].quote_observed_at == quote_observed_at
+
+    diagnostics = await module.get_order_execution_diagnostics(
+        exits[0].client_order_id
+    )
+    assert diagnostics is not None
+    assert diagnostics.first_fill is not None
+    fill = diagnostics.first_fill
+    assert fill.quote_observed_at == quote_observed_at
+    assert fill.quote_selected_before_submission is True
+    assert fill.submission_to_quote_ms is None
+    assert fill.quote_to_fill_ms == 1000
+    assert fill.submission_to_fill_ms == 0
+    assert diagnostics.submission_to_quote.weighted_mean_ms is None
+    assert diagnostics.submission_to_quote.covered_fill_count == 0
+    assert diagnostics.submission_to_quote.unknown_fill_count == 1
+    assert diagnostics.submission_to_quote.unknown_quantity == Decimal("1")
+    assert fill.midquote_price == Decimal("95")
+    assert fill.spread_crossing_cost == Decimal("1")
+    assert fill.execution_residual == Decimal("0")
+    assert fill.all_in_unit_proceeds is not None
+    await module.close()
+
+
+@pytest.mark.asyncio
 async def test_execution_diagnostics_normalise_offset_timestamps_to_utc() -> None:
     instrument = make_instrument()
     clock = FakeClock()
