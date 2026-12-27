@@ -2607,7 +2607,7 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 
 
 ## PR #509 — fix(validation): execute branch-local VMware runners fail closed
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-27 23:54:40 UTC
+- Merge commit: [c5231dd9e7bdd5195d89b3cd8de6824d70a3ac74](https://github.com/NOMORE-M/crypto-ai-trader/commit/c5231dd9e7bdd5195d89b3cd8de6824d70a3ac74)
 - Pull request: [#509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509)
 - Summary: Reworked VMware validation to run environment preflight, repository Ruff, mypy, full pytest and optional suites as independent stages, preserve every stage result, and return non-zero if any required stage fails. Updated the wrapper to execute each exact detached branch's own runner, support explicit candidate-runner overrides for main and non-main targets, and require `ALL_STAGES=PASS` before reporting branch success. Added seven deterministic shell status-propagation scenarios and wrapper-selection regression guards. Exact-head owner validation confirms the W1 harness passes while repository Ruff, mypy and full pytest failures remain visible; no repository-wide PASS is claimed.
