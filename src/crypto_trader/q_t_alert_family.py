@@ -1075,6 +1075,7 @@ def select_q_t_alert_family_policy(
     scan_ledger_manifest_id: str,
     calibration_attestation_id: str,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
+    fit_partition: Literal["calibration_fit", "threshold_fit"] = "calibration_fit",
     temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
     unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> QTEarlyAlertFamilySelection:
@@ -1092,7 +1093,7 @@ def select_q_t_alert_family_policy(
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be a non-empty caller-attestation identifier.")
     fit_rows, fit_duplicates = _normalise_partition_rows(
-        calibration_fit_rows, "calibration_fit", allow_empty=False
+        calibration_fit_rows, fit_partition, allow_empty=False
     )
     audit_rows, audit_duplicates = _normalise_partition_rows(
         validation_audit_rows, "validation_audit", allow_empty=False
