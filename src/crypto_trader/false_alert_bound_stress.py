@@ -385,7 +385,7 @@ def deduplicate_cell_episode_union(
                 per_cell[cell_index].add(episode_id)
             episode_index += 1
         week_unions.append(len(week_ids))
-    union_ids = set().union(*per_cell)
+    union_ids: set[str] = set().union(*per_cell)
     summed = sum(len(values) for values in per_cell)
     unique = len(union_ids)
     return CellUnionDiagnostics(
