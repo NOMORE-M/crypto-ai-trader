@@ -514,3 +514,19 @@ def test_validation_outcome_changes_cannot_reselect_the_operating_cutoff() -> No
     assert baseline.union_selection.candidate_metrics == (
         changed.union_selection.candidate_metrics
     )
+
+
+def test_split_rejects_a_tau_duration_that_differs_from_the_frozen_cell() -> None:
+    observations, days, manifest = _build_split()
+    changed = {name: list(rows) for name, rows in observations.items()}
+    first = changed["probability_calibration_fit"][0]
+    changed["probability_calibration_fit"][0] = replace(
+        first,
+        row=replace(first.row, tau=first.row.tau + timedelta(minutes=1)),
+    )
+    with pytest.raises(ValueError, match="frozen"):
+        prepare_qt_probability_calibration(
+            {name: tuple(rows) for name, rows in changed.items()},
+            days,
+            manifest,
+        )
