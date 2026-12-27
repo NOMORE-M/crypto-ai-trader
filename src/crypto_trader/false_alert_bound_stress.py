@@ -844,6 +844,13 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
         for rate in clustered_rates:
             scenarios.append(StressScenario("burst_markov", weeks, rate))
             scenarios.append(StressScenario("symbol_cluster", weeks, rate))
+    for weeks in week_counts:
+        for allocation in ("balanced", "extreme"):
+            scenarios.append(
+                StressScenario("poisson", weeks, 0.10, week_allocation=allocation)
+            )
+    scenarios.extend(required_cell_overlap_scenarios())
+    scenarios.extend(required_symbol_cluster_scenarios())
     return tuple(scenarios)
 
 
