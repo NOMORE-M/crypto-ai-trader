@@ -140,6 +140,10 @@ class MonteCarloReport:
     not_evaluable_replication_count: int
     evaluable_replication_count: int
     procedures: tuple[ProcedureSummary, ...]
+    mean_early_episode_count: float
+    median_early_episode_count: float
+    mean_early_event_week_count: float
+    median_early_event_week_count: float
     zero_false_episode_replications: int
     one_false_episode_replications: int
     two_false_episode_replications: int
@@ -200,6 +204,7 @@ def _markov_weekly_counts(
     week_count: int,
     mean_per_week: float,
 ) -> tuple[int, ...]:
+    """Daily two-state Markov bursts persist across UTC week boundaries."""
     stationary_high = 0.08
     low_multiplier = 0.05
     high_multiplier = (
@@ -207,17 +212,21 @@ def _markov_weekly_counts(
     ) / stationary_high
     probability_low_to_high = 0.02
     probability_high_to_low = 0.23
+    daily_mean = mean_per_week / 7.0
     high = rng.random() < stationary_high
-    counts: list[int] = []
-    for _ in range(week_count):
-        high = (
-            rng.random() >= probability_high_to_low
-            if high
-            else rng.random() < probability_low_to_high
-        )
-        multiplier = high_multiplier if high else low_multiplier
-        counts.append(_poisson_draw(rng, mean_per_week * multiplier))
-    return tuple(counts)
+    weekly_totals: list[int] = []
+    for _week in range(week_count):
+        week_total = 0
+        for _day in range(7):
+            high = (
+                rng.random() >= probability_high_to_low
+                if high
+                else rng.random() < probability_low_to_high
+            )
+            multiplier = high_multiplier if high else low_multiplier
+            week_total += _poisson_draw(rng, daily_mean * multiplier)
+        weekly_totals.append(week_total)
+    return tuple(weekly_totals)
 
 
 def _symbol_cluster_weekly_counts(
@@ -673,6 +682,8 @@ def run_monte_carlo(
     naive_inflations: list[float] = []
     total_counts: list[int] = []
     point_rates: list[float] = []
+    sampled_early_counts: list[int] = []
+    sampled_early_weeks: list[int] = []
     support_failure_reasons: set[str] = set(baseline_reasons)
     not_evaluable_replications = 0
     evaluable_replications = 0
@@ -682,6 +693,8 @@ def run_monte_carlo(
         )
         early_rng = Random(seed + replicate + 31_337)
         early_count, early_weeks = _simulate_early_support(early_rng, scenario)
+        sampled_early_counts.append(early_count)
+        sampled_early_weeks.append(early_weeks)
         reasons = _support_reasons(scenario, early_count, early_weeks)
         support_failure_reasons.update(reasons)
         support_evaluable = not reasons
@@ -781,6 +794,14 @@ def run_monte_carlo(
         one_false_episode_replications=frequencies["one"],
         two_false_episode_replications=frequencies["two"],
         multiple_false_episode_replications=frequencies["multiple"],
+        mean_early_episode_count=(
+            sum(sampled_early_counts) / len(sampled_early_counts)
+        ),
+        median_early_episode_count=median(sampled_early_counts),
+        mean_early_event_week_count=(
+            sum(sampled_early_weeks) / len(sampled_early_weeks)
+        ),
+        median_early_event_week_count=median(sampled_early_weeks),
         mean_naive_cell_inflation=(
             sum(naive_inflations) / len(naive_inflations)
         ),
@@ -812,6 +833,13 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
                     scenarios.append(
                         StressScenario(dgp, weeks, rate, weekly_fano=fano)
                     )
+                    if dgp == "gamma_poisson":
+                        scenarios.append(
+                            StressScenario(
+                                dgp, weeks, rate,
+                                weekly_fano=fano, multiplier="lognormal",
+                            )
+                        )
     for weeks in week_counts:
         for rate in clustered_rates:
             scenarios.append(StressScenario("burst_markov", weeks, rate))
@@ -839,6 +867,22 @@ def required_cell_overlap_scenarios(
             "negative_association",
             "disjoint",
         )
+    )
+
+
+def required_symbol_cluster_scenarios() -> tuple[StressScenario, ...]:
+    """Vary symbol count and same-day shock concentration at fixed family rate."""
+    return tuple(
+        StressScenario(
+            "symbol_cluster",
+            20,
+            0.12,
+            symbol_count=symbol_count,
+            daily_shared_shock_fraction=shared_fraction,
+            weekly_fano=2.0,
+        )
+        for symbol_count in (5, 28, 100)
+        for shared_fraction in (0.25, 0.75)
     )
 
 
