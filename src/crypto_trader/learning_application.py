@@ -5957,15 +5957,27 @@ class LocalApplicationOrchestrator:
         self._protective_exit_monitor_checks = 0
         self._protective_exit_monitor_errors = 0
         self._protective_exit_monitor_last_checked_at: datetime | None = None
-        self._protection_recovery_status = (
-            self.store.get_state_value("protection-recovery:status") or "not_checked"
+        stored_recovery_status = self.store.get_state_value(
+            "protection-recovery:status"
         )
-        self._protection_recovery_blocked_instruments = tuple(
-            json.loads(
-                self.store.get_state_value("protection-recovery:blocked-instruments")
-                or "[]"
+        stored_blocked_instruments = self.store.get_state_value(
+            "protection-recovery:blocked-instruments"
+        )
+        try:
+            decoded_blocked = json.loads(stored_blocked_instruments or "[]")
+            if (
+                not isinstance(decoded_blocked, list)
+                or any(not isinstance(item, str) or not item for item in decoded_blocked)
+                or stored_recovery_status not in {None, "not_checked", "ready", "unknown"}
+            ):
+                raise ValueError("Persisted protection recovery state is malformed.")
+            self._protection_recovery_status = stored_recovery_status or "not_checked"
+            self._protection_recovery_blocked_instruments = tuple(decoded_blocked)
+        except (TypeError, ValueError):
+            self._protection_recovery_status = "unknown"
+            self._protection_recovery_blocked_instruments = (
+                "<persisted-protection-recovery-state>",
             )
-        )
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -6816,9 +6828,11 @@ class LocalApplicationOrchestrator:
                         )
                         if post_refresh_blocked:
                             recovery_blocked = True
-                            protective_results += await self.trading.process_protective_exits(
-                                advance_open_orders=False
-                            )
+                        # If an intent-verified BUY filled during the refresh, the
+                        # restored plan must cancel its unfilled BUY remainder now.
+                        protective_results += await self.trading.process_protective_exits(
+                            advance_open_orders=False
+                        )
                 protective_updates = len(protective_results)
                 if recovery_blocked:
                     errors += max(1, len(self._protection_recovery_blocked_instruments))
@@ -7850,8 +7864,21 @@ class LocalApplicationOrchestrator:
                         "Open BUY has no durable pre-submit protection intent."
                     )
                 intent = _ProtectiveRecoveryIntent.from_json(serialized)
+                linked_decision = self.store.linked_decision_for_order(
+                    request.client_order_id
+                )
                 if (
-                    intent.instrument_key != instrument_key
+                    linked_decision is None
+                    or linked_decision["client_order_id"] != request.client_order_id
+                    or linked_decision["horizon_name"] != intent.horizon_name
+                    or linked_decision["assessed_at_ms"] is None
+                    or int(linked_decision["assessed_at_ms"]) > _application_milliseconds(
+                        intent.submitted_at,
+                        "protection intent submission time",
+                    )
+                    or linked_decision["model_id"] != intent.model_id
+                    or linked_decision["model_version"] != intent.model_version
+                    or intent.instrument_key != instrument_key
                     or intent.client_order_id != request.client_order_id
                     or intent.submitted_at != request.created_at
                     or details.result.client_order_id != request.client_order_id
