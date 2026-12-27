@@ -363,16 +363,22 @@ def _temperature_gradient(
         for episode_id, rows in grouped.items():
             state_index = CLASSES.index(labels[episode_id])
             gradients: list[Decimal] = []
-            for item in rows:
+            true_logit_by_row = [
+                item.logits[state_index] for item in rows
+            ]
+            for item, true_logit in zip(rows, true_logit_by_row):
                 probs = _softmax(item.logits, beta)
-                expectation = sum(
-                    (probability * logit for probability, logit in zip(probs, item.logits)),
-                    _ZERO,
+                gradients.append(
+                    sum(
+                        (
+                            probability * (logit - true_logit)
+                            for probability, logit in zip(probs, item.logits)
+                        ),
+                        _ZERO,
+                    )
                 )
-                gradients.append(expectation - item.logits[state_index])
             per_episode.append(sum(gradients, _ZERO) / Decimal(len(gradients)))
         return +(sum(per_episode, _ZERO) / Decimal(len(per_episode)))
-
 
 def _fit_temperature(
     grouped: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
@@ -388,10 +394,22 @@ def _fit_temperature(
         low = _ZERO
         high = _ONE
         gradient = _temperature_gradient(grouped, labels, high)
-        while gradient < _ZERO and high < _BETA_MAX:
-            high *= Decimal("2")
-            gradient = _temperature_gradient(grouped, labels, high)
-        if gradient < _ZERO or high > _BETA_MAX:
+        while gradient <= _ZERO and high < _BETA_MAX:
+            if gradient == _ZERO:
+                next_beta = high * Decimal("2")
+                if next_beta > _BETA_MAX:
+                    return None
+                next_gradient = _temperature_gradient(grouped, labels, next_beta)
+                if next_gradient > _ZERO:
+                    return +(_ONE / high)
+                low = next_beta
+                high = next_beta * Decimal("2")
+                gradient = _temperature_gradient(grouped, labels, high)
+            else:
+                low = high
+                high *= Decimal("2")
+                gradient = _temperature_gradient(grouped, labels, high)
+        if gradient <= _ZERO or high > _BETA_MAX:
             return None
         for _ in range(_BISECTION_STEPS):
             middle = (low + high) / Decimal("2")
@@ -407,7 +425,6 @@ def _fit_temperature(
         if not temperature.is_finite() or temperature <= _ZERO:
             return None
         return +temperature
-
 
 def _materialize_calibrated_rows(
     observations: Sequence[QTProbabilityCalibrationObservation],
