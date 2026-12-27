@@ -5,5 +5,5 @@
 - Adds Poisson, Gamma-Poisson, negative-binomial, Markov-burst and symbol-cohort DGPs.
 - Tests unique q_episode_id union across 28-cell overlap patterns.
 - Adds moving-block and exact Poisson sensitivities; arbitrary dependence stays NOT_EVALUABLE.
-- Adds 28 synthetic tests; VM suite emits a seeded screening report, pending execution.
+- Adds 29 synthetic test functions, including a regression for sub-ULP Poisson means; VM suite emits a seeded screening report, pending execution.
 - No market data, market-rate estimates, threshold selection or production integration.
