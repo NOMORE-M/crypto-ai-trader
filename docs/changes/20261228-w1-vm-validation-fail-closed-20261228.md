@@ -3,7 +3,7 @@
 - Continue later stages after any earlier non-zero status; aggregate all failures.
 - Missing required tooling is FAIL, never SKIP.
 - Optional quote-pilot Ruff/pytest each report PASS, FAIL or explicit SKIP.
-- Preserve full Ruff output and existing VM exact-ref/PIPESTATUS behavior.
+- Run each detached branch's own fail-closed runner; require its ALL_STAGES=PASS summary.
 - Add seven stubbed shell regression scenarios for status propagation.
 - Local bash -n checks passed for both scripts.
 - Local regression harness passed all seven scenarios.
