@@ -4033,7 +4033,9 @@ async def test_aged_trusted_protective_exit_survives_ttl_after_restart(tmp_path)
     assert final_details is not None
     assert len(final_details.fills) == 2
     assert await module.process_open_orders() == ()
-    assert (await module.get_order_details(protective_order_id)).fills == final_details.fills
+    rechecked_details = await module.get_order_details(protective_order_id)
+    assert rechecked_details is not None
+    assert rechecked_details.fills == final_details.fills
     assert (await module.get_position(instrument)).quantity == Decimal("0")
     assert await module.get_exit_plan(instrument) is None
     assert module.reconciliation_report().consistent
