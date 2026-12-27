@@ -1,0 +1,743 @@
+"""Synthetic Monte Carlo stress tests for the Q_t family false-alert bound.
+
+No market rows or fitted parameters are consumed. The current EWT-1 estimator
+is reproduced literally so finite-sample coverage can be measured against
+known synthetic physical-episode rates.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from math import ceil, exp, log, sqrt
+from random import Random
+from statistics import median
+from typing import Literal, Sequence
+
+FALSE_ALERT_BUDGET = 0.1
+DEFAULT_SEED = 49520261227
+CURRENT_BOOTSTRAP_SEED = 450
+DEFAULT_BOOTSTRAP_DRAWS = 2_000
+SENSITIVITY_BOOTSTRAP_DRAWS = (2_000, 10_000)
+DEFAULT_CELL_COUNT = 28
+MIN_COMPLETE_WEEKS = 10
+MIN_EARLY_EPISODES = 20
+MIN_EARLY_EVENT_WEEKS = 5
+Z_975 = 1.959963984540054
+
+DGP = Literal["poisson", "gamma_poisson", "negative_binomial", "burst_markov", "symbol_cluster"]
+MULTIPLIER = Literal["gamma", "lognormal"]
+CELL_OVERLAP = Literal["perfect_positive", "independent", "negative_association", "disjoint"]
+WEEK_ALLOCATION = Literal["stochastic", "balanced", "extreme"]
+
+
+@dataclass(frozen=True, slots=True)
+class StressScenario:
+    """One known-rate synthetic data-generating process."""
+
+    dgp: DGP
+    week_count: int
+    true_rate_per_day: float
+    weekly_fano: float = 1.0
+    multiplier: MULTIPLIER = "gamma"
+    cell_overlap: CELL_OVERLAP = "perfect_positive"
+    week_allocation: WEEK_ALLOCATION = "stochastic"
+    symbol_count: int = 28
+    daily_shared_shock_fraction: float = 0.5
+    early_episode_count: int = 20
+    early_event_week_count: int = 5
+
+    def __post_init__(self) -> None:
+        if self.dgp not in (
+            "poisson", "gamma_poisson", "negative_binomial",
+            "burst_markov", "symbol_cluster",
+        ):
+            raise ValueError("Unsupported synthetic false-alert DGP.")
+        if self.week_count < 1:
+            raise ValueError("week_count must be positive.")
+        if not 0.0 < self.true_rate_per_day < 10.0:
+            raise ValueError("true_rate_per_day must be in (0, 10).")
+        if self.weekly_fano < 1.0:
+            raise ValueError("weekly_fano must be at least one.")
+        if self.multiplier not in ("gamma", "lognormal"):
+            raise ValueError("Unsupported weekly multiplier distribution.")
+        if self.cell_overlap not in (
+            "perfect_positive", "independent", "negative_association", "disjoint",
+        ):
+            raise ValueError("Unsupported cross-cell overlap mode.")
+        if self.week_allocation not in ("stochastic", "balanced", "extreme"):
+            raise ValueError("Unsupported weekly count allocation.")
+        if self.symbol_count < 1:
+            raise ValueError("symbol_count must be positive.")
+        if not 0.0 <= self.daily_shared_shock_fraction <= 1.0:
+            raise ValueError("daily_shared_shock_fraction must be in [0, 1].")
+        if self.early_episode_count < 0 or self.early_event_week_count < 0:
+            raise ValueError("Early-event support values cannot be negative.")
+
+
+@dataclass(frozen=True, slots=True)
+class CellUnionDiagnostics:
+    """Cell marginal counts alongside the correctly deduplicated episode union."""
+
+    cell_count: int
+    physical_episode_count: int
+    summed_cell_alert_count: int
+    duplicate_cell_alert_count: int
+    overlap_fraction: float
+    per_cell_counts: tuple[int, ...]
+    deduplicated_week_counts: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ProcedureSummary:
+    """Monte Carlo operating characteristics for one upper-rate procedure."""
+
+    name: str
+    assumption_scope: str
+    assumption_matches_dgp: bool
+    coverage: float | None
+    coverage_ci_95: tuple[float, float] | None
+    false_pass_probability: float | None
+    false_pass_ci_95: tuple[float, float] | None
+    false_reject_probability: float | None
+    false_reject_ci_95: tuple[float, float] | None
+    mean_bound_width: float | None
+    median_bound_width: float | None
+    not_evaluable_rate: float
+    evaluable_replication_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class MonteCarloReport:
+    """Known-truth stress result; values are simulation, never market estimates."""
+
+    scenario: StressScenario
+    seed: int
+    replication_count: int
+    bootstrap_draw_count: int
+    complete_day_count: int
+    complete_week_count: int
+    family_budget_per_day: float
+    support_status: Literal["EVALUABLE", "NOT_EVALUABLE"]
+    support_reasons: tuple[str, ...]
+    procedures: tuple[ProcedureSummary, ...]
+    zero_false_episode_replications: int
+    one_false_episode_replications: int
+    two_false_episode_replications: int
+    multiple_false_episode_replications: int
+    mean_naive_cell_inflation: float
+    median_naive_cell_inflation: float
+    direct_weekly_count_model_status: str
+    arbitrary_dependence_bound_status: str
+
+
+def _poisson_draw(rng: Random, mean: float) -> int:
+    """Exact Knuth sampler, split into safe chunks for larger means."""
+    if mean < 0.0:
+        raise ValueError("Poisson mean cannot be negative.")
+    if mean == 0.0:
+        return 0
+    chunks = max(1, ceil(mean / 20.0))
+    chunk_mean = mean / chunks
+    limit = exp(-chunk_mean)
+    total = 0
+    for _ in range(chunks):
+        product = 1.0
+        count = 0
+        while product > limit:
+            count += 1
+            product *= rng.random()
+        total += count - 1
+    return total
+
+
+def _week_multiplier(rng: Random, fano: float, distribution: MULTIPLIER) -> float:
+    if fano <= 1.0:
+        return 1.0
+    if distribution == "gamma":
+        shape = 1.0 / (fano - 1.0)
+        return rng.gammavariate(shape, fano - 1.0)
+    variance_log = log(fano)
+    return rng.lognormvariate(-variance_log / 2.0, sqrt(variance_log))
+
+
+def _negative_binomial_week(rng: Random, mean: float, fano: float) -> int:
+    if fano <= 1.0:
+        return _poisson_draw(rng, mean)
+    shape = mean / (fano - 1.0)
+    scale = fano - 1.0
+    return _poisson_draw(rng, rng.gammavariate(shape, scale))
+
+
+def _markov_weekly_counts(
+    rng: Random,
+    week_count: int,
+    mean_per_week: float,
+) -> tuple[int, ...]:
+    stationary_high = 0.08
+    low_multiplier = 0.05
+    high_multiplier = (
+        1.0 - (1.0 - stationary_high) * low_multiplier
+    ) / stationary_high
+    probability_low_to_high = 0.02
+    probability_high_to_low = 0.23
+    high = rng.random() < stationary_high
+    counts: list[int] = []
+    for _ in range(week_count):
+        high = (
+            rng.random() >= probability_high_to_low
+            if high
+            else rng.random() < probability_low_to_high
+        )
+        multiplier = high_multiplier if high else low_multiplier
+        counts.append(_poisson_draw(rng, mean_per_week * multiplier))
+    return tuple(counts)
+
+
+def _symbol_cluster_weekly_counts(
+    rng: Random,
+    scenario: StressScenario,
+) -> tuple[int, ...]:
+    """Shared day shocks co-move symbol activity; each Q episode is counted once."""
+    result: list[int] = []
+    for _ in range(scenario.week_count):
+        week_total = 0
+        for _day in range(7):
+            multiplier = _week_multiplier(rng, scenario.weekly_fano, "gamma")
+            daily_mean = scenario.true_rate_per_day * multiplier
+            common = _poisson_draw(
+                rng, daily_mean * scenario.daily_shared_shock_fraction
+            )
+            symbol_specific = 0
+            residual_mean = (
+                daily_mean * (1.0 - scenario.daily_shared_shock_fraction)
+                / scenario.symbol_count
+            )
+            for _symbol in range(scenario.symbol_count):
+                symbol_specific += _poisson_draw(rng, residual_mean)
+            # A common market shock creates co-timed symbol events. It does not
+            # create duplicate Q episode IDs: each instrument episode is physical.
+            week_total += common + symbol_specific
+        result.append(week_total)
+    return tuple(result)
+
+
+def _allocate_weekly_counts(
+    rng: Random,
+    weekly_counts: Sequence[int],
+    allocation: WEEK_ALLOCATION,
+) -> tuple[int, ...]:
+    if allocation == "stochastic":
+        return tuple(weekly_counts)
+    total = sum(weekly_counts)
+    week_count = len(weekly_counts)
+    if allocation == "extreme":
+        result = [0] * week_count
+        result[rng.randrange(week_count)] = total
+        return tuple(result)
+    base, remainder = divmod(total, week_count)
+    result = [base] * week_count
+    order = list(range(week_count))
+    rng.shuffle(order)
+    for index in order[:remainder]:
+        result[index] += 1
+    return tuple(result)
+
+
+def simulate_weekly_false_episode_counts(
+    scenario: StressScenario,
+    *,
+    seed: int,
+) -> tuple[int, ...]:
+    """Generate unique physical false Q episode counts for complete UTC weeks."""
+    rng = Random(seed)
+    mean_week = scenario.true_rate_per_day * 7.0
+    if scenario.dgp == "poisson":
+        values = tuple(
+            _poisson_draw(rng, mean_week) for _ in range(scenario.week_count)
+        )
+    elif scenario.dgp == "gamma_poisson":
+        values = tuple(
+            _poisson_draw(
+                rng,
+                mean_week * _week_multiplier(
+                    rng, scenario.weekly_fano, scenario.multiplier
+                ),
+            )
+            for _ in range(scenario.week_count)
+        )
+    elif scenario.dgp == "negative_binomial":
+        values = tuple(
+            _negative_binomial_week(rng, mean_week, scenario.weekly_fano)
+            for _ in range(scenario.week_count)
+        )
+    elif scenario.dgp == "burst_markov":
+        values = _markov_weekly_counts(rng, scenario.week_count, mean_week)
+    else:
+        values = _symbol_cluster_weekly_counts(rng, scenario)
+    return _allocate_weekly_counts(rng, values, scenario.week_allocation)
+
+
+def _cell_masks(
+    rng: Random,
+    episode_index: int,
+    cell_count: int,
+    overlap: CELL_OVERLAP,
+) -> tuple[int, ...]:
+    if overlap == "perfect_positive":
+        return tuple(range(cell_count))
+    if overlap == "negative_association":
+        return (rng.randrange(cell_count),)
+    if overlap == "disjoint":
+        return (episode_index % cell_count,)
+    selected = tuple(
+        index for index in range(cell_count) if rng.random() < 0.5
+    )
+    return selected or (rng.randrange(cell_count),)
+
+
+def deduplicate_cell_episode_union(
+    weekly_counts: Sequence[int],
+    *,
+    cell_count: int = DEFAULT_CELL_COUNT,
+    overlap: CELL_OVERLAP = "perfect_positive",
+    seed: int = DEFAULT_SEED,
+) -> CellUnionDiagnostics:
+    """Assign each physical episode to cell masks and count its union exactly once."""
+    if cell_count < 1:
+        raise ValueError("cell_count must be positive.")
+    if any(count < 0 for count in weekly_counts):
+        raise ValueError("Weekly physical episode counts cannot be negative.")
+    rng = Random(seed)
+    per_cell: list[set[str]] = [set() for _ in range(cell_count)]
+    week_unions: list[int] = []
+    episode_index = 0
+    for week_index, count in enumerate(weekly_counts):
+        week_ids: set[str] = set()
+        for event_index in range(count):
+            episode_id = f"week-{week_index}:episode-{event_index}"
+            week_ids.add(episode_id)
+            mask = _cell_masks(rng, episode_index, cell_count, overlap)
+            for cell_index in mask:
+                per_cell[cell_index].add(episode_id)
+            episode_index += 1
+        week_unions.append(len(week_ids))
+    union_ids = set().union(*per_cell)
+    summed = sum(len(values) for values in per_cell)
+    unique = len(union_ids)
+    return CellUnionDiagnostics(
+        cell_count=cell_count,
+        physical_episode_count=unique,
+        summed_cell_alert_count=summed,
+        duplicate_cell_alert_count=summed - unique,
+        overlap_fraction=(summed - unique) / summed if summed else 0.0,
+        per_cell_counts=tuple(len(values) for values in per_cell),
+        deduplicated_week_counts=tuple(week_unions),
+    )
+
+
+def _nearest_rank(values: Sequence[float], probability: float) -> float:
+    if not values:
+        raise ValueError("A bootstrap quantile requires values.")
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, ceil(probability * len(ordered)) - 1))
+    return ordered[index]
+
+
+def _bootstrap_upper(
+    weekly_counts: Sequence[int],
+    *,
+    draws: int,
+    seed: int,
+) -> float:
+    rng = Random(seed)
+    count = len(weekly_counts)
+    rates = [
+        sum(rng.choices(weekly_counts, k=count)) / (7.0 * count)
+        for _ in range(draws)
+    ]
+    return _nearest_rank(rates, 0.95)
+
+
+def _moving_block_upper(
+    weekly_counts: Sequence[int],
+    *,
+    draws: int,
+    block_length: int = 2,
+    seed: int = DEFAULT_SEED + 1,
+) -> float:
+    if block_length < 1:
+        raise ValueError("block_length must be positive.")
+    rng = Random(seed)
+    count = len(weekly_counts)
+    rates: list[float] = []
+    block_count = ceil(count / block_length)
+    for _ in range(draws):
+        sample: list[int] = []
+        for _block in range(block_count):
+            start = rng.randrange(count)
+            sample.extend(
+                weekly_counts[(start + offset) % count]
+                for offset in range(block_length)
+            )
+        rates.append(sum(sample[:count]) / (7.0 * count))
+    return _nearest_rank(rates, 0.95)
+
+
+def _weekly_fano(weekly_counts: Sequence[int]) -> float:
+    if not weekly_counts:
+        raise ValueError("Weekly counts are required.")
+    mean_value = sum(weekly_counts) / len(weekly_counts)
+    if mean_value <= 0.0 or len(weekly_counts) <= 1:
+        return 1.0
+    variance = sum((value - mean_value) ** 2 for value in weekly_counts) / (
+        len(weekly_counts) - 1
+    )
+    return max(1.0, variance / mean_value)
+
+
+def _wilson_interval(successes: int, trials: int) -> tuple[float, float] | None:
+    if trials <= 0:
+        return None
+    proportion = successes / trials
+    z2 = Z_975 * Z_975
+    denominator = 1.0 + z2 / trials
+    centre = (proportion + z2 / (2.0 * trials)) / denominator
+    margin = (
+        Z_975
+        * sqrt(
+            proportion * (1.0 - proportion) / trials
+            + z2 / (4.0 * trials * trials)
+        )
+        / denominator
+    )
+    return max(0.0, centre - margin), min(1.0, centre + margin)
+
+
+def _poisson_cdf(count: int, mean_value: float) -> float:
+    if count < 0:
+        return 0.0
+    if mean_value < 0.0:
+        raise ValueError("Poisson mean cannot be negative.")
+    term = exp(-mean_value)
+    total = term
+    for index in range(1, count + 1):
+        term *= mean_value / index
+        total += term
+    return min(1.0, total)
+
+
+def exact_poisson_upper_count(count: int) -> float:
+    """Numerical one-sided 95% Garwood upper count under homogeneous Poisson."""
+    if count < 0:
+        raise ValueError("count cannot be negative.")
+    low = 0.0
+    high = max(1.0, count + 10.0 * sqrt(count + 1.0) + 10.0)
+    while _poisson_cdf(count, high) > 0.05:
+        high *= 2.0
+    for _ in range(100):
+        middle = (low + high) / 2.0
+        if _poisson_cdf(count, middle) > 0.05:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2.0
+
+
+def _wilson_hilferty_upper_count(count: int) -> float:
+    if count == 0:
+        return 2.995732273553991
+    if count == 1:
+        return 4.743864518390577
+    degrees = 2.0 * (count + 1)
+    z_95 = 1.6448536269514722
+    approximation = (
+        1.0
+        - 2.0 / (9.0 * degrees)
+        + z_95 * sqrt(2.0 / (9.0 * degrees))
+    )
+    return 0.5 * degrees * approximation ** 3
+
+
+def current_ewt_upper_rate(
+    weekly_counts: Sequence[int],
+    *,
+    draws: int = DEFAULT_BOOTSTRAP_DRAWS,
+) -> float:
+    """Reproduce EWT-1's max(week bootstrap, Fano-Poisson, point) diagnostic."""
+    if not weekly_counts or draws < 1:
+        raise ValueError("Non-empty weekly counts and positive draws are required.")
+    if any(count < 0 for count in weekly_counts):
+        raise ValueError("Weekly counts cannot be negative.")
+    weeks = len(weekly_counts)
+    days = 7 * weeks
+    total = sum(weekly_counts)
+    point_rate = total / days
+    bootstrap_upper = _bootstrap_upper(
+        weekly_counts, draws=draws, seed=CURRENT_BOOTSTRAP_SEED
+    )
+    fano = _weekly_fano(weekly_counts)
+    effective_days = days / fano
+    poisson_upper = _wilson_hilferty_upper_count(total) / effective_days
+    return max(bootstrap_upper, poisson_upper, point_rate)
+
+
+def moving_block_ewt_sensitivity_upper_rate(
+    weekly_counts: Sequence[int],
+    *,
+    draws: int = DEFAULT_BOOTSTRAP_DRAWS,
+) -> float:
+    """Two-week circular block sensitivity, with the same Fano-Poisson max."""
+    if not weekly_counts or draws < 1:
+        raise ValueError("Non-empty weekly counts and positive draws are required.")
+    days = 7 * len(weekly_counts)
+    total = sum(weekly_counts)
+    point_rate = total / days
+    bootstrap_upper = _moving_block_upper(weekly_counts, draws=draws)
+    fano = _weekly_fano(weekly_counts)
+    poisson_upper = _wilson_hilferty_upper_count(total) / (days / fano)
+    return max(bootstrap_upper, poisson_upper, point_rate)
+
+
+def exact_poisson_upper_rate(
+    weekly_counts: Sequence[int],
+) -> float:
+    """Exact homogeneous-Poisson sensitivity; not valid under general clustering."""
+    if not weekly_counts:
+        raise ValueError("Non-empty weekly counts are required.")
+    return exact_poisson_upper_count(sum(weekly_counts)) / (7.0 * len(weekly_counts))
+
+
+def _support_reasons(scenario: StressScenario) -> tuple[str, ...]:
+    reasons: list[str] = []
+    if scenario.week_count * 7 < 70:
+        reasons.append("insufficient_complete_utc_days")
+    if scenario.week_count < MIN_COMPLETE_WEEKS:
+        reasons.append("insufficient_complete_calendar_week_clusters")
+    if scenario.early_episode_count < MIN_EARLY_EPISODES:
+        reasons.append("insufficient_distinct_early_event_episodes")
+    if scenario.early_event_week_count < MIN_EARLY_EVENT_WEEKS:
+        reasons.append("insufficient_early_event_week_clusters")
+    return tuple(reasons)
+
+
+def _procedure_summary(
+    name: str,
+    assumption_scope: str,
+    assumption_matches_dgp: bool,
+    bounds: Sequence[float | None],
+    truths: Sequence[float],
+    budget: float,
+    support_evaluable: bool,
+) -> ProcedureSummary:
+    if not support_evaluable:
+        return ProcedureSummary(
+            name, assumption_scope, assumption_matches_dgp,
+            None, None, None, None, None, None,
+            None, None, 1.0, 0,
+        )
+    valid = [(upper, truth) for upper, truth in zip(bounds, truths) if upper is not None]
+    if not valid:
+        return ProcedureSummary(
+            name, assumption_scope, assumption_matches_dgp,
+            None, None, None, None, None, None,
+            None, None, 1.0, 0,
+        )
+    covered = sum(upper >= truth for upper, truth in valid)
+    above = [(upper, truth) for upper, truth in valid if truth > budget]
+    below = [(upper, truth) for upper, truth in valid if truth <= budget]
+    false_pass = sum(upper <= budget for upper, _truth in above)
+    false_reject = sum(upper > budget for upper, _truth in below)
+    widths = [max(0.0, upper - truth) for upper, truth in valid]
+    return ProcedureSummary(
+        name=name,
+        assumption_scope=assumption_scope,
+        assumption_matches_dgp=assumption_matches_dgp,
+        coverage=covered / len(valid),
+        coverage_ci_95=_wilson_interval(covered, len(valid)),
+        false_pass_probability=(
+            false_pass / len(above) if above else None
+        ),
+        false_pass_ci_95=_wilson_interval(false_pass, len(above)),
+        false_reject_probability=(
+            false_reject / len(below) if below else None
+        ),
+        false_reject_ci_95=_wilson_interval(false_reject, len(below)),
+        mean_bound_width=sum(widths) / len(widths),
+        median_bound_width=median(widths),
+        not_evaluable_rate=0.0,
+        evaluable_replication_count=len(valid),
+    )
+
+
+def run_monte_carlo(
+    scenario: StressScenario,
+    *,
+    replications: int = 500,
+    bootstrap_draws: int = DEFAULT_BOOTSTRAP_DRAWS,
+    seed: int = DEFAULT_SEED,
+    budget: float = FALSE_ALERT_BUDGET,
+    cell_count: int = DEFAULT_CELL_COUNT,
+) -> MonteCarloReport:
+    """Measure finite-sample coverage, budget errors and family-union deduplication."""
+    if replications < 1 or bootstrap_draws < 1:
+        raise ValueError("replications and bootstrap_draws must be positive.")
+    if not 0.0 < budget < 1.0:
+        raise ValueError("budget must be in (0, 1).")
+    support_reasons = _support_reasons(scenario)
+    support_evaluable = not support_reasons
+    current_bounds: list[float | None] = []
+    moving_bounds: list[float | None] = []
+    poisson_bounds: list[float | None] = []
+    arbitrary_bounds: list[float | None] = []
+    truths: list[float] = []
+    naive_inflations: list[float] = []
+    total_counts: list[int] = []
+    for replicate in range(replications):
+        counts = simulate_weekly_false_episode_counts(
+            scenario, seed=seed + replicate
+        )
+        cell_view = deduplicate_cell_episode_union(
+            counts,
+            cell_count=cell_count,
+            overlap=scenario.cell_overlap,
+            seed=seed + replicate + 17,
+        )
+        if cell_view.deduplicated_week_counts != counts:
+            raise RuntimeError("Cell union changed physical weekly episode counts.")
+        total = sum(counts)
+        total_counts.append(total)
+        naive_inflations.append(
+            cell_view.summed_cell_alert_count / total if total else 1.0
+        )
+        truth = scenario.true_rate_per_day
+        truths.append(truth)
+        if support_evaluable:
+            current_bounds.append(
+                current_ewt_upper_rate(counts, draws=bootstrap_draws)
+            )
+            moving_bounds.append(
+                moving_block_ewt_sensitivity_upper_rate(
+                    counts, draws=bootstrap_draws
+                )
+            )
+            poisson_bounds.append(exact_poisson_upper_rate(counts))
+            arbitrary_bounds.append(None)
+        else:
+            current_bounds.append(None)
+            moving_bounds.append(None)
+            poisson_bounds.append(None)
+            arbitrary_bounds.append(None)
+    dgp_matches_poisson = (
+        scenario.dgp == "poisson"
+        and scenario.week_allocation == "stochastic"
+    )
+    procedures = (
+        _procedure_summary(
+            "current_ewt1_week_bootstrap_plus_fano_poisson",
+            "PROVISIONAL; observed-week Fano adjustment; full-week non-overlap bootstrap",
+            False,
+            current_bounds, truths, budget, support_evaluable,
+        ),
+        _procedure_summary(
+            "two_week_circular_moving_block_sensitivity",
+            "PROVISIONAL; circular two-week moving-block bootstrap plus same Fano-Poisson term",
+            False,
+            moving_bounds, truths, budget, support_evaluable,
+        ),
+        _procedure_summary(
+            "exact_homogeneous_poisson_garwood_sensitivity",
+            "Exact one-sided 95% only under homogeneous independent Poisson episode counts",
+            dgp_matches_poisson,
+            poisson_bounds, truths, budget, support_evaluable,
+        ),
+        _procedure_summary(
+            "arbitrary_dependence_distribution_free",
+            "No non-trivial finite upper bound from finite exposure without further assumptions",
+            False,
+            arbitrary_bounds, truths, budget, False,
+        ),
+    )
+    frequencies = {
+        "zero": sum(count == 0 for count in total_counts),
+        "one": sum(count == 1 for count in total_counts),
+        "two": sum(count == 2 for count in total_counts),
+        "multiple": sum(count >= 3 for count in total_counts),
+    }
+    return MonteCarloReport(
+        scenario=scenario,
+        seed=seed,
+        replication_count=replications,
+        bootstrap_draw_count=bootstrap_draws,
+        complete_day_count=7 * scenario.week_count,
+        complete_week_count=scenario.week_count,
+        family_budget_per_day=budget,
+        support_status="EVALUABLE" if support_evaluable else "NOT_EVALUABLE",
+        support_reasons=support_reasons,
+        procedures=procedures,
+        zero_false_episode_replications=frequencies["zero"],
+        one_false_episode_replications=frequencies["one"],
+        two_false_episode_replications=frequencies["two"],
+        multiple_false_episode_replications=frequencies["multiple"],
+        mean_naive_cell_inflation=(
+            sum(naive_inflations) / len(naive_inflations)
+        ),
+        median_naive_cell_inflation=median(naive_inflations),
+        direct_weekly_count_model_status=(
+            "NOT_IMPLEMENTED: no predeclared dispersion prior with demonstrated "
+            "small-sample coverage; do not substitute an unvalidated fit."
+        ),
+        arbitrary_dependence_bound_status=(
+            "NOT_EVALUABLE: no finite distribution-free rate upper bound is "
+            "identified by complete-day exposure and finite observed counts alone."
+        ),
+    )
+
+
+def required_scenario_grid() -> tuple[StressScenario, ...]:
+    """Required design points, including every issue-mandated week/rate/Fano grid."""
+    scenarios: list[StressScenario] = []
+    week_counts = (10, 15, 20, 30, 50, 100)
+    rates = (0.05, 0.08, 0.10, 0.12, 0.20)
+    for weeks in week_counts:
+        for rate in rates:
+            scenarios.append(StressScenario("poisson", weeks, rate))
+    for dgp in ("gamma_poisson", "negative_binomial"):
+        for fano in (1.0, 1.5, 2.0, 4.0):
+            for weeks in (10, 20, 50):
+                for rate in (0.08, 0.12):
+                    scenarios.append(
+                        StressScenario(dgp, weeks, rate, weekly_fano=fano)
+                    )
+    for weeks in (10, 20, 50):
+        for rate in (0.08, 0.12):
+            scenarios.append(StressScenario("burst_markov", weeks, rate))
+            scenarios.append(StressScenario("symbol_cluster", weeks, rate))
+    return tuple(scenarios)
+
+
+def monte_carlo_report_json(report: MonteCarloReport) -> str:
+    """Stable JSON representation for a research appendix or CSV/JSON export."""
+    return json.dumps(asdict(report), sort_keys=True, indent=2)
+
+
+def main() -> None:
+    """Run a moderate deterministic reference slice; use required_scenario_grid for full sweep."""
+    scenarios = (
+        StressScenario("poisson", 10, 0.08),
+        StressScenario("poisson", 20, 0.12),
+        StressScenario("gamma_poisson", 10, 0.12, weekly_fano=2.0),
+        StressScenario("gamma_poisson", 20, 0.08, weekly_fano=4.0, multiplier="lognormal"),
+        StressScenario("negative_binomial", 10, 0.12, weekly_fano=4.0),
+        StressScenario("burst_markov", 20, 0.08),
+        StressScenario("symbol_cluster", 20, 0.12, weekly_fano=2.0),
+        StressScenario("poisson", 20, 0.12, week_allocation="extreme"),
+    )
+    reports = [
+        run_monte_carlo(scenario, replications=500, bootstrap_draws=2_000)
+        for scenario in scenarios
+    ]
+    print(json.dumps([asdict(report) for report in reports], sort_keys=True, indent=2))
+
+
+if __name__ == "__main__":
+    main()
