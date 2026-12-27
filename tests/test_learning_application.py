@@ -2376,7 +2376,9 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
             assert details.result.status is OrderStatus.PARTIALLY_FILLED
             assert advance_open_orders is True
         else:
-            assert details.result.status is OrderStatus.PARTIALLY_FILLED
+            # The initial plan-aware pass cancelled the residual entry before
+            # any refresh, so the following no-advance protection pass sees it cancelled.
+            assert details.result.status is OrderStatus.CANCELLED
             assert advance_open_orders is False
         observed.append(details.result.status)
         observed_modes.append(advance_open_orders)
@@ -2392,7 +2394,7 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
     plan = await trading.get_exit_plan(selected)
     assert observed == [
         OrderStatus.PARTIALLY_FILLED,
-        OrderStatus.PARTIALLY_FILLED,
+        OrderStatus.CANCELLED,
     ]
     assert observed_modes == [True, False]
     assert details is not None
