@@ -6,4 +6,4 @@
 - Family selector accepts explicit threshold_fit while preserving legacy calibration_fit default.
 - Added validation-only multiclass log-loss/Brier and per-class reliability diagnostics.
 - Added synthetic tests; not run in this connector environment.
-- No market calibration, threshold, model training or production integration.
+- No real data, calibration or production wiring.
