@@ -105,13 +105,13 @@ class TrialPartition:
 
     name: PartitionName
     manifest_id: str
+    point_in_time_input_fingerprint: str
     row_ids: tuple[str, ...] = ()
     episode_ids: tuple[str, ...] = ()
     utc_days: tuple[date, ...] = ()
     iso_weeks: tuple[tuple[int, int], ...] = ()
     start_at: datetime | None = None
     end_at: datetime | None = None
-    point_in_time_input_fingerprint: str
 
     def __post_init__(self) -> None:
         if self.name not in TRIAL_PARTITIONS:
