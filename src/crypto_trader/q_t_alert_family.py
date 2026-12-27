@@ -397,15 +397,19 @@ def _first_cell_alert(
     ]
     if not candidates:
         return None
-    return min(
-        candidates,
-        key=lambda row: (
+    def alert_order(
+        row: EarlyWarningScoreRow,
+    ) -> tuple[datetime, Decimal, datetime, str]:
+        if row.forecast_available_at is None or row.probabilities is None:
+            raise ValueError("A cell alert candidate requires an available forecast and score.")
+        return (
             row.forecast_available_at,
-            -row.probabilities.early_probability,  # type: ignore[union-attr]
+            -row.probabilities.early_probability,
             row.feature_as_of,
             row.row_id,
-        ),
-    )
+        )
+
+    return min(candidates, key=alert_order)
 
 
 def _cell_episode(
@@ -436,7 +440,9 @@ def _cell_episode(
         min(
             target_candidates,
             key=lambda row: (
-                row.target_touch_lower_bound_at, row.target_touch_upper_bound_at, row.row_id
+                row.target_touch_lower_bound_at or datetime.max.replace(tzinfo=UTC),
+                row.target_touch_upper_bound_at or datetime.max.replace(tzinfo=UTC),
+                row.row_id,
             ),
         )
         if target_candidates else None
@@ -477,19 +483,13 @@ def _family_first_alert(
 ) -> tuple[CellKey, EarlyWarningScoreRow] | None:
     allowed = (CANONICAL_CELL,) if mode == "canonical" else DEFAULT_CELL_PRIORITY
     priority = {cell: index for index, cell in enumerate(DEFAULT_CELL_PRIORITY)}
-    candidates = [
-        (cell, data.first_alert)
-        for cell, data in cell_episodes.items()
-        if cell in allowed and data.first_alert is not None
-    ]
+    candidates: list[tuple[CellKey, EarlyWarningScoreRow]] = []
+    for cell, data in cell_episodes.items():
+        if cell in allowed and data.first_alert is not None:
+            candidates.append((cell, data.first_alert))
     if not candidates:
         return None
-    return min(
-        candidates,
-        key=lambda item: _priority_for_alert(
-            item[1], priority  # type: ignore[arg-type]
-        ),
-    )  # type: ignore[return-value]
+    return min(candidates, key=lambda item: _priority_for_alert(item[1], priority))
 
 
 def _timing_certainty(
