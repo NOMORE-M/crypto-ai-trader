@@ -53,7 +53,7 @@ class QTProbabilityCalibrationObservation:
             raise ValueError("row must be an EarlyWarningScoreRow.")
         if self.row.probabilities is not None or self.row.forecast_available_at is not None:
             raise ValueError("Raw calibration observations cannot already contain probabilities.")
-        if len(self.logits) != 4 or any(
+        if not isinstance(self.logits, tuple) or len(self.logits) != 4 or any(
             not isinstance(value, Decimal) or not value.is_finite()
             for value in self.logits
         ):
@@ -99,7 +99,11 @@ class QTProbabilityCalibrationSplitManifest:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty caller-attested identifier.")
         cutoff = self.training_data_cutoff
-        if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        if (
+            not isinstance(cutoff, datetime)
+            or cutoff.tzinfo is None
+            or cutoff.utcoffset() is None
+        ):
             raise ValueError("training_data_cutoff must be timezone-aware.")
         object.__setattr__(self, "training_data_cutoff", cutoff.astimezone(UTC))
         if self.horizon not in _HORIZONS:
@@ -215,8 +219,8 @@ def _partition_rows(
             if row.outcome_state is None:
                 if row.outcome_exclusion_reason != "target_touch_time_overlaps_tau_boundary":
                     raise ValueError(
-                    "Unlabelled calibration rows need the #473 tau-boundary reason."
-                )
+                        "Unlabelled calibration rows need the #473 tau-boundary reason."
+                    )
         elif item.forecast_available_at is None:
             raise ValueError(f"{partition} rows require actual forecast_available_at.")
     return tuple(sorted(rows, key=lambda x: (x.row.feature_as_of, x.row.row_id)))
@@ -440,6 +444,29 @@ def _not_evaluable_result(
     )
 
 
+def _combined_manifest_fingerprint(
+    manifest: QTProbabilityCalibrationSplitManifest,
+    rows: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
+) -> str:
+    values = (
+        QT_PROBABILITY_CALIBRATION_ID,
+        manifest.model_artifact_id,
+        manifest.model_version,
+        manifest.training_data_cutoff.isoformat(),
+        manifest.label_config_fingerprint,
+        manifest.horizon,
+        manifest.tau_id,
+        manifest.scan_ledger_manifest_id,
+        *(manifest.partition_manifest_ids[name] for name in PARTITIONS),
+        *(
+            item.row.row_id
+            for name in PARTITIONS
+            for item in rows[name]
+        ),
+    )
+    return sha256("|".join(values).encode("utf-8")).hexdigest()
+
+
 def prepare_qt_probability_calibration(
     observations: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
     complete_days: Mapping[str, Sequence[date]],
@@ -477,31 +504,31 @@ def prepare_qt_probability_calibration(
     rows["temporal_test"], _ = _purge_overlapping_outcomes(
         rows["temporal_test"], boundaries["unseen_instrument_test"], horizon
     )
-    if not rows["probability_calibration_fit"]:
-        raise ValueError("Full-H purge removed every probability-calibration episode.")
-    if not rows["threshold_fit"] or not rows["validation_audit"]:
-        raise ValueError("Full-H purge removed the threshold-fit or validation population.")
+    combined_manifest = _combined_manifest_fingerprint(manifest, rows)
     grouped, labels = _label_groups(rows["probability_calibration_fit"])
     support = {name: sum(1 for label in labels.values() if label == name) for name in CLASSES}
+    if not rows["probability_calibration_fit"]:
+        return _not_evaluable_result(
+            manifest, days, rows, support, combined_manifest,
+            purged_cal, purged_threshold, purged_validation,
+            ("no_probability_calibration_rows_after_full_H_purge",), (),
+        )
+    missing_blocks = tuple(
+        f"no_{partition}_rows_after_full_H_purge"
+        for partition in ("threshold_fit", "validation_audit")
+        if not rows[partition]
+    )
+    if missing_blocks:
+        return _not_evaluable_result(
+            manifest, days, rows, support, combined_manifest,
+            purged_cal, purged_threshold, purged_validation, missing_blocks,
+            tuple(grouped),
+        )
     reasons = tuple(
         f"insufficient_{name}_episode_support"
         for name in CLASSES
         if support[name] < manifest.minimum_episodes_per_class[name]
     )
-    combined_manifest = sha256(
-        "|".join(
-            (
-                QT_PROBABILITY_CALIBRATION_ID,
-                manifest.model_artifact_id,
-                manifest.model_version,
-                manifest.label_config_fingerprint,
-                manifest.horizon,
-                manifest.tau_id,
-                *(manifest.partition_manifest_ids[name] for name in PARTITIONS),
-                *(item.row.row_id for name in PARTITIONS for item in rows[name]),
-            )
-        ).encode("utf-8")
-    ).hexdigest()
     if reasons:
         return _not_evaluable_result(
             manifest, days, rows, support, combined_manifest,
