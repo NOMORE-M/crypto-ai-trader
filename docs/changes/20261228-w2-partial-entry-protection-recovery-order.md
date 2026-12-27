@@ -6,5 +6,5 @@
 - Failure: missing/corrupt intent persists UNKNOWN and blocks ordinary refresh/new entries.
 - Coverage: partial slices, zero-fill BUY, duplicate guard, TTL/corruption, monitor, plan mismatch.
 - Preservation: exact plan/position quantity required; trusted reduce-only SELLs remain unchanged.
-- Validation: second VM: Ruff/mypy passed; 5 fixture failures fixed; rerun pending.
+- Validation: third VM: Ruff/mypy passed; 4 PENDING/OPEN fixture assertions fixed.
 - Scope: W2 application orchestration/tests/docs only; paper-only, no W1 execution edits.
