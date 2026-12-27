@@ -392,7 +392,7 @@ def test_paired_validation_comparison_requires_exact_same_split_population() -> 
     ledger = record_validation_comparison(
         ledger,
         ("trial-001", "trial-002"),
-        "shared-validation-validation_audit",
+        "shared-validation_audit",
         datetime(2026, 12, 28, 1, 30, tzinfo=UTC),
         "validation-comparison-result",
     )
@@ -415,7 +415,7 @@ def test_paired_validation_comparison_rejects_different_event_rows() -> None:
         record_validation_comparison(
             ledger,
             ("trial-001", "trial-002"),
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             OUTCOME_AT + timedelta(minutes=1),
             "comparison-result",
         )
@@ -433,7 +433,7 @@ def test_paired_validation_comparison_rejects_different_label_or_event_populatio
         record_validation_comparison(
             ledger,
             ("trial-001", "trial-002"),
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             OUTCOME_AT + timedelta(minutes=1),
             "comparison-result",
         )
@@ -446,7 +446,7 @@ def test_comparison_consumes_validation_and_prevents_a_later_audit() -> None:
     ledger = record_validation_comparison(
         ledger,
         ("trial-001", "trial-002"),
-        "shared-validation-validation_audit",
+        "shared-validation_audit",
         OUTCOME_AT + timedelta(minutes=1),
         "validation-ranking",
     )
@@ -454,7 +454,7 @@ def test_comparison_consumes_validation_and_prevents_a_later_audit() -> None:
         record_validation_comparison(
             ledger,
             ("trial-001", "trial-002"),
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             OUTCOME_AT + timedelta(minutes=2),
             "second-ranking",
         )
@@ -463,7 +463,7 @@ def test_comparison_consumes_validation_and_prevents_a_later_audit() -> None:
         record_validation_audit(
             frozen,
             "trial-001",
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             datetime(2026, 12, 28, 3, 0, tzinfo=UTC),
             "forbidden-audit",
         )
@@ -528,14 +528,14 @@ def test_validation_audit_is_one_shot_for_one_frozen_finalist() -> None:
         record_validation_audit(
             frozen,
             "different-trial",
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             datetime(2026, 12, 28, 3, 0, tzinfo=UTC),
             "wrong-trial",
         )
     audited = record_validation_audit(
         frozen,
         "trial-001",
-        "shared-validation-validation_audit",
+        "shared-validation_audit",
         datetime(2026, 12, 28, 3, 0, tzinfo=UTC),
         "validation-audit-result",
     )
@@ -544,7 +544,7 @@ def test_validation_audit_is_one_shot_for_one_frozen_finalist() -> None:
         record_validation_audit(
             audited,
             "trial-001",
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             datetime(2026, 12, 28, 3, 1, tzinfo=UTC),
             "second-validation-audit",
         )
@@ -556,7 +556,7 @@ def test_validation_cannot_be_audited_before_finalist_freeze() -> None:
         record_validation_audit(
             ledger,
             "trial-001",
-            "shared-validation-validation_audit",
+            "shared-validation_audit",
             datetime(2026, 12, 28, 3, 0, tzinfo=UTC),
             "premature-audit",
         )
@@ -581,7 +581,7 @@ def test_holdout_manifest_must_match_frozen_partition_and_is_one_shot() -> None:
     audited = record_validation_audit(
         frozen,
         "trial-001",
-        "shared-validation-validation_audit",
+        "shared-validation_audit",
         datetime(2026, 12, 28, 3, 0, tzinfo=UTC),
         "validation-result",
     )
