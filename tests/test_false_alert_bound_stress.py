@@ -428,7 +428,7 @@ def test_seeded_monte_carlo_reference_report_is_emitted_for_vm_checkpoint(
         StressScenario("symbol_cluster", 20, 0.12, weekly_fano=2.0),
         StressScenario("poisson", 20, 0.12, week_allocation="extreme"),
     )
-    report_rows = []
+    report_rows: list[dict[str, object]] = []
     for index, scenario in enumerate(scenarios):
         report = run_monte_carlo(
             scenario,
@@ -467,7 +467,7 @@ def test_seeded_monte_carlo_reference_report_is_emitted_for_vm_checkpoint(
                 ],
             }
         )
-    summary = {
+    summary: dict[str, object] = {
         "seed": DEFAULT_SEED,
         "replications": 250,
         "bootstrap_draws": 1_000,
