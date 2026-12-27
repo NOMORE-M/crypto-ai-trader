@@ -392,6 +392,45 @@ def _materialize_calibrated_rows(
     return tuple(result)
 
 
+def _not_evaluable_result(
+    manifest: QTProbabilityCalibrationSplitManifest,
+    days: Mapping[str, tuple[date, ...]],
+    rows: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
+    support: Mapping[str, int],
+    combined_manifest: str,
+    purged_calibration: tuple[str, ...],
+    purged_threshold: tuple[str, ...],
+    purged_validation: tuple[str, ...],
+    reasons: tuple[str, ...],
+    grouped_episode_ids: Sequence[str],
+) -> QTProbabilityCalibrationResult:
+    return QTProbabilityCalibrationResult(
+        status="NOT_EVALUABLE",
+        temperature=None,
+        calibration_attestation_id=None,
+        combined_partition_manifest_id=combined_manifest,
+        scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
+        horizon=manifest.horizon,
+        tau_id=manifest.tau_id,
+        probability_calibration_row_ids=tuple(
+            item.row.row_id for item in rows["probability_calibration_fit"]
+        ),
+        probability_calibration_episode_ids=tuple(sorted(grouped_episode_ids)),
+        threshold_fit_rows=(),
+        validation_audit_rows=(),
+        complete_probability_calibration_days=days[PARTITIONS[0]],
+        complete_threshold_fit_days=days[PARTITIONS[1]],
+        complete_validation_audit_days=days[PARTITIONS[2]],
+        complete_temporal_test_days=days[PARTITIONS[3]],
+        complete_unseen_instrument_test_days=days[PARTITIONS[4]],
+        class_episode_support=MappingProxyType(dict(support)),
+        purged_probability_calibration_episode_ids=purged_calibration,
+        purged_threshold_fit_episode_ids=purged_threshold,
+        purged_validation_audit_episode_ids=purged_validation,
+        not_evaluable_reasons=reasons,
+    )
+
+
 def prepare_qt_probability_calibration(
     observations: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
     complete_days: Mapping[str, Sequence[date]],
@@ -455,46 +494,16 @@ def prepare_qt_probability_calibration(
         ).encode("utf-8")
     ).hexdigest()
     if reasons:
-        return QTProbabilityCalibrationResult(
-            status="NOT_EVALUABLE", temperature=None, calibration_attestation_id=None,
-            combined_partition_manifest_id=combined_manifest,
-            scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
-            horizon=manifest.horizon, tau_id=manifest.tau_id,
-            probability_calibration_row_ids=tuple(item.row.row_id for item in rows["probability_calibration_fit"]),
-            probability_calibration_episode_ids=tuple(sorted(grouped)),
-            threshold_fit_rows=(), validation_audit_rows=(),
-            complete_probability_calibration_days=days[PARTITIONS[0]],
-            complete_threshold_fit_days=days[PARTITIONS[1]],
-            complete_validation_audit_days=days[PARTITIONS[2]],
-            complete_temporal_test_days=days[PARTITIONS[3]],
-            complete_unseen_instrument_test_days=days[PARTITIONS[4]],
-            class_episode_support=MappingProxyType(support),
-            purged_probability_calibration_episode_ids=purged_cal,
-            purged_threshold_fit_episode_ids=purged_threshold,
-            purged_validation_audit_episode_ids=purged_validation,
-            not_evaluable_reasons=reasons,
+        return _not_evaluable_result(
+            manifest, days, rows, support, combined_manifest,
+            purged_cal, purged_threshold, purged_validation, reasons, tuple(grouped),
         )
     temperature = _fit_temperature(grouped, labels)
     if temperature is None:
-        reasons = ("no_finite_positive_temperature_minimiser",)
-        return QTProbabilityCalibrationResult(
-            status="NOT_EVALUABLE", temperature=None, calibration_attestation_id=None,
-            combined_partition_manifest_id=combined_manifest,
-            scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
-            horizon=manifest.horizon, tau_id=manifest.tau_id,
-            probability_calibration_row_ids=tuple(item.row.row_id for item in rows["probability_calibration_fit"]),
-            probability_calibration_episode_ids=tuple(sorted(grouped)),
-            threshold_fit_rows=(), validation_audit_rows=(),
-            complete_probability_calibration_days=days[PARTITIONS[0]],
-            complete_threshold_fit_days=days[PARTITIONS[1]],
-            complete_validation_audit_days=days[PARTITIONS[2]],
-            complete_temporal_test_days=days[PARTITIONS[3]],
-            complete_unseen_instrument_test_days=days[PARTITIONS[4]],
-            class_episode_support=MappingProxyType(support),
-            purged_probability_calibration_episode_ids=purged_cal,
-            purged_threshold_fit_episode_ids=purged_threshold,
-            purged_validation_audit_episode_ids=purged_validation,
-            not_evaluable_reasons=reasons,
+        return _not_evaluable_result(
+            manifest, days, rows, support, combined_manifest,
+            purged_cal, purged_threshold, purged_validation,
+            ("no_finite_positive_temperature_minimiser",), tuple(grouped),
         )
     calibration_attestation = sha256(
         "|".join(
