@@ -5957,6 +5957,15 @@ class LocalApplicationOrchestrator:
         self._protective_exit_monitor_checks = 0
         self._protective_exit_monitor_errors = 0
         self._protective_exit_monitor_last_checked_at: datetime | None = None
+        self.config = config or ApplicationRuntimeConfig(
+            quote_asset=trading.config.quote_asset,
+            maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
+        )
+        if self.config.quote_asset != trading.config.quote_asset:
+            raise ValueError(
+                "Application quote asset must match the paper account quote asset."
+            )
+        self.store = store or ApplicationRunStore(self.config.database_path)
         stored_recovery_status = self.store.get_state_value(
             "protection-recovery:status"
         )
@@ -5979,15 +5988,6 @@ class LocalApplicationOrchestrator:
                 "<persisted-protection-recovery-state>",
             )
         self._protection_recovery_pending_buy_instruments: tuple[str, ...] = ()
-        self.config = config or ApplicationRuntimeConfig(
-            quote_asset=trading.config.quote_asset,
-            maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
-        )
-        if self.config.quote_asset != trading.config.quote_asset:
-            raise ValueError(
-                "Application quote asset must match the paper account quote asset."
-            )
-        self.store = store or ApplicationRunStore(self.config.database_path)
         self.clock = clock or SystemClock()
         self.logger = logger or logging.getLogger("crypto_trader.application")
         self._running = False
