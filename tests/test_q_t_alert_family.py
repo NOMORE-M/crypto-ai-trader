@@ -243,6 +243,21 @@ def select_family(
     )
 
 
+def audit_family(
+    selection: QTEarlyAlertFamilySelection,
+    rows: tuple[EarlyWarningScoreRow, ...],
+    days: tuple[date, ...],
+):
+    return audit_q_t_alert_family_policy(
+        selection,
+        rows,
+        days,
+        partition_manifest_id=PARTITION_MANIFEST_ID,
+        scan_ledger_manifest_id=SCAN_LEDGER_MANIFEST_ID,
+        calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+    )
+
+
 def _candidate(
     selection: QTEarlyAlertFamilySelection, mode: str
 ) -> FamilyThresholdMetrics:
@@ -347,7 +362,7 @@ def test_same_time_union_tie_uses_score_then_frozen_cell_priority() -> None:
         "validation_audit", "audit", AUDIT_DAYS, score_overrides=overrides
     )
     selection = select_family(fit, audit)
-    audit_report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
+    audit_report = audit_family(selection, audit, AUDIT_DAYS)
     higher_score = next(
         item for item in audit_report.episodes
         if item.q_episode_id == "audit-episode-000"
@@ -383,7 +398,7 @@ def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
     )
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
-    audit_report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
+    audit_report = audit_family(selection, audit, AUDIT_DAYS)
     episode = next(
         item for item in audit_report.episodes
         if item.q_episode_id == "audit-episode-000"
@@ -427,7 +442,7 @@ def test_missing_forecast_is_not_an_alert_and_tau_ambiguous_episode_is_not_false
         score_overrides=scores,
     )
     selection = select_family(fit, audit)
-    report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
+    report = audit_family(selection, audit, AUDIT_DAYS)
     missing_episode = next(
         item for item in report.episodes
         if item.q_episode_id == "audit-episode-020"
@@ -545,11 +560,21 @@ def test_validation_audit_rejects_changed_rows_after_selection() -> None:
     )
 
     with pytest.raises(ValueError, match="Validation-audit rows changed"):
-        audit_q_t_alert_family_policy(selection, changed, AUDIT_DAYS)
+        audit_family(selection, changed, AUDIT_DAYS)
 
     duplicated = (*audit, audit[0])
     with pytest.raises(ValueError, match="duplicate-row count changed"):
-        audit_q_t_alert_family_policy(selection, duplicated, AUDIT_DAYS)
+        audit_family(selection, duplicated, AUDIT_DAYS)
+
+    with pytest.raises(ValueError, match="scan_ledger_manifest_id"):
+        audit_q_t_alert_family_policy(
+            selection,
+            audit,
+            AUDIT_DAYS,
+            partition_manifest_id=PARTITION_MANIFEST_ID,
+            scan_ledger_manifest_id="changed-scan-ledger",
+            calibration_attestation_id=CALIBRATION_ATTESTATION_ID,
+        )
 
 
 def test_family_recall_threshold_is_selected_on_calibration_fit_and_audited_once() -> None:
@@ -559,7 +584,7 @@ def test_family_recall_threshold_is_selected_on_calibration_fit_and_audited_once
 
     assert selection.status == "SELECTED"
     assert selection.selected_threshold == THRESHOLD
-    report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
+    report = audit_family(selection, audit, AUDIT_DAYS)
     assert report.mode == selection.selected_mode
     assert report.threshold == selection.selected_threshold
     assert report.metrics.uncertainty_status == "PROVISIONAL"
@@ -579,7 +604,7 @@ def test_same_physical_episode_crossing_multiple_cells_emits_one_operational_ale
         "validation_audit", "audit", AUDIT_DAYS, score_overrides=overrides
     )
     selection = select_family(fit, audit)
-    report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
+    report = audit_family(selection, audit, AUDIT_DAYS)
 
     for episode in report.episodes:
         if episode.is_early_event:
