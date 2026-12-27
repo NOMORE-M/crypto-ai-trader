@@ -7511,6 +7511,7 @@ class LocalApplicationOrchestrator:
                     async with self._protective_exit_lock:
                         if not self._stop_event.is_set():
                             await self._recover_positive_long_protection()
+                            await self._validate_pending_buy_intents()
                             # The independent monitor never advances ordinary BUY
                             # orders; recovery is nevertheless mandatory before it polls.
                             await self.trading.process_protective_exits(
