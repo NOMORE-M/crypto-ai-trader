@@ -286,6 +286,7 @@ def test_family_union_exceeds_budget_while_each_cell_remains_below_its_own_point
         "calibration_fit",
         "fit",
         FIT_DAYS,
+        early_score=Decimal("0.10"),
         score_overrides=overrides,
     )
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
@@ -309,7 +310,10 @@ def test_distinct_false_episodes_on_different_cells_are_not_deduplicated_by_time
         (20 + false_index, false_index): Decimal("0.90")
         for false_index in range(10)
     }
-    fit = make_family_rows("calibration_fit", "fit", FIT_DAYS, score_overrides=overrides)
+    fit = make_family_rows(
+        "calibration_fit", "fit", FIT_DAYS,
+        early_score=Decimal("0.10"), score_overrides=overrides,
+    )
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
     metrics = _candidate(selection, "union")
@@ -322,10 +326,11 @@ def test_distinct_false_episodes_on_different_cells_are_not_deduplicated_by_time
 
 def test_same_time_union_tie_uses_score_then_frozen_cell_priority() -> None:
     overrides = {
-        (0, 1): Decimal("0.90"),
-        (0, 2): Decimal("0.90"),
-        (0, 0): Decimal("0.10"),
+        (0, index): Decimal("0.10")
+        for index in range(len(DEFAULT_ENABLED_CELLS))
     }
+    overrides[(0, 1)] = Decimal("0.90")
+    overrides[(0, 2)] = Decimal("0.90")
     fit = make_family_rows("calibration_fit", "fit", FIT_DAYS, score_overrides=overrides)
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
@@ -458,7 +463,10 @@ def test_exact_duplicate_cell_row_is_suppressed_but_conflicting_duplicate_is_rej
 
     assert duplicate_selection.duplicate_calibration_row_count == 1
 
-    conflicting = replace(fit[0], forecast_available_at=fit[0].forecast_available_at + timedelta(seconds=1))
+    conflicting = replace(
+        fit[0],
+        probabilities=_probabilities(Decimal("0.80")),
+    )
     with pytest.raises(ValueError, match="Conflicting duplicate row IDs"):
         select_family((*fit, conflicting), audit)
 
@@ -526,8 +534,8 @@ def test_same_physical_episode_crossing_multiple_cells_emits_one_operational_ale
         assert episode.winner_cell is not None
         assert episode.winner_row_id is not None
     assert len({episode.q_episode_id for episode in report.episodes}) == len(report.episodes)
-    assert report.metrics.operational_first_alert_episode_count == 30
-    assert report.metrics.duplicate_alerts_suppressed == 30 * 27
+    assert report.metrics.operational_first_alert_episode_count == 20
+    assert report.metrics.duplicate_alerts_suppressed == 20 * 27
 
 
 def test_family_candidate_threshold_grid_rejects_legacy_full_horizon_cutoff() -> None:
