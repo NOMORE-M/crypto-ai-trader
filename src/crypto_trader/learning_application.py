@@ -7928,9 +7928,9 @@ class LocalApplicationOrchestrator:
         state_key = _protection_intent_state_key(instrument)
         current = await self.trading.get_exit_plan(instrument)
         if current is not None:
-            if current.quantity <= _ZERO or current.quantity > position.quantity:
+            if current.quantity != position.quantity:
                 raise LearningApplicationError(
-                    "Existing protective plan quantity is inconsistent with LONG inventory."
+                    "Existing protective plan does not cover the exact LONG inventory quantity."
                 )
             if (
                 current.stop_loss_price is None
