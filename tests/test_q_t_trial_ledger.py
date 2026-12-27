@@ -212,7 +212,7 @@ def test_partition_windows_must_be_chronological_and_non_overlapping() -> None:
 
 def test_partition_week_manifest_must_match_complete_utc_days() -> None:
     partitions = list(_partitions())
-    partitions[0] = replace(partitions[0], iso_weeks=((2026, 2),))
+    partitions[0] = replace(partitions[0], iso_weeks=((2026, 3),))
     with pytest.raises(TrialLedgerError, match="exactly describe"):
         _registration(partitions=tuple(partitions))
 
