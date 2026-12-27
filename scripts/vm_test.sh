@@ -207,9 +207,14 @@ for branch in "$@"; do
         continue
     fi
 
-    branch_runner="$worktree_path/scripts/run_tests.sh"
+    if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
+        branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
+        echo "RUNNER_OVERRIDE=main uses the candidate fail-closed runner."
+    else
+        branch_runner="$worktree_path/scripts/run_tests.sh"
+    fi
     if [[ ! -f "$branch_runner" ]]; then
-        echo "FAIL: branch $branch has no scripts/run_tests.sh at $actual_head."
+        echo "FAIL: branch $branch has no usable scripts/run_tests.sh at $actual_head."
         failed=1
         remove_test_worktree "$worktree_path" || true
         SUMMARY_LINES+=("FAIL: $branch at $actual_head")
