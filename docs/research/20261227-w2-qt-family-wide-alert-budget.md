@@ -97,7 +97,7 @@ These are authored fixtures, not test results. No pytest, Ruff or mypy execution
 ## Evidence and limits
 
 - #347 currently admits zero historical exact ordinary-crypto Q_t rows. There is no empirical family false rate, false-alert upper, definite-early recall, lead, EQ, actionability or after-cost result.
-- The complete UTC day set and provenance IDs are caller-attested inputs; the helper does not open or independently validate the 288-scan ledger.
+- The complete UTC day set and provenance IDs are caller-attested inputs; the helper does not open or independently validate the 288-scan ledger. It also trusts the supplied stable `q_episode_id` and does not recompute its instrument/timeframe/start-time hash because the score-row DTO does not carry the full identity tuple.
 - Forecast calibration identity, partition attestation and market-label quality are not independently verified by this helper.
 - Per-cell EWT results remain separate. The new per-cell table reports rates under the common family candidate threshold only.
 - No real-data tuning, threshold deployment, model fitting/calibration, production integration, owner data access, archive/backfill, public market-data replay, testnet or live activity is in scope.
