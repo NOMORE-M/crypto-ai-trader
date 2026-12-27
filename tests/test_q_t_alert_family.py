@@ -541,6 +541,8 @@ def test_validation_and_test_scores_do_not_change_calibration_fit_policy_selecti
     )
     second = select_family(fit, extreme_audit, test_rows=extreme_test)
 
+    assert first.complete_temporal_test_days == TEST_DAYS
+    assert first.complete_unseen_instrument_test_days == ()
     assert first.selected_mode == second.selected_mode
     assert first.selected_threshold == second.selected_threshold
     assert (
