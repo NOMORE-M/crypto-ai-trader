@@ -16,6 +16,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Mapping, Sequence
 
 from .early_warning_threshold import DEFAULT_EARLY_THRESHOLD_GRID, EarlyWarningScoreRow
+from .q_t_alert_family import DEFAULT_ENABLED_CELLS
 from .surge_evaluation import DEFAULT_SURGE_HORIZONS, FourStateSurgeProbabilities
 
 if TYPE_CHECKING:
@@ -38,6 +39,9 @@ _BETA_MAX = Decimal("1e12")
 _BISECTION_STEPS = 160
 _PRECISION = 50
 _HORIZONS = dict(DEFAULT_SURGE_HORIZONS)
+_FROZEN_TAU_BY_CELL = {
+    (horizon, tau_id): tau for horizon, tau_id, tau in DEFAULT_ENABLED_CELLS
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +112,8 @@ class QTProbabilityCalibrationSplitManifest:
         object.__setattr__(self, "training_data_cutoff", cutoff.astimezone(UTC))
         if self.horizon not in _HORIZONS:
             raise ValueError("horizon must be one of the frozen Q_t horizons.")
+        if (self.horizon, self.tau_id) not in _FROZEN_TAU_BY_CELL:
+            raise ValueError("horizon/tau_id must be one of the frozen Q_t cells.")
         manifests = dict(self.partition_manifest_ids)
         if set(manifests) != set(PARTITIONS):
             raise ValueError("Exactly one manifest ID is required for every split partition.")
@@ -236,8 +242,12 @@ def _partition_rows(
             raise ValueError(f"{partition} row has a mismatched partition manifest.")
         if row.calibration_attestation_id != manifest.model_output_attestation_id:
             raise ValueError("Raw logits do not match the frozen model-output attestation.")
-        if row.horizon != manifest.horizon or row.tau_id != manifest.tau_id:
-            raise ValueError("A calibration split must contain one exact (H, tau_id).")
+        if (
+            row.horizon != manifest.horizon
+            or row.tau_id != manifest.tau_id
+            or row.tau != _FROZEN_TAU_BY_CELL[(manifest.horizon, manifest.tau_id)]
+        ):
+            raise ValueError("A calibration split must match one frozen (H, tau_id, tau) cell.")
         if row.feature_as_of <= manifest.training_data_cutoff:
             raise ValueError("Every calibration feature must follow the model training cutoff.")
         if row.outcome_state not in (*CLASSES, None):
