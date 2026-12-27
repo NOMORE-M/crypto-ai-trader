@@ -4176,6 +4176,9 @@ async def test_trusted_protective_exit_linkage_failure_halts_before_fill_or_expi
         f"{expected_reason}"
     ) in report.issues
     assert "halted_account_has_open_orders" in report.issues
+    with pytest.raises(PaperPortfolioError, match="invalid obligation linkage"):
+        await module.resume()
+    assert module.store.is_halted()
     await module.close()
 
 
