@@ -1,0 +1,140 @@
+# Q_t warning and actionable-entry scorecard — v1
+
+**Status:** research-only metric and synthetic scorecard contract; no market selection or performance result.
+**Owner:** Worker 1.
+**Issue:** [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487), Stage 1.
+**Implementation:** `scripts/qt_actionability_scorecard.py`.
+**Synthetic regressions:** `scripts/test_qt_actionability_scorecard.py`.
+
+## 1. Purpose and boundary
+
+A successful early warning and a successful executable entry are different outcomes. The scorecard reports both against the same definite early-target physical Q-episode denominator. An unfilled, late, over-cap or poor-EQ BUY does not become a false prediction alert; missing execution evidence remains UNKNOWN.
+
+This scorecard is a pure reporting/selection utility over already-resolved evidence. It does not build labels, inspect candles, produce forecasts, train or calibrate a model, collect quotes, simulate fills, access an owner store, or integrate into production inference/decision/execution.
+
+Stage 1 uses synthetic fixtures only. No outcome-bearing market rows, candidate rankings, threshold comparisons, validation inspection or model/feature decisions are authorised. Stage 2 remains blocked until W2 #484's immutable trial ledger and validation firewall are merged and integrated.
+
+## 2. Authoritative input contracts
+
+The scorecard consumes:
+
+1. The outcome-only onset/observability result from [W2 #489](../research/20261227-w2-qt-onset-observability-20261227.md), produced by `summarize_qt_onset_observability()`. It does not make a second target-onset classifier or alter #473's interval-censored labels.
+2. One exact-horizon / exact-tau family result from [W2 #482](qt_alert_family_policy.md), using its unique physical `q_episode_id` alert union and the matching complete eligible-cohort UTC-day denominator.
+3. Complete after-cost replay outcomes, each bound to one physical `q_episode_id`, one replay ID and an explicit complete entry/exit/fee-rounding cost-evidence identity.
+4. A common immutable candidate population fingerprint. All candidates compared together must use the same fingerprint and exact H/tau.
+
+The onboarding contract preserves the two distinct times: actual `forecast_available_at` and the conservative target-touch lower bound. It never substitutes `generated_at`, feature event-time, quote receipt time or order submission for actual warning availability.
+
+## 3. Primary outcome definitions
+
+For one exact (H, tau) and one candidate:
+
+**Definitely-early warning recall**
+
+`definitely_early_warning_count / definite_early_target_episode_count`.
+
+The numerator is the distinct physical Q episodes with a first validated warning available strictly before the canonical target-touch lower bound. The denominator includes all definite EARLY_TARGET episodes for that exact H/tau. The target lower bound, not its upper bound or midpoint, determines conservative lead.
+
+**Actionable-entry recall**
+
+`actionable_entry_count / definite_early_target_episode_count`.
+
+An episode is actionable only when it has (a) a definitely-early first warning, and (b) a complete filled Spot BUY whose actual fill is strictly before the target-touch lower bound, whose fee/rounding and order/replay provenance are complete, whose rounded and filled quantities reconcile, whose all-in entry-unit value does not exceed the persisted maximum-entry-unit-cost cap, and whose EQ is strictly below 1/3. This is the existing #489 completion contract; the scorecard does not relax it.
+
+**Warning-to-entry conversion**
+
+Report the actionable-entry count alongside the definitely-early warning count. Do not replace either recall denominator with the subset of episodes that happened to be filled.
+
+**Entry-quality distribution**
+
+For all complete filled entries, including fills that are not actionable due to late fill, cap violation or EQ at/above 1/3, report nearest-rank EQ p50, p75 and p90 (lower is better). Do not calculate the headline EQ distribution only over successful/actionable entries; that would hide complete fills that failed the gate. The #489 onset helper withholds EQ quantiles when its exact onset/H/tau support floor is not met.
+
+**Conservative lead distribution**
+
+For each credited first warning, `target_touch_lower_bound_at - first_definitely_early_warning_available_at`. The interval lower bound is used for both open-through and intrabar target touches. Report p50, p75 and p90; lead must be positive.
+
+**Execution evidence coverage**
+
+- Warning-only/unfilled episodes.
+- Filled-but-not-actionable episodes.
+- Execution-UNKNOWN episodes.
+- Complete filled-entry count and complete-fill coverage among early warnings.
+- Complete after-cost outcome count and after-cost coverage among early warnings.
+- Median complete after-cost net return where the scorecard has evaluable support.
+
+Incomplete fills, missing fees, missing rounding/cap evidence, mismatched Q/H/tau identity and unknown provenance do not become success or failure; they remain UNKNOWN or fail the upstream #489 evidence contract.
+
+## 4. Mutually exclusive event accounting
+
+For definite EARLY_TARGET episodes, reuse the six #489 dispositions. They must sum exactly to the definite early-target episode denominator:
+
+1. `opportunity_unknown`: no first valid post-base feature-availability timestamp is known.
+2. `no_definite_lead_window`: first valid feature availability is at or after target lower bound; strict inequality is required for a possible early warning.
+3. `definite_lead_no_early_forecast`: a positive feature lead window exists but no definitely-early warning is credited. #489 also reports whether first forecast availability was missing or at/after target.
+4. `execution_unknown`: definitely-early warning exists, but execution/fill/cost evidence is unknown.
+5. `early_warning_not_actionable`: definitely-early warning exists but no completed fill exists, or a complete fill fails the strict time, EQ or persisted-cap rule. The scorecard keeps unfilled and filled-not-actionable subcounts separately.
+6. `actionable_entry`: complete fee/rounding/provenance BUY meets every rule above.
+
+For each onset type, retain raw target-episode count, definite-early and late-target counts, support status, feature-opportunity counts, forecast-availability counts, warning recall/lead, actionable recall, execution subcounts, complete-fill/EQ metrics and the full disposition breakdown. The combined scorecard must reconcile to the sum of the two onset strata; the per-onset rows must remain visible rather than being replaced by an aggregate-only result.
+
+## 5. Target-onset strata and support
+
+Use the existing outcome-only #489 classification:
+
+- `open_through_target`: target candle open is already at/above the barrier; lower and upper touch bounds are that exact open.
+- `intrabar_target_touch`: target candle opens below the barrier but reaches the barrier within the candle; touch interval is candle open through inclusive candle close.
+- STOP_FIRST, NO_EVENT, tau-boundary-censored and other ambiguous/incomplete outcomes remain outside both target-onset denominators and retain their existing competing/censored state.
+
+Do not infer an exogenous shock, cause, news event or additional predictor from the onset class. Target-candle OHLC remains retrospective outcome information only.
+
+The #489 support floors apply independently to every onset × exact-H × exact-tau stratum: at least 70 complete eligible UTC days, at least 10 complete Monday–Sunday weeks, at least 20 definite early-target episodes in complete weeks and at least 5 event-bearing weeks. Do not pool onset types or H/tau cells to reach a floor. If either required onset stratum is NOT_EVALUABLE, the combined recall, lead and EQ distribution remains NOT_EVALUABLE; preserve only raw counts and coverage diagnostics. The two onset strata and family false-alert evidence must carry the same complete-day denominator.
+
+## 6. Family false-alert feasibility
+
+Use the operational family union from #482, not the sum of 28 cell marginals:
+
+`unique false physical q_episode_id count / complete eligible-cohort UTC day count`.
+
+The input records unique false Q episodes, the aggregate per-cell false alert count, duplicate cell alerts suppressed, complete eligible UTC days, the one-sided upper-95 value, uncertainty status and method identity. The aggregate cell count must reconcile as `unique family episodes + duplicate cell alerts suppressed`.
+
+The family budget remains B = 0.1 unique false physical episodes per complete eligible-cohort UTC day. No onset-specific or per-cell replacement budget is introduced. Family feasibility is PASS only when uncertainty status is VALIDATED and the one-sided upper-95 bound is no greater than B; it is FAIL when a VALIDATED bound exceeds B; otherwise it is NOT_EVALUABLE.
+
+W2 #495's synthetic stress audit found material under-coverage in clustered/Markov settings, so the current EWT/Fano upper remains PROVISIONAL, not a guaranteed 95% bound under arbitrary dependence. A numeric PROVISIONAL upper must therefore return NOT_EVALUABLE for selection. Do not promote it to VALIDATED, relax B, recommend a support floor or infer empirical family performance from those simulations. Arbitrary dependence remains NOT_EVALUABLE.
+
+## 7. Quality frontier and dominance
+
+A frontier is tied to one candidate, one exact H/tau and one immutable population fingerprint. Paired comparisons require exactly the same physical Q-episode population, same target labels and same coverage basis.
+
+Candidate A dominates B only when both have evaluable support and comparable metrics, A is no worse on:
+- family false-alert feasibility;
+- definitely-early warning recall;
+- actionable-entry recall;
+- conservative lead p50/p75/p90 (higher is better);
+- complete-fill EQ p50/p75/p90 (lower is better);
+- cost-complete fill coverage and after-cost outcome coverage;
+
+and A is strictly better on at least one of those measures. This is an exact-zero-tolerance rule in v1. Missing metrics, inadequate support, provisional family uncertainty or mismatched population/H/tau make the pair incomparable; UNKNOWN is never imputed as zero or treated as a tie-break win.
+
+## 8. Predeclared selection-policy comparison — design only
+
+These are synthetic-only objective definitions, not a current market selection authorisation.
+
+**Mission-constrained policy:** first require a VALIDATED family-budget PASS. Among feasible candidates, compute the maximum definitely-early warning recall. Keep candidates whose warning recall is within 0.02 absolute (two percentage points) of that maximum. Within that non-inferior set, maximise actionable-entry recall; then prefer lower EQ p50/p75/p90, higher conservative lead p50/p75/p90, higher cost-complete coverage, higher after-cost outcome coverage, better median after-cost net return, lower point family false-alert rate and finally stable candidate ID.
+
+**Warning-first comparator:** require the same family-budget PASS, then maximise definitely-early warning recall first, followed by actionable-entry recall, better EQ, conservative lead and stable candidate ID.
+
+The 0.02 margin is a predeclared design choice for this synthetic contract stage, not a market-derived non-inferiority margin or evidence of acceptable recall loss. Revisit only through a preregistered trial after the #484 firewall is available and before market outcomes are inspected.
+
+## 9. Trial/split gate and staged availability
+
+Every selection function requires verified trial/split provenance, a distinct preregistered trial ID for every candidate, the exact shared population fingerprint, and `selection_partition=threshold_fit`. This matches [Q_t four-state probability calibration split v1](qt_probability_calibration.md): probability_calibration_fit fits the calibrator, threshold_fit selects the operating policy, validation_audit is a one-shot audit, and temporal/unseen-instrument test remains sealed.
+
+Stage 1 permits only synthetic-fixture provenance. It rejects market-origin inputs, an unopened/consumed validation state mismatch, any opened temporal test, calibration_fit used as the selection partition, absent/unverified provenance, duplicate trial IDs or different candidate populations. This is a hard guard, not a request to attach caller-provided strings to market rows.
+
+Stage 2 remains blocked until W2 #484 and the corresponding immutable trial ledger/firewall are merged to main and integrated. Do not inspect market rows, rank candidates, choose an operating threshold, open validation or unseal temporal/unseen tests in Stage 1.
+
+## 10. Empirical boundary and safety
+
+The repository's #347 admission gate still has zero admitted exact historical ordinary-crypto Q_t rows. Therefore this contract produces no empirical onset frequencies, early-warning/actionability recall, EQ/lead distribution, family false-alert performance, after-cost return or OOS result. Synthetic fixtures prove only calculator behavior.
+
+No model training, fitting, calibration, production inference/decision/execution changes, market-data access/capture, public archive/backfill, real-data replay, OOS/economic evaluation, threshold/feature promotion, owner data/runtime/store access, credentials, testnet or live activity is permitted. Keep LONG-only Spot, paper-only mode, #94 OPEN / NOT ACCEPTED, Stage A HOLD / NOT STARTED, Stage B BLOCKED / NOT RE-SCOPED and TOWNS hard-locked.
