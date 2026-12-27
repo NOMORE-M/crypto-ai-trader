@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal, ROUND_CEILING
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal
@@ -230,17 +230,24 @@ class AfterCostOutcome:
     q_episode_id: str
     replay_id: str
     net_return: Decimal
+    cost_evidence_id: str
+    entry_cost_complete: bool
+    exit_cost_complete: bool
+    fee_rounding_complete: bool
 
     def __post_init__(self) -> None:
-        if (
-            not isinstance(self.q_episode_id, str)
-            or not self.q_episode_id.strip()
-            or not isinstance(self.replay_id, str)
-            or not self.replay_id.strip()
-        ):
+        identities = (self.q_episode_id, self.replay_id, self.cost_evidence_id)
+        if any(not isinstance(value, str) or not value.strip() for value in identities):
             raise ScorecardError("after_cost_outcome_identity_required")
         if not isinstance(self.net_return, Decimal) or not self.net_return.is_finite():
             raise ScorecardError("after_cost_net_return_must_be_finite_decimal")
+        completeness = (
+            self.entry_cost_complete,
+            self.exit_cost_complete,
+            self.fee_rounding_complete,
+        )
+        if any(type(value) is not bool or not value for value in completeness):
+            raise ScorecardError("after_cost_outcome_requires_complete_entry_exit_and_fee_costs")
 
 
 @dataclass(frozen=True, slots=True)
@@ -708,8 +715,8 @@ def _warning_first_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...
     return (
         -early_recall,
         -actionable,
-        -lead_p50,
         eq_p50,
+        -lead_p50,
         item.candidate_id,
     )
 
