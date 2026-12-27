@@ -26,7 +26,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
@@ -4558,12 +4558,6 @@ class ApplicationRuntimeConfig:
             raise ValueError(
                 "Trailing activation and trailing distance fractions must be configured together."
             )
-        if (
-            self.stop_loss_fraction is None
-            and self.take_profit_fraction is None
-            and self.trailing_activation_fraction is None
-        ):
-            raise ValueError("At least one protective-exit fraction must be configured.")
         if not self.database_path.strip():
             raise ValueError("application database_path cannot be empty.")
         if not self.prediction_horizons:
@@ -5001,6 +4995,11 @@ def _application_instrument_key(instrument: Instrument) -> str:
     )
 
 
+def _protection_intent_state_key(instrument: Instrument) -> str:
+    """Stable application-store key for the pre-submit recovery intent."""
+    return f"protection-recovery-intent-v1:{_application_instrument_key(instrument)}"
+
+
 def _application_datetime(value: int | None) -> datetime | None:
     return datetime.fromtimestamp(value / 1000, tz=UTC) if value is not None else None
 
@@ -5094,6 +5093,160 @@ class ApplicationIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class _ProtectiveRecoveryIntent:
+    """Durable strategy terms captured before an app-created BUY is submitted."""
+
+    instrument_key: str
+    client_order_id: str
+    submitted_at: datetime
+    feature_as_of: datetime
+    forecast_generated_at: datetime
+    inference_completed_at: datetime
+    horizon_name: str
+    horizon_exit_at: datetime | None
+    stop_loss_fraction: Decimal | None
+    take_profit_fraction: Decimal | None
+    trailing_activation_fraction: Decimal | None
+    trailing_distance_fraction: Decimal | None
+    model_id: str | None
+    model_version: str | None
+    model_registry_status: str | None
+
+    def __post_init__(self) -> None:
+        if not self.instrument_key.strip() or not self.client_order_id.strip():
+            raise ValueError("Protection recovery intent identity cannot be empty.")
+        if not self.horizon_name.strip():
+            raise ValueError("Protection recovery horizon cannot be empty.")
+        for name in (
+            "submitted_at",
+            "feature_as_of",
+            "forecast_generated_at",
+            "inference_completed_at",
+        ):
+            object.__setattr__(self, name, _aware(getattr(self, name), name))
+        if self.horizon_exit_at is not None:
+            object.__setattr__(
+                self,
+                "horizon_exit_at",
+                _aware(self.horizon_exit_at, "horizon_exit_at"),
+            )
+            if self.horizon_exit_at <= self.submitted_at:
+                raise ValueError("Protection recovery horizon must be after submission.")
+        if (
+            self.forecast_generated_at > self.submitted_at
+            or self.inference_completed_at > self.submitted_at
+        ):
+            raise ValueError("Protection recovery forecast was unavailable at submission.")
+        for name in (
+            "stop_loss_fraction",
+            "take_profit_fraction",
+            "trailing_activation_fraction",
+            "trailing_distance_fraction",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                _finite_decimal(value, name)
+                if value <= _ZERO or value >= _ONE:
+                    raise ValueError(f"{name} must be between zero and one.")
+        if (self.trailing_activation_fraction is None) != (
+            self.trailing_distance_fraction is None
+        ):
+            raise ValueError("Trailing activation and distance must be preserved together.")
+        if all(
+            value is None
+            for value in (
+                self.stop_loss_fraction,
+                self.take_profit_fraction,
+                self.trailing_activation_fraction,
+                self.horizon_exit_at,
+            )
+        ):
+            raise ValueError("Protection recovery intent contains no exit instruction.")
+        attribution = (self.model_id, self.model_version, self.model_registry_status)
+        if any(value is not None for value in attribution):
+            if (
+                not self.model_id
+                or not self.model_version
+                or self.model_registry_status not in {"active", "candidate", "unregistered"}
+            ):
+                raise ValueError("Protection recovery model attribution is incomplete.")
+
+    def to_json(self) -> str:
+        payload = {
+            "version": 1,
+            "instrument_key": self.instrument_key,
+            "client_order_id": self.client_order_id,
+            "submitted_at": self.submitted_at.isoformat(),
+            "feature_as_of": self.feature_as_of.isoformat(),
+            "forecast_generated_at": self.forecast_generated_at.isoformat(),
+            "inference_completed_at": self.inference_completed_at.isoformat(),
+            "horizon_name": self.horizon_name,
+            "horizon_exit_at": (
+                self.horizon_exit_at.isoformat() if self.horizon_exit_at is not None else None
+            ),
+            "stop_loss_fraction": (
+                str(self.stop_loss_fraction) if self.stop_loss_fraction is not None else None
+            ),
+            "take_profit_fraction": (
+                str(self.take_profit_fraction) if self.take_profit_fraction is not None else None
+            ),
+            "trailing_activation_fraction": (
+                str(self.trailing_activation_fraction)
+                if self.trailing_activation_fraction is not None else None
+            ),
+            "trailing_distance_fraction": (
+                str(self.trailing_distance_fraction)
+                if self.trailing_distance_fraction is not None else None
+            ),
+            "model_id": self.model_id,
+            "model_version": self.model_version,
+            "model_registry_status": self.model_registry_status,
+        }
+        return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, serialized: str) -> _ProtectiveRecoveryIntent:
+        try:
+            payload = json.loads(serialized)
+            if not isinstance(payload, dict) or payload.get("version") != 1:
+                raise ValueError("Unsupported protection recovery intent version.")
+            optional_decimal = lambda key: (
+                Decimal(payload[key]) if payload.get(key) is not None else None
+            )
+            optional_time = lambda key: (
+                datetime.fromisoformat(payload[key])
+                if payload.get(key) is not None else None
+            )
+            return cls(
+                instrument_key=payload["instrument_key"],
+                client_order_id=payload["client_order_id"],
+                submitted_at=datetime.fromisoformat(payload["submitted_at"]),
+                feature_as_of=datetime.fromisoformat(payload["feature_as_of"]),
+                forecast_generated_at=datetime.fromisoformat(
+                    payload["forecast_generated_at"]
+                ),
+                inference_completed_at=datetime.fromisoformat(
+                    payload["inference_completed_at"]
+                ),
+                horizon_name=payload["horizon_name"],
+                horizon_exit_at=optional_time("horizon_exit_at"),
+                stop_loss_fraction=optional_decimal("stop_loss_fraction"),
+                take_profit_fraction=optional_decimal("take_profit_fraction"),
+                trailing_activation_fraction=optional_decimal(
+                    "trailing_activation_fraction"
+                ),
+                trailing_distance_fraction=optional_decimal("trailing_distance_fraction"),
+                model_id=payload.get("model_id"),
+                model_version=payload.get("model_version"),
+                model_registry_status=payload.get("model_registry_status"),
+            )
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            raise LearningApplicationError(
+                "Persisted protection recovery intent is malformed."
+            ) from exc
+
+
+@dataclass(frozen=True, slots=True)
 class ApplicationCycleSummary:
     """Immutable result of one application orchestration cycle."""
 
@@ -5152,6 +5305,8 @@ class ApplicationHealthSnapshot:
     protective_exit_monitor_checks: int = 0
     protective_exit_monitor_errors: int = 0
     protective_exit_monitor_last_checked_at: datetime | None = None
+    protection_recovery_status: str = "not_checked"
+    protection_recovery_blocked_instruments: tuple[str, ...] = ()
 
 
 class ApplicationRunStore:
@@ -5450,6 +5605,20 @@ class ApplicationRunStore:
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not persist application state.") from exc
 
+    def delete_state_value(self, key: str) -> None:
+        if not key.strip():
+            raise ValueError("Application state key cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        "DELETE FROM application_state WHERE state_key = ?",
+                        (key,),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not delete application state.") from exc
+
     def latest_cycle(self) -> ApplicationCycleSummary | None:
         with self._lock:
             self._ensure_open()
@@ -5709,6 +5878,8 @@ class LocalApplicationOrchestrator:
         self._protective_exit_monitor_checks = 0
         self._protective_exit_monitor_errors = 0
         self._protective_exit_monitor_last_checked_at: datetime | None = None
+        self._protection_recovery_status = "not_checked"
+        self._protection_recovery_blocked_instruments: tuple[str, ...] = ()
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -6511,6 +6682,10 @@ class LocalApplicationOrchestrator:
             protective_exit_monitor_errors=self._protective_exit_monitor_errors,
             protective_exit_monitor_last_checked_at=(
                 self._protective_exit_monitor_last_checked_at
+            ),
+            protection_recovery_status=self._protection_recovery_status,
+            protection_recovery_blocked_instruments=(
+                self._protection_recovery_blocked_instruments
             ),
         )
 
