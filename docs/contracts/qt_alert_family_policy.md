@@ -114,7 +114,7 @@ A successful calibration-fit selection freezes the exact validation row-key set,
 
 Report, at minimum:
 
-- family mode, threshold, status and provisional uncertainty status/bound;
+- family mode, threshold, status and provisional uncertainty status/bound, plus validation IDs excluded for cross-partition overlap;
 - unique false physical episodes, point false episodes/day, complete-day denominator, false class counts;
 - definite-early physical episodes, detected/missed counts, recall and week-bootstrap interval;
 - total physical Q episodes, one operational first alert count, duplicate cell alerts suppressed and cross-cell disagreement episodes;
