@@ -615,7 +615,9 @@ def qt_probability_calibration_diagnostics(
     *,
     reliability_bin_count: int = 10,
 ) -> QTProbabilityCalibrationDiagnostics:
-    """Calculate validation-only diagnostics after the temperature is frozen."""
+    """Calculate event-weighted validation-only diagnostics after T is frozen."""
+    if any(row.partition != "validation_audit" for row in validation_rows):
+        raise ValueError("Calibration diagnostics accept validation_audit rows only.")
     if (
         isinstance(reliability_bin_count, bool)
         or not isinstance(reliability_bin_count, int)
@@ -624,30 +626,50 @@ def qt_probability_calibration_diagnostics(
         raise ValueError("reliability_bin_count must be an integer of at least two.")
     eligible = _eligible_validation_rows(validation_rows)
     episode_labels: dict[str, str] = {}
+    episode_rows: dict[str, list[EarlyWarningScoreRow]] = {}
     for row in eligible:
+        if row.outcome_state is None:
+            continue
         previous = episode_labels.get(row.q_episode_id)
         if previous is not None and previous != row.outcome_state:
             raise ValueError("Validation Q episode has conflicting four-state outcomes.")
-        episode_labels[row.q_episode_id] = row.outcome_state or ""
+        episode_labels[row.q_episode_id] = row.outcome_state
+        episode_rows.setdefault(row.q_episode_id, []).append(row)
+    supports = {name: 0 for name in CLASSES}
+    for label in episode_labels.values():
+        supports[label] += 1
     per_episode_losses: dict[str, list[Decimal]] = {}
     per_episode_briers: dict[str, list[Decimal]] = {}
-    supports = {name: 0 for name in CLASSES}
-    for episode_id, label in episode_labels.items():
-        supports[label] += 1
-    for row in eligible:
-        if row.outcome_state is None or row.probabilities is None:
-            continue
-        values = tuple(getattr(row.probabilities, name) for name in CLASSES)
-        true_index = CLASSES.index(row.outcome_state)
-        with localcontext() as context:
-            context.prec = _PRECISION
-            per_episode_losses.setdefault(row.q_episode_id, []).append(
-                -values[true_index].ln() if values[true_index] > _ZERO else Decimal("Infinity")
-            )
-            per_episode_briers.setdefault(row.q_episode_id, []).append(
-                sum(((value - ( _ONE if index == true_index else _ZERO)) ** 2
-                     for index, value in enumerate(values)), _ZERO)
-            )
+    for episode_id, rows in episode_rows.items():
+        label = episode_labels[episode_id]
+        true_index = CLASSES.index(label)
+        losses: list[Decimal] = []
+        briers: list[Decimal] = []
+        for row in rows:
+            if row.probabilities is None:
+                continue
+            values = tuple(getattr(row.probabilities, name) for name in CLASSES)
+            with localcontext() as context:
+                context.prec = _PRECISION
+                probability = values[true_index]
+                losses.append(
+                    -probability.ln() if probability > _ZERO else Decimal("Infinity")
+                )
+                briers.append(
+                    sum(
+                        (
+                            (
+                                value
+                                - (_ONE if index == true_index else _ZERO)
+                            ) ** 2
+                            for index, value in enumerate(values)
+                        ),
+                        _ZERO,
+                    )
+                )
+        if losses:
+            per_episode_losses[episode_id] = losses
+            per_episode_briers[episode_id] = briers
     loss_values = [
         sum(values, _ZERO) / Decimal(len(values))
         for values in per_episode_losses.values()
@@ -664,28 +686,38 @@ def qt_probability_calibration_diagnostics(
     )
     bins: list[QTReliabilityBin] = []
     for class_name in CLASSES:
-        buckets: list[list[tuple[Decimal, bool, str]]] = [
+        per_episode_scores: dict[str, list[Decimal]] = {}
+        for episode_id, rows in episode_rows.items():
+            for row in rows:
+                if row.probabilities is not None:
+                    per_episode_scores.setdefault(episode_id, []).append(
+                        getattr(row.probabilities, class_name)
+                    )
+        bucketed: list[list[tuple[Decimal, bool, str, int]]] = [
             [] for _ in range(reliability_bin_count)
         ]
-        for row in eligible:
-            if row.probabilities is None or row.outcome_state is None:
-                continue
-            probability = getattr(row.probabilities, class_name)
+        for episode_id, scores in per_episode_scores.items():
+            mean_score = sum(scores, _ZERO) / Decimal(len(scores))
             index = min(
-                int(probability * Decimal(reliability_bin_count)),
+                int(mean_score * Decimal(reliability_bin_count)),
                 reliability_bin_count - 1,
             )
-            buckets[index].append(
-                (probability, row.outcome_state == class_name, row.q_episode_id)
+            bucketed[index].append(
+                (
+                    mean_score,
+                    episode_labels[episode_id] == class_name,
+                    episode_id,
+                    len(scores),
+                )
             )
-        for index, bucket in enumerate(buckets):
+        for index, bucket in enumerate(bucketed):
             if bucket:
                 bins.append(
                     QTReliabilityBin(
                         class_name=class_name,
                         bin_index=index,
-                        observation_count=len(bucket),
-                        episode_count=len({item[2] for item in bucket}),
+                        observation_count=sum(item[3] for item in bucket),
+                        episode_count=len(bucket),
                         mean_probability=(
                             sum((item[0] for item in bucket), _ZERO) / Decimal(len(bucket))
                         ),
@@ -699,8 +731,12 @@ def qt_probability_calibration_diagnostics(
             else:
                 bins.append(
                     QTReliabilityBin(
-                        class_name=class_name, bin_index=index, observation_count=0,
-                        episode_count=0, mean_probability=None, observed_frequency=None,
+                        class_name=class_name,
+                        bin_index=index,
+                        observation_count=0,
+                        episode_count=0,
+                        mean_probability=None,
+                        observed_frequency=None,
                     )
                 )
     return QTProbabilityCalibrationDiagnostics(
@@ -730,7 +766,6 @@ def qt_probability_calibration_diagnostics(
             )
         }),
     )
-
 
 def select_q_t_alert_family_policy_after_calibration(
     result: QTProbabilityCalibrationResult,
