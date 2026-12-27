@@ -152,12 +152,14 @@ not in later blocks.
 
 The wrapper and runner used for validation must come from the current W1
 fail-closed PR branch, while the code under test remains each exact detached
-target branch. The command below fetches the W1 branch, extracts only its
-candidate `vm_test.sh` and `run_tests.sh` into a temporary directory, and
-uses both override variables. This is required because the invocation
-checkout is main and may not yet contain the fail-closed candidate wrapper.
-The candidate runner receives `REPO_ROOT` for each detached worktree; it
-does not replace the target branch's source or tests.
+target branch. The command below fetches the W1 branch and extracts its candidate
+`vm_test.sh` and `run_tests.sh` into a temporary directory. It sets only
+`VM_MAIN_RUNNER_OVERRIDE`: main runs the candidate runner for a fair
+baseline comparison, while the W1 detached worktree runs its own
+`scripts/run_tests.sh` without a branch override. This directly exercises
+the branch-local runner path. The candidate runner receives `REPO_ROOT`
+for each detached worktree; it does not replace the target branch's source
+or tests.
 
 ```
 clear
@@ -168,7 +170,6 @@ if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BR
      git show "origin/$W1_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_DIR/vm_test.sh" &&
      git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh"; then
     if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
-       VM_BRANCH_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
        bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
       grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
       printf 'VM_COMMAND=COMPLETED\n'
