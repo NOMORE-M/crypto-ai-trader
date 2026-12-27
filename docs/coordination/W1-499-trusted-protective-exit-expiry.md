@@ -32,7 +32,7 @@ For every open persisted trusted protective order, the order must still be a red
 
 ## Hosted checks observed on the current PR head
 
-GitHub Actions reports `quality (3.11)` and `quality (3.12)` failed at the Ruff lint step; mypy and pytest were skipped. The `Require PR change-history entry` job also fails because `.github/workflows/quality.yml` mandates an edit to `docs/CHANGE_HISTORY.md`, while `AGENTS.md` DOCS DISCIPLINE explicitly prohibits W1 from editing that shared file and requires one `docs/changes/<date>-<branch>.md` fragment instead. The mandated 8-line W1 fragment is present. This W1 PR does not alter the protected history file to satisfy the conflicting workflow check.
+GitHub Actions reports `quality (3.11)` and `quality (3.12)` failed at the Ruff lint step; mypy and pytest were skipped. The `Require PR change-history entry` job also fails because `.github/workflows/quality.yml` mandates an edit to `docs/CHANGE_HISTORY.md`, while `AGENTS.md` DOCS DISCIPLINE explicitly prohibits W1 from editing that shared file and requires one `docs/changes/<date>-<branch>.md` fragment instead. The mandated 9-line W1 fragment is present. This W1 PR does not alter the protected history file to satisfy the conflicting workflow check.
 
 ## Scope and unknowns
 
