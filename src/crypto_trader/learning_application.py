@@ -7836,13 +7836,17 @@ class LocalApplicationOrchestrator:
                 )
             self.store.delete_state_value(state_key)
             return
-        if intent is None:
-            serialized = self.store.get_state_value(state_key)
-            if serialized is None:
-                raise LearningApplicationError(
-                    "Original persisted forecast and protection intent is missing."
-                )
-            intent = _ProtectiveRecoveryIntent.from_json(serialized)
+        serialized = self.store.get_state_value(state_key)
+        if serialized is None:
+            raise LearningApplicationError(
+                "Original persisted forecast and protection intent is missing."
+            )
+        persisted_intent = _ProtectiveRecoveryIntent.from_json(serialized)
+        if intent is not None and intent != persisted_intent:
+            raise LearningApplicationError(
+                "In-memory protection intent differs from its durable pre-submit record."
+            )
+        intent = persisted_intent
         await self._validate_recovery_intent(instrument, position, intent)
         entry_price = position.average_entry_price
         stop_price = (
@@ -7909,6 +7913,7 @@ class LocalApplicationOrchestrator:
             or request.created_at != intent.submitted_at
             or result.client_order_id != intent.client_order_id
             or result.filled_quantity <= _ZERO
+            or result.filled_quantity > request.quantity
             or result.filled_quantity != position.quantity
         ):
             raise LearningApplicationError(
