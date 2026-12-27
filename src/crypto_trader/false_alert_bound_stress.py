@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 from math import ceil, exp, isfinite, log, sqrt
+from collections.abc import Sequence
 from random import Random
 from statistics import median
-from collections.abc import Sequence
 from typing import Literal
 
 FALSE_ALERT_BUDGET = 0.1
