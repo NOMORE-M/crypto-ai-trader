@@ -525,6 +525,15 @@ def _selection_candidates(
     if any(
         item.metrics.definitely_early_warning_recall is None
         or item.metrics.actionable_entry_recall is None
+        or item.metrics.warning_lead_p50_seconds is None
+        or item.metrics.warning_lead_p75_seconds is None
+        or item.metrics.warning_lead_p90_seconds is None
+        or item.metrics.complete_fill_eq_p50 is None
+        or item.metrics.complete_fill_eq_p75 is None
+        or item.metrics.complete_fill_eq_p90 is None
+        or item.metrics.cost_complete_fill_coverage_among_warnings is None
+        or item.metrics.after_cost_outcome_coverage_among_warnings is None
+        or item.metrics.median_after_cost_net_return is None
         for item in feasible
     ):
         return SelectionResult(
@@ -552,6 +561,18 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
     lead_p50 = _required_metric(metrics.warning_lead_p50_seconds, "lead_p50")
     lead_p75 = _required_metric(metrics.warning_lead_p75_seconds, "lead_p75")
     lead_p90 = _required_metric(metrics.warning_lead_p90_seconds, "lead_p90")
+    cost_coverage = _required_metric(
+        metrics.cost_complete_fill_coverage_among_warnings, "cost_complete_coverage"
+    )
+    after_cost_coverage = _required_metric(
+        metrics.after_cost_outcome_coverage_among_warnings, "after_cost_coverage"
+    )
+    median_after_cost = _required_metric(
+        metrics.median_after_cost_net_return, "median_after_cost_return"
+    )
+    point_false_rate = item.family_false_alert.point_false_episodes_per_day
+    if point_false_rate is None:
+        raise ScorecardError("family_point_false_rate_not_evaluable")
     return (
         -actionable,
         eq_p50,
@@ -560,10 +581,10 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
         -lead_p50,
         -lead_p75,
         -lead_p90,
-        -(metrics.cost_complete_fill_coverage_among_warnings or Decimal(0)),
-        -(metrics.after_cost_outcome_coverage_among_warnings or Decimal(0)),
-        -(metrics.median_after_cost_net_return or Decimal(0)),
-        item.family_false_alert.point_false_episodes_per_day or Decimal(0),
+        -cost_coverage,
+        -after_cost_coverage,
+        -median_after_cost,
+        point_false_rate,
         item.candidate_id,
     )
 
