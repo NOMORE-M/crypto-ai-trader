@@ -415,7 +415,7 @@ def test_support_gate_stays_not_evaluable_when_one_required_cell_is_missing() ->
 
 
 def test_seeded_monte_carlo_reference_report_is_emitted_for_vm_checkpoint(
-    capsys,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Expose a reproducible screening table in the owner's PASS-line output."""
     scenarios = (
