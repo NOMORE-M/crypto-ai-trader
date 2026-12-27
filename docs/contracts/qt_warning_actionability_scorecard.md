@@ -23,7 +23,7 @@ The scorecard consumes:
 3. Complete after-cost replay outcomes, each bound to one physical `q_episode_id`, one replay ID and an explicit complete entry/exit/fee-rounding cost-evidence identity.
 4. A common immutable candidate population fingerprint. All candidates compared together must use the same fingerprint and exact H/tau.
 
-The onboarding contract preserves the two distinct times: actual `forecast_available_at` and the conservative target-touch lower bound. It never substitutes `generated_at`, feature event-time, quote receipt time or order submission for actual warning availability.
+The onset/observability input contract preserves the two distinct times: actual `forecast_available_at` and the conservative target-touch lower bound. It never substitutes `generated_at`, feature event-time, quote receipt time or order submission for actual warning availability.
 
 ## 3. Primary outcome definitions
 
