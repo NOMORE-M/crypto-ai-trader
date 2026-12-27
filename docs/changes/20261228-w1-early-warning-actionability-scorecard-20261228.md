@@ -7,4 +7,3 @@
 - Require VALIDATED family upper <= B=0.1/day; PROVISIONAL stays NOT_EVALUABLE.
 - Add 19 synthetic contract tests and run them through scripts/run_tests.sh.
 - Owner VMware validation pending; no market results or selection.
-- No model, production, owner data, training, testnet or live changes.
