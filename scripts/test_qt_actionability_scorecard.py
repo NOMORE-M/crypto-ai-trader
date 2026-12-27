@@ -8,7 +8,6 @@ import pytest
 
 from crypto_trader.q_t_labels import QTOutcomeState
 from crypto_trader.q_t_onset_observability import (
-    QTOnsetDisposition,
     QTOnsetEpisode,
     QTOnsetExecutionStatus,
     QTTargetOnsetType,
@@ -161,8 +160,10 @@ def _candidate_episodes(
                     execution = QTOnsetExecutionStatus.UNFILLED
                 elif index == 5:
                     eq = Decimal("0.40")
-                elif index >= 6:
+                elif index == 6:
                     execution = QTOnsetExecutionStatus.UNFILLED
+                elif index >= 7:
+                    warning, execution = False, None
             if edge_cases:
                 if index == 0:
                     eq = EQ_LOWER_THIRD
@@ -440,11 +441,17 @@ def test_complete_fill_boundary_keeps_all_fills_but_requires_strict_eq_and_cap_a
 
 
 def test_scorecard_refuses_to_pool_distinct_horizon_tau_cells() -> None:
-    candidate = _frontier("multi-cell", extra_variant=True)
-
-    assert candidate.metrics.support_status is ScorecardSupportStatus.EVALUABLE
+    report = summarize_qt_onset_observability(
+        _candidate_episodes("multi-cell", extra_variant=True),
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
     with pytest.raises(ScorecardError, match="one_exact_h_tau"):
-        _frontier("multi-cell", extra_variant=True)
+        build_candidate_quality_frontier(
+            candidate_id="multi-cell",
+            population_fingerprint=POPULATION,
+            onset_report=report,
+            family_false_alert=_family_evidence(),
+        )
 
 
 def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() -> None:
