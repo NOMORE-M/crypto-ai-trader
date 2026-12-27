@@ -1,10 +1,10 @@
-# W2 Q_t labeler API restoration — 28 December 2026
-- Why: full pytest could not collect tests after PR #471 moved the labeler body into the tau-variant function.
-- Restore the public `build_qt_outcome_labels` entry point and its evaluator-supplied episode identity contract.
-- Restore `default_qt_tau_variants` as a mapping builder; delegate each horizon to the interval-aware helper.
-- Add the missing Decimal `_ONE` constant used by target/stop barrier arithmetic.
-- Preserve target-touch interval bounds, tau-overlap censoring and stop-first same-candle handling.
-- Files: `src/crypto_trader/q_t_labels.py` and this change record.
-- Tests: existing `tests/test_q_t_labels.py` imports/exercises both public functions; no test edits.
-- VM: targeted Ruff, mypy and Q_t label tests pending; no local execution claimed.
-- Scope: isolated synthetic research helper only; no production inference, training or execution changes.
+# W2 Q_t labeler API restoration — 28 Dec 2026
+- Why: full pytest collection lost the public label-builder API after PR #471.
+- Restore `build_qt_outcome_labels` with evaluator-supplied episode identity.
+- Restore `default_qt_tau_variants` as a tau mapping; delegate each horizon.
+- Add Decimal `_ONE` for target/stop barrier arithmetic.
+- Preserve target-touch intervals, tau-overlap censoring and stop-first handling.
+- Files: `q_t_labels.py`, this change record.
+- Tests: existing `test_q_t_labels.py` imports and exercises both public functions.
+- VM: targeted Ruff, mypy and Q_t tests pending; no local run claimed.
+- Scope: synthetic research only; no production inference/training/execution.
