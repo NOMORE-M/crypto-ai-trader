@@ -389,10 +389,12 @@ def _bootstrap_upper(
 ) -> float:
     rng = Random(seed)
     count = len(weekly_counts)
-    rates = [
-        sum(rng.choices(weekly_counts, k=count)) / (7.0 * count)
-        for _ in range(draws)
-    ]
+    rates = []
+    for _ in range(draws):
+        selected = [
+            weekly_counts[rng.randrange(count)] for _ in range(count)
+        ]
+        rates.append(sum(selected) / (7.0 * count))
     return _nearest_rank(rates, 0.95)
 
 
@@ -640,8 +642,10 @@ def run_monte_carlo(
     """Measure finite-sample coverage, budget errors and family-union deduplication."""
     if replications < 1 or bootstrap_draws < 1:
         raise ValueError("replications and bootstrap_draws must be positive.")
-    if not 0.0 < budget < 1.0:
-        raise ValueError("budget must be in (0, 1).")
+    if not isfinite(budget) or not 0.0 < budget < 1.0:
+        raise ValueError("budget must be finite and in (0, 1).")
+    if cell_count < 1:
+        raise ValueError("cell_count must be positive.")
     baseline_reasons = tuple(
         reason for reason, failed in (
             ("insufficient_complete_utc_days", scenario.week_count * 7 < 70),
@@ -788,18 +792,19 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
     scenarios: list[StressScenario] = []
     week_counts = (10, 15, 20, 30, 50, 100)
     rates = (0.05, 0.08, 0.10, 0.12, 0.20)
+    clustered_rates = (0.08, 0.12)
     for weeks in week_counts:
         for rate in rates:
             scenarios.append(StressScenario("poisson", weeks, rate))
     for dgp in ("gamma_poisson", "negative_binomial"):
         for fano in (1.0, 1.5, 2.0, 4.0):
-            for weeks in (10, 20, 50):
-                for rate in (0.08, 0.12):
+            for weeks in week_counts:
+                for rate in clustered_rates:
                     scenarios.append(
                         StressScenario(dgp, weeks, rate, weekly_fano=fano)
                     )
-    for weeks in (10, 20, 50):
-        for rate in (0.08, 0.12):
+    for weeks in week_counts:
+        for rate in clustered_rates:
             scenarios.append(StressScenario("burst_markov", weeks, rate))
             scenarios.append(StressScenario("symbol_cluster", weeks, rate))
     return tuple(scenarios)
@@ -835,15 +840,13 @@ def run_bootstrap_draw_sensitivity(
     seed: int = DEFAULT_SEED,
 ) -> tuple[MonteCarloReport, MonteCarloReport]:
     """Compare 2,000 and 10,000 resamples on identical outer simulation seeds."""
-    return tuple(
-        run_monte_carlo(
-            scenario,
-            replications=replications,
-            bootstrap_draws=draws,
-            seed=seed,
-        )
-        for draws in SENSITIVITY_BOOTSTRAP_DRAWS
-    )  # type: ignore[return-value]
+    two_thousand = run_monte_carlo(
+        scenario, replications=replications, bootstrap_draws=2_000, seed=seed
+    )
+    ten_thousand = run_monte_carlo(
+        scenario, replications=replications, bootstrap_draws=10_000, seed=seed
+    )
+    return two_thousand, ten_thousand
 
 
 def monte_carlo_report_json(report: MonteCarloReport) -> str:
