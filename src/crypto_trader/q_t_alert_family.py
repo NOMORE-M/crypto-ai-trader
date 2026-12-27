@@ -1159,10 +1159,25 @@ def audit_q_t_alert_family_policy(
     selection: QTEarlyAlertFamilySelection,
     validation_audit_rows: Sequence[EarlyWarningScoreRow],
     complete_validation_days: Sequence[date],
+    *,
+    partition_manifest_id: str,
+    scan_ledger_manifest_id: str,
+    calibration_attestation_id: str,
 ) -> QTEarlyAlertFamilyAudit:
     """Apply the selected family policy once to validation_audit; never retune."""
     if not isinstance(selection, QTEarlyAlertFamilySelection):
         raise ValueError("A frozen Q_t family selection is required.")
+    for name, value, expected in (
+        ("partition_manifest_id", partition_manifest_id, selection.partition_manifest_id),
+        ("scan_ledger_manifest_id", scan_ledger_manifest_id, selection.scan_ledger_manifest_id),
+        (
+            "calibration_attestation_id",
+            calibration_attestation_id,
+            selection.calibration_attestation_id,
+        ),
+    ):
+        if not isinstance(value, str) or value != expected:
+            raise ValueError(f"{name} differs from the frozen selection manifest.")
     if (
         selection.status != "SELECTED"
         or selection.selected_mode is None
