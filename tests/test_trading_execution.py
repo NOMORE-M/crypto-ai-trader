@@ -6394,7 +6394,7 @@ async def test_execution_diagnostics_report_zero_spread_without_inventing_cost()
 
 
 @pytest.mark.asyncio
-async def test_partial_buy_remainder_can_fill_after_unrepresented_intent_deadline() -> None:
+async def test_partial_buy_residual_fills_after_unrepresented_deadline() -> None:
     instrument = make_instrument()
     clock = FakeClock()
     module, source = make_module(
