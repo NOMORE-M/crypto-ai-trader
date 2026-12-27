@@ -8409,6 +8409,9 @@ class LocalApplicationOrchestrator:
                                     )
                                 completed_instruments += 1
                                 active_instruments.discard(instrument_key)
+                                catalogue_provenance = (
+                                    learning_module.corporate_action_catalogue.provenance_payload()
+                                )
                                 training_progress_payload.update({
                                     "instruments_processed": completed_instruments,
                                     "current_instrument": (
@@ -8419,9 +8422,7 @@ class LocalApplicationOrchestrator:
                                     "current_instruments": sorted(active_instruments),
                                     "instruments_with_history": instruments_with_history,
                                     "labelled_examples_by_horizon": dict(raw_labelled_counts),
-                                    "corporate_action_catalogue": (
-                                        learning_module.corporate_action_catalogue.provenance_payload()
-                                    ),
+                                    "corporate_action_catalogue": catalogue_provenance,
                                     "corporate_action_exclusions": (
                                         learning_module.corporate_action_diagnostics.to_payload()
                                     ),
