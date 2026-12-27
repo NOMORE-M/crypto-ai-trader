@@ -50,7 +50,7 @@ The selector requires non-empty \`calibration_fit\` and \`validation_audit\` pop
 
 Any physical \`q_episode_id\` appearing in more than one partition is purged from calibration-fit before candidate scoring. Validation and test scores/outcomes do not contribute to candidate metrics or policy choice. They are used only for identity/leakage validation and, for validation, to freeze the one-shot audit fingerprint. The temporal and unseen-instrument test partitions remain sealed and are never audited to choose a threshold, mode, priority or enabled set.
 
-An exact duplicate row with the same (H, tau_id, row_id) and identical contents is collapsed and counted. A conflicting duplicate under that key is rejected. Reusing the same row ID in another cell is not the same key; the cell identity remains explicit. A Q episode intentionally repeats across cells and is grouped once by \`q_episode_id\`.
+An exact duplicate row with the same (H, tau_id, row_id) and identical contents is collapsed and counted. A conflicting duplicate under that key is rejected. After that collapse, every remaining row_id must be globally unique across cells and partitions; reuse in another cell or another partition is rejected. A Q episode intentionally repeats across cells and is grouped once by \`q_episode_id\`.
 
 ## 5. One operational alert per physical episode
 
