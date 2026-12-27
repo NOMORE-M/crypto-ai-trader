@@ -1646,7 +1646,7 @@ async def leave_open_unfilled_buy(
     order_expiry_seconds: int = 86400,
     maximum_fill_quantity_per_tick: Decimal | None = Decimal("0.4"),
 ) -> tuple[Path, Path, Instrument, str, datetime]:
-    """Submit an application BUY that rests because its first quote has no ask."""
+    """Simulate interruption after durable BUY creation but before matching."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     application_path = tmp_path / "application.sqlite3"
     paper_path = tmp_path / "paper.sqlite3"
@@ -1659,6 +1659,7 @@ async def leave_open_unfilled_buy(
         maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
         order_expiry_seconds=order_expiry_seconds,
     )
+
     async def interrupt_after_order_persisted(
         *_args: Any, **_kwargs: Any
     ) -> tuple[int, str | None]:
