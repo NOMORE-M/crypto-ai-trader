@@ -11,7 +11,8 @@ from dataclasses import asdict, dataclass
 from math import ceil, exp, isfinite, log, sqrt
 from random import Random
 from statistics import median
-from typing import Literal, Sequence
+from collections.abc import Sequence
+from typing import Literal
 
 FALSE_ALERT_BUDGET = 0.1
 DEFAULT_SEED = 49520261227
@@ -620,7 +621,7 @@ def _procedure_summary(
 ) -> ProcedureSummary:
     valid = [
         (upper, truth, point)
-        for upper, truth, point in zip(bounds, truths, point_rates)
+        for upper, truth, point in zip(bounds, truths, point_rates, strict=True)
         if upper is not None
     ]
     not_evaluable_rate = (
