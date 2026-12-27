@@ -81,6 +81,8 @@ class FamilyAlertEpisodeResult:
     start_day: date
     is_early_event: bool
     is_censored: bool
+    is_tau_boundary_censored: bool
+    missing_enabled_cell_count: int
     detected_early: bool
     false_alert: bool
     false_alert_class: Literal["late_target_only", "stop_first", "no_event"] | None
@@ -127,6 +129,7 @@ class FamilyThresholdMetrics:
     duplicate_alerts_suppressed: int
     cross_cell_disagreement_episode_count: int
     tau_boundary_censored_episode_count: int
+    missing_cell_episode_count: int
     missing_forecast_observation_count: int
     actionable_entry_count: int
     actionable_entry_recall: Decimal | None
@@ -415,14 +418,19 @@ def _cell_episode(
     ]
     early = bool(definite)
     censored = not early and bool(boundary)
+    target_candidates = definite or [
+        row for row in boundary
+        if row.target_touch_lower_bound_at is not None
+        and row.target_touch_upper_bound_at is not None
+    ]
     selected_target = (
         min(
-            definite,
+            target_candidates,
             key=lambda row: (
                 row.target_touch_lower_bound_at, row.target_touch_upper_bound_at, row.row_id
             ),
         )
-        if definite else None
+        if target_candidates else None
     )
     return _CellEpisode(
         cell=cell,
@@ -515,18 +523,24 @@ def _episode_result(
     mode: PolicyMode,
 ) -> FamilyAlertEpisodeResult:
     early_cells = [item for item in cell_episodes.values() if item.early_event]
+    boundary_cells = [item for item in cell_episodes.values() if item.censored]
     is_early = bool(early_cells)
-    is_censored = not is_early and any(item.censored for item in cell_episodes.values())
+    missing_enabled_cells = len(DEFAULT_CELL_PRIORITY) - len(cell_episodes)
+    is_tau_boundary_censored = not is_early and bool(boundary_cells)
+    is_censored = not is_early and (
+        is_tau_boundary_censored or missing_enabled_cells > 0
+    )
+    target_candidates = early_cells if early_cells else boundary_cells
     target_cell = (
         min(
-            early_cells,
+            target_candidates,
             key=lambda item: (
                 item.target_lower or datetime.max.replace(tzinfo=UTC),
                 item.target_upper or datetime.max.replace(tzinfo=UTC),
                 DEFAULT_CELL_PRIORITY.index(item.cell),
             ),
         )
-        if early_cells else None
+        if target_candidates else None
     )
     target_lower = target_cell.target_lower if target_cell is not None else None
     target_upper = target_cell.target_upper if target_cell is not None else None
@@ -566,7 +580,11 @@ def _episode_result(
         and any(available_cell_alerts)
         and not all(available_cell_alerts)
     )
-    timing = _timing_certainty(winner, target_lower, target_upper)
+    timing = (
+        "AMBIGUOUS"
+        if is_tau_boundary_censored and not is_early
+        else _timing_certainty(winner, target_lower, target_upper)
+    )
     lead: Decimal | None = None
     entry_eq: Decimal | None = None
     actionable = False
@@ -589,6 +607,8 @@ def _episode_result(
         start_day=start_day,
         is_early_event=is_early,
         is_censored=is_censored,
+        is_tau_boundary_censored=is_tau_boundary_censored,
+        missing_enabled_cell_count=missing_enabled_cells,
         detected_early=detected,
         false_alert=false_alert,
         false_alert_class=false_class,
@@ -775,8 +795,6 @@ def _family_metric_for_threshold(
     threshold: Decimal,
     mode: PolicyMode,
     complete_days: tuple[date, ...],
-    *,
-    duplicate_row_count: int,
 ) -> FamilyThresholdMetrics:
     episodes, cell_maps = _eligible_family_episodes(
         rows, threshold, mode, complete_days
@@ -785,7 +803,14 @@ def _family_metric_for_threshold(
     detected = [event for event in early if event.detected_early]
     false_alerts = [event for event in episodes if event.false_alert]
     support = _family_week_support(complete_days, episodes)
-    per_cell = _cell_metrics(rows, episodes, cell_maps, len(complete_days))
+    eligible_episode_ids = frozenset(cell_maps)
+    complete_day_set = frozenset(complete_days)
+    metric_rows = tuple(
+        row for row in rows
+        if row.q_episode_id in eligible_episode_ids
+        and row.feature_as_of.date() in complete_day_set
+    )
+    per_cell = _cell_metrics(metric_rows, episodes, cell_maps, len(complete_days))
     active_cells = (CANONICAL_CELL,) if mode == "canonical" else DEFAULT_CELL_PRIORITY
     unavailable = [
         f"enabled_cell_unavailable:{cell[0]}:{cell[1]}"
@@ -861,10 +886,15 @@ def _family_metric_for_threshold(
         operational_first_alert_episode_count=sum(event.winner_cell is not None for event in episodes),
         duplicate_alerts_suppressed=sum(event.duplicate_alerts_suppressed for event in episodes),
         cross_cell_disagreement_episode_count=sum(event.cross_cell_disagreement for event in episodes),
-        tau_boundary_censored_episode_count=sum(event.is_censored for event in episodes),
+        tau_boundary_censored_episode_count=sum(
+            event.is_tau_boundary_censored for event in episodes
+        ),
+        missing_cell_episode_count=sum(
+            event.missing_enabled_cell_count > 0 for event in episodes
+        ),
         missing_forecast_observation_count=sum(
-            row.forecast_available_at is None or row.probabilities is None for row in rows
-            if row.feature_as_of.date() in set(complete_days)
+            row.forecast_available_at is None or row.probabilities is None
+            for row in metric_rows
         ),
         actionable_entry_count=sum(event.actionable_entry for event in detected),
         actionable_entry_recall=(
@@ -972,17 +1002,8 @@ def _policy_mode_winner(
         return None, None, "NO_FEASIBLE_THRESHOLD"
     winner = _select_threshold_metrics(choices)
     # Exact policy-metric ties prefer the simpler, predeclared canonical channel.
-    if canonical.status == "SELECTED" and canonical.selected_threshold == winner.threshold:
-        canonical_item = next(
-            item for item in choices
-            if item.mode == "canonical" and item.threshold == winner.threshold
-        )
-        union_items = [
-            item for item in choices
-            if item.mode == "union" and item.threshold == winner.threshold
-        ]
-        if union_items and canonical_item == union_items[0]:
-            return "canonical", winner.threshold, "SELECTED"
+    # Choices are appended canonical-first, so exact metric ties prefer the
+    # simpler predeclared single-cell policy.
     return winner.mode, winner.threshold, "SELECTED"
 
 
@@ -1043,14 +1064,12 @@ def select_q_t_alert_family_policy(
     canonical_metrics = tuple(
         _family_metric_for_threshold(
             filtered_fit, threshold, "canonical", fit_days,
-            duplicate_row_count=fit_duplicates,
         )
         for threshold in thresholds
     )
     union_metrics = tuple(
         _family_metric_for_threshold(
             filtered_fit, threshold, "union", fit_days,
-            duplicate_row_count=fit_duplicates,
         )
         for threshold in thresholds
     )
@@ -1114,7 +1133,6 @@ def audit_q_t_alert_family_policy(
         raise ValueError("Validation complete-day manifest changed after policy selection.")
     metrics = _family_metric_for_threshold(
         rows, selection.selected_threshold, selection.selected_mode, days,
-        duplicate_row_count=duplicates,
     )
     episodes, _cell_maps = _eligible_family_episodes(
         rows, selection.selected_threshold, selection.selected_mode, days
