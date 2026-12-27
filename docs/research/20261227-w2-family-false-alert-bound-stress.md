@@ -1,9 +1,9 @@
 # W2 research note — finite-sample stress test for the Q_t family false-alert upper
 
-**Date:** 27 December 2026  
-**Issue:** #495 (P1)  
-**Implementation:** \`src/crypto_trader/false_alert_bound_stress.py\`  
-**Status:** full synthetic grid and draw sensitivity executed on the owner VM; undercoverage demonstrated in plausible clustered DGPs; EWT-1 remains PROVISIONAL and issue #495 remains open  
+**Date:** 27 December 2026
+**Issue:** #495 (P1)
+**Implementation:** \`src/crypto_trader/false_alert_bound_stress.py\`
+**Status:** full synthetic grid and draw sensitivity executed on the owner VM; undercoverage demonstrated in plausible clustered DGPs; EWT-1 remains PROVISIONAL and issue #495 remains open
 **Scope:** known-truth simulation only; no market, owner or fitted parameters
 
 ## 1. Question and existing procedure
