@@ -152,9 +152,22 @@ not in later blocks.
 
 ```
 clear
-git switch main && git pull --ff-only origin main
-bash scripts/vm_test.sh --no-merge w1/example w2/example 2>&1 | tee /tmp/vm_test.log | grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)'; grep -A32 '^FAIL:' /tmp/vm_test.log
+if git switch main && git pull --ff-only origin main; then
+  if bash scripts/vm_test.sh --no-merge w1/example w2/example > /tmp/vm_test.log 2>&1; then
+    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+    printf 'VM_COMMAND=COMPLETED\n'
+  else
+    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+    grep -A32 '^FAIL:' /tmp/vm_test.log || true
+    printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
+  fi
+  printf 'Full output retained at /tmp/vm_test.log\n'
+else
+  printf 'GIT_SYNC_FAILED: validation was not run; tmux shell remains open.\n'
+fi
 ```
+
+**tmux preservation is mandatory.** Run the block at an existing interactive shell prompt inside the user's current tmux pane; never launch it as a one-shot tmux pane command. The test runner may return non-zero internally, but its status must be captured by the `if` branch and must not propagate as the outer shell command status. Protect every optional `grep` with `|| true`. Never append `exit`, `exec`, `logout`, `&& exit`, `set -e` or a non-zero status-propagating pipeline. Do not clear/remove the log after validation. The log is authoritative even when the summary filter finds no PASS/FAIL lines.
 
 - Replace the branch names with the ready branches of BOTH workers: yours
   plus those listed as ready in the other worker's coordination file.
