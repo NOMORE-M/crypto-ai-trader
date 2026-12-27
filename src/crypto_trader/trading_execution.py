@@ -4507,6 +4507,18 @@ class SQLitePaperTradingStore:
             return "exit_plan_missing"
         if _instrument_from_row(plan_row) != order.instrument:
             return "exit_plan_instrument_mismatch"
+        if all(
+            plan_row[name] is None
+            for name in (
+                "stop_loss_price",
+                "take_profit_price",
+                "trailing_activation_price",
+                "trailing_stop_price",
+                "horizon_exit_at",
+                "deferred_trigger",
+            )
+        ):
+            return "exit_plan_without_exit_instruction"
         if position_row is None:
             return "position_missing"
         if _instrument_from_row(position_row) != order.instrument:
