@@ -43,8 +43,8 @@ class StressScenario:
     week_allocation: WEEK_ALLOCATION = "stochastic"
     symbol_count: int = 28
     daily_shared_shock_fraction: float = 0.5
-    early_episode_count: int = 20
-    early_event_week_count: int = 5
+    early_episodes_per_active_week: float = 3.0
+    early_event_week_probability: float = 0.8
 
     def __post_init__(self) -> None:
         if self.dgp not in (
@@ -75,11 +75,14 @@ class StressScenario:
         ):
             raise ValueError("daily_shared_shock_fraction must be finite and in [0, 1].")
         if (
-            self.early_episode_count < 0
-            or self.early_event_week_count < 0
-            or self.early_event_week_count > self.week_count
+            not isfinite(self.early_episodes_per_active_week)
+            or self.early_episodes_per_active_week < 0.0
         ):
-            raise ValueError("Early-event support values must be within the week exposure.")
+            raise ValueError("early_episodes_per_active_week must be finite and non-negative.")
+        if not isfinite(self.early_event_week_probability) or not (
+            0.0 <= self.early_event_week_probability <= 1.0
+        ):
+            raise ValueError("early_event_week_probability must be finite and in [0, 1].")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,8 +128,10 @@ class MonteCarloReport:
     complete_day_count: int
     complete_week_count: int
     family_budget_per_day: float
-    support_status: Literal["EVALUABLE", "NOT_EVALUABLE"]
+    support_status: Literal["EVALUABLE", "NOT_EVALUABLE", "MIXED"]
     support_reasons: tuple[str, ...]
+    not_evaluable_replication_count: int
+    evaluable_replication_count: int
     procedures: tuple[ProcedureSummary, ...]
     zero_false_episode_replications: int
     one_false_episode_replications: int
@@ -540,15 +545,35 @@ def exact_poisson_upper_rate(
     return exact_poisson_upper_count(sum(weekly_counts)) / (7.0 * len(weekly_counts))
 
 
-def _support_reasons(scenario: StressScenario) -> tuple[str, ...]:
+def _simulate_early_support(
+    rng: Random,
+    scenario: StressScenario,
+) -> tuple[int, int]:
+    episode_count = 0
+    active_weeks = 0
+    for _week in range(scenario.week_count):
+        if rng.random() >= scenario.early_event_week_probability:
+            continue
+        active_weeks += 1
+        episode_count += _poisson_draw(
+            rng, scenario.early_episodes_per_active_week
+        )
+    return episode_count, active_weeks
+
+
+def _support_reasons(
+    scenario: StressScenario,
+    early_episode_count: int,
+    early_event_week_count: int,
+) -> tuple[str, ...]:
     reasons: list[str] = []
     if scenario.week_count * 7 < 70:
         reasons.append("insufficient_complete_utc_days")
     if scenario.week_count < MIN_COMPLETE_WEEKS:
         reasons.append("insufficient_complete_calendar_week_clusters")
-    if scenario.early_episode_count < MIN_EARLY_EPISODES:
+    if early_episode_count < MIN_EARLY_EPISODES:
         reasons.append("insufficient_distinct_early_event_episodes")
-    if scenario.early_event_week_count < MIN_EARLY_EVENT_WEEKS:
+    if early_event_week_count < MIN_EARLY_EVENT_WEEKS:
         reasons.append("insufficient_early_event_week_clusters")
     return tuple(reasons)
 
@@ -563,22 +588,19 @@ def _procedure_summary(
     budget: float,
     support_evaluable: bool,
 ) -> ProcedureSummary:
-    if not support_evaluable:
-        return ProcedureSummary(
-            name, assumption_scope, assumption_matches_dgp,
-            None, None, None, None, None, None,
-            None, None, 1.0, 0,
-        )
     valid = [
         (upper, truth, point)
         for upper, truth, point in zip(bounds, truths, point_rates)
         if upper is not None
     ]
+    not_evaluable_rate = (
+        sum(upper is None for upper in bounds) / len(bounds) if bounds else 1.0
+    )
     if not valid:
         return ProcedureSummary(
             name, assumption_scope, assumption_matches_dgp,
             None, None, None, None, None, None,
-            None, None, 1.0, 0,
+            None, None, not_evaluable_rate, 0,
         )
     covered = sum(upper >= truth for upper, truth, _point in valid)
     above = [(upper, truth) for upper, truth, _point in valid if truth > budget]
@@ -602,7 +624,7 @@ def _procedure_summary(
         false_reject_ci_95=_wilson_interval(false_reject, len(below)),
         mean_bound_width=sum(widths) / len(widths),
         median_bound_width=median(widths),
-        not_evaluable_rate=0.0,
+        not_evaluable_rate=not_evaluable_rate,
         evaluable_replication_count=len(valid),
     )
 
@@ -621,8 +643,13 @@ def run_monte_carlo(
         raise ValueError("replications and bootstrap_draws must be positive.")
     if not 0.0 < budget < 1.0:
         raise ValueError("budget must be in (0, 1).")
-    support_reasons = _support_reasons(scenario)
-    support_evaluable = not support_reasons
+    baseline_reasons = tuple(
+        reason for reason, failed in (
+            ("insufficient_complete_utc_days", scenario.week_count * 7 < 70),
+            ("insufficient_complete_calendar_week_clusters", scenario.week_count < MIN_COMPLETE_WEEKS),
+        )
+        if failed
+    )
     current_bounds: list[float | None] = []
     moving_bounds: list[float | None] = []
     poisson_bounds: list[float | None] = []
@@ -631,10 +658,22 @@ def run_monte_carlo(
     naive_inflations: list[float] = []
     total_counts: list[int] = []
     point_rates: list[float] = []
+    support_failure_reasons: set[str] = set(baseline_reasons)
+    not_evaluable_replications = 0
+    evaluable_replications = 0
     for replicate in range(replications):
         counts = simulate_weekly_false_episode_counts(
             scenario, seed=seed + replicate
         )
+        early_rng = Random(seed + replicate + 31_337)
+        early_count, early_weeks = _simulate_early_support(early_rng, scenario)
+        reasons = _support_reasons(scenario, early_count, early_weeks)
+        support_failure_reasons.update(reasons)
+        support_evaluable = not reasons
+        if support_evaluable:
+            evaluable_replications += 1
+        else:
+            not_evaluable_replications += 1
         cell_view = deduplicate_cell_episode_union(
             counts,
             cell_count=cell_count,
@@ -715,7 +754,14 @@ def run_monte_carlo(
         complete_week_count=scenario.week_count,
         family_budget_per_day=budget,
         support_status="EVALUABLE" if support_evaluable else "NOT_EVALUABLE",
-        support_reasons=support_reasons,
+        support_status=(
+            "EVALUABLE" if not_evaluable_replications == 0
+            else "NOT_EVALUABLE" if evaluable_replications == 0
+            else "MIXED"
+        ),
+        support_reasons=tuple(sorted(support_failure_reasons)),
+        not_evaluable_replication_count=not_evaluable_replications,
+        evaluable_replication_count=evaluable_replications,
         procedures=procedures,
         zero_false_episode_replications=frequencies["zero"],
         one_false_episode_replications=frequencies["one"],
