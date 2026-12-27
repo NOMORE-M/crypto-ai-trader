@@ -197,6 +197,11 @@ def build_qt_outcome_labels(
     if received_at < feature_available_at:
         raise QTLabelValidationError("available_at_precedes_feature_row_availability")
 
+    identity = feature_row.instrument_identity
+    anchor = feature_as_of + _ONE_MILLISECOND
+    if not _is_five_minute_open(anchor):
+        raise QTLabelValidationError("feature_as_of_not_5m_aligned")
+
     episode_start = _aware_utc(
         episode_start_feature_as_of,
         "episode_start_feature_as_of",
@@ -210,11 +215,6 @@ def build_qt_outcome_labels(
     tau_variants = default_qt_tau_variants(selected_horizons)
     if not isinstance(future_candles, Sequence):
         raise QTLabelValidationError("future_candles_must_be_a_sequence")
-
-    identity = feature_row.instrument_identity
-    anchor = feature_as_of + _ONE_MILLISECOND
-    if not _is_five_minute_open(anchor):
-        raise QTLabelValidationError("feature_as_of_not_5m_aligned")
     records: list[QTOutcomeLabel] = []
     exclusions: Counter[str] = Counter()
 
