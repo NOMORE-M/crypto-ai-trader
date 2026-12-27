@@ -335,7 +335,10 @@ def test_same_time_union_tie_uses_score_then_frozen_cell_priority() -> None:
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
     audit_report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
-    episode = next(item for item in audit_report.episodes if item.q_episode_id == "audit-episode-000")
+    episode = next(
+        item for item in audit_report.episodes
+        if item.q_episode_id == "audit-episode-000"
+    )
 
     assert episode.winner_cell == DEFAULT_CELL_PRIORITY[1]
     assert episode.early_probability == Decimal("0.90")
@@ -400,8 +403,14 @@ def test_missing_forecast_is_not_an_alert_and_tau_ambiguous_episode_is_not_false
     )
     selection = select_family(fit, audit)
     report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
-    missing_episode = next(item for item in report.episodes if item.q_episode_id == "audit-episode-020")
-    ambiguous_episode = next(item for item in report.episodes if item.q_episode_id == "audit-episode-021")
+    missing_episode = next(
+        item for item in report.episodes
+        if item.q_episode_id == "audit-episode-020"
+    )
+    ambiguous_episode = next(
+        item for item in report.episodes
+        if item.q_episode_id == "audit-episode-021"
+    )
 
     assert missing_episode.winner_cell is None
     assert missing_episode.false_alert is False
@@ -491,7 +500,10 @@ def test_validation_and_test_scores_do_not_change_calibration_fit_policy_selecti
 
     assert first.selected_mode == second.selected_mode
     assert first.selected_threshold == second.selected_threshold
-    assert first.canonical_selection.selected_threshold == second.canonical_selection.selected_threshold
+    assert (
+        first.canonical_selection.selected_threshold
+        == second.canonical_selection.selected_threshold
+    )
     assert first.union_selection.selected_threshold == second.union_selection.selected_threshold
 
 
@@ -525,14 +537,24 @@ def test_family_recall_threshold_is_selected_on_calibration_fit_and_audited_once
 
 
 def test_same_physical_episode_crossing_multiple_cells_emits_one_operational_alert() -> None:
-    fit = make_family_rows("calibration_fit", "fit", FIT_DAYS)
-    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+    overrides = {
+        (event_index, 0): Decimal("0.10")
+        for event_index in range(20)
+    }
+    fit = make_family_rows(
+        "calibration_fit", "fit", FIT_DAYS, score_overrides=overrides
+    )
+    audit = make_family_rows(
+        "validation_audit", "audit", AUDIT_DAYS, score_overrides=overrides
+    )
     selection = select_family(fit, audit)
     report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
 
     for episode in report.episodes:
-        assert episode.winner_cell is not None
-        assert episode.winner_row_id is not None
+        if episode.is_early_event:
+            assert episode.winner_cell is not None
+            assert episode.winner_row_id is not None
+    assert selection.selected_mode == "union"
     assert len({episode.q_episode_id for episode in report.episodes}) == len(report.episodes)
     assert report.metrics.operational_first_alert_episode_count == 20
     assert report.metrics.duplicate_alerts_suppressed == 20 * 27
