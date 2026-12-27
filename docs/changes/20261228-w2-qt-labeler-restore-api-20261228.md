@@ -4,7 +4,7 @@
 - Restore `default_qt_tau_variants` as a tau mapping; delegate each horizon.
 - Add Decimal `_ONE` for target/stop barrier arithmetic.
 - Preserve target-touch intervals, tau-overlap censoring and stop-first handling.
-- Files: `q_t_labels.py`, this change record.
+- Files: `q_t_labels.py`, `test_q_t_labels.py`, this change record.
 - Tests: existing `test_q_t_labels.py` imports and exercises both public functions.
 - VM: first run: mypy passed; Ruff/import and 2 test fixtures corrected; rerun pending.
 - Scope: synthetic research only; no production inference/training/execution.
