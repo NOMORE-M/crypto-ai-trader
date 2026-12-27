@@ -43,9 +43,9 @@
     "prospective_specs": "Queued issue specifications are captured in this versioned registry now. They are protocol-level preregistrations only; they cannot be executed until exact split manifests and point-in-time input fingerprints are frozen in TrialRegistration.",
     "executable_api": "src/crypto_trader/q_t_trial_ledger.py requires all six partition manifests, timezone-aware start/end windows, disjoint row/episode/day/week IDs and point-in-time input fingerprints. It records outcomes and exposure state immutably in caller-held ledger values; it does not provide durable database storage or verify external attestations."
   },
-  "trial_count": 21,
+  "trial_count": 20,
   "historical_protocol_imports": 4,
-  "prospective_queued_specs": 17,
+  "prospective_queued_specs": 16,
   "trial_records": [
     {
       "trial_id": "QT-479-HAZARD-001",
@@ -1072,7 +1072,7 @@
       "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
       "partition_manifest_ids": null,
       "outcome": null,
-      "registry_status": "QUEUED_AFTER_470",
+      "registry_status": "QUEUED_AFTER_470_WITH_UPDATED_CLOCK_SPEC",
       "dependency_issues": [
         "#470"
       ],
@@ -1190,66 +1190,6 @@
       "dependency_issues": [
         "#455",
         "#464"
-      ],
-      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
-      "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
-    },
-    {
-      "trial_id": "QT-486-BUY-PRESSURE-ABSORPTION-001",
-      "issue_number": 486,
-      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/486",
-      "issue_created_at": "2026-12-26T14:21:35Z",
-      "owner_lane": "W1",
-      "candidate_id": "buy-pressure-price-response-absorption",
-      "parameterisation_id": "unrewarded-buy-pressure-v1",
-      "trial_kind": "DIAGNOSTIC",
-      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
-      "candidate_formula_version": "issue-486-v1",
-      "model_form": "Existing four-state LONG Spot Q_t early_target model; no new directional head",
-      "feature_set": [
-        "buy_pressure_unrewarded_interaction"
-      ],
-      "horizon_tau_scope": "Exact frozen (H,tau_id) cells; family result is the 28-cell physical q_episode_id union; no cross-cell pooling unless the registered candidate explicitly specifies it",
-      "event_population_id": "Existing eligible Q_t physical-episode population; preserve episode identity, target/stop labels and onset semantics",
-      "label_version": "Existing four-state Q_t label contract; freeze exact label configuration per executable trial",
-      "label_config_fingerprint": null,
-      "primary_metric": "Family false-alert budget and valid uncertainty status first; distinct definitely-early Q-episode recall second; conservative lower-bound lead and actionable-entry recall/EQ next; complete after-cost evidence last",
-      "false_alert_constraint": {
-        "value": "0.1",
-        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
-      },
-      "comparator_ids": [
-        "raw_taker_imbalance",
-        "close_location",
-        "return_1",
-        "ATR",
-        "realized_volatility"
-      ],
-      "intended_subgroups": [
-        "H",
-        "tau_id",
-        "target_vs_stop_risk",
-        "spread_depth_coverage"
-      ],
-      "expected_direction": "Distinguish aggressive buy imbalance that receives weak price response from pressure that moves price.",
-      "falsification_conditions": "Redundant/late/missing; or gains occur only in untradeable thin-book states and do not improve actionable quality at fixed B.",
-      "selection_rule": "No outcome-informed formula changes. Freeze candidate and population first; for calibrated probabilities fit only on probability_calibration_fit, select the operating point only on the later threshold_fit population, then one validation_audit or mark validation consumed as development. Temporal and unseen-instrument tests stay sealed.",
-      "entry_gate": "Do not relax EQ < 1/3 or the frozen BUY all-in entry-unit cost cap; missing execution evidence remains unknown, not a false prediction.",
-      "model_artifact_identity": null,
-      "model_version": null,
-      "training_data_cutoff": null,
-      "feature_transform_fingerprint": null,
-      "calibration_method": "Declare no-calibration or a frozen calibration method. If fitting a calibrator, use the separate probability_calibration_fit population from #494; never reuse threshold_fit rows.",
-      "calibrator_artifact_id": null,
-      "class_support_policy_id": "Predeclare class and physical-episode support per exact H/tau; no pooling or support-floor relaxation; unsupported strata are NOT_EVALUABLE.",
-      "report_template_id": "qt-trial-scorecard-v1",
-      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
-      "partition_manifest_ids": null,
-      "outcome": null,
-      "registry_status": "QUEUED_BLOCKED_UNTIL_487_AND_484",
-      "dependency_issues": [
-        "#487",
-        "#484"
       ],
       "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
       "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
