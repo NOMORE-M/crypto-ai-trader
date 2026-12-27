@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from math import ceil, exp, log, sqrt
+from math import ceil, exp, isfinite, log, sqrt
 from random import Random
 from statistics import median
 from typing import Literal, Sequence
@@ -52,12 +52,14 @@ class StressScenario:
             "burst_markov", "symbol_cluster",
         ):
             raise ValueError("Unsupported synthetic false-alert DGP.")
-        if self.week_count < 1:
-            raise ValueError("week_count must be positive.")
-        if not 0.0 < self.true_rate_per_day < 10.0:
-            raise ValueError("true_rate_per_day must be in (0, 10).")
-        if self.weekly_fano < 1.0:
-            raise ValueError("weekly_fano must be at least one.")
+        if isinstance(self.week_count, bool) or not isinstance(self.week_count, int):
+            raise ValueError("week_count must be an integer.")
+        if self.week_count < 0:
+            raise ValueError("week_count cannot be negative.")
+        if not isfinite(self.true_rate_per_day) or not 0.0 < self.true_rate_per_day < 10.0:
+            raise ValueError("true_rate_per_day must be finite and in (0, 10).")
+        if not isfinite(self.weekly_fano) or self.weekly_fano < 1.0:
+            raise ValueError("weekly_fano must be finite and at least one.")
         if self.multiplier not in ("gamma", "lognormal"):
             raise ValueError("Unsupported weekly multiplier distribution.")
         if self.cell_overlap not in (
@@ -68,10 +70,16 @@ class StressScenario:
             raise ValueError("Unsupported weekly count allocation.")
         if self.symbol_count < 1:
             raise ValueError("symbol_count must be positive.")
-        if not 0.0 <= self.daily_shared_shock_fraction <= 1.0:
-            raise ValueError("daily_shared_shock_fraction must be in [0, 1].")
-        if self.early_episode_count < 0 or self.early_event_week_count < 0:
-            raise ValueError("Early-event support values cannot be negative.")
+        if not isfinite(self.daily_shared_shock_fraction) or not (
+            0.0 <= self.daily_shared_shock_fraction <= 1.0
+        ):
+            raise ValueError("daily_shared_shock_fraction must be finite and in [0, 1].")
+        if (
+            self.early_episode_count < 0
+            or self.early_event_week_count < 0
+            or self.early_event_week_count > self.week_count
+        ):
+            raise ValueError("Early-event support values must be within the week exposure.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,13 +158,20 @@ def _poisson_draw(rng: Random, mean: float) -> int:
     return total
 
 
-def _week_multiplier(rng: Random, fano: float, distribution: MULTIPLIER) -> float:
-    if fano <= 1.0:
+def _week_multiplier(
+    rng: Random,
+    fano: float,
+    distribution: MULTIPLIER,
+    mean_count: float,
+) -> float:
+    """Unit-mean mixing variable targeting count Fano, not multiplier Fano."""
+    if fano <= 1.0 or mean_count <= 0.0:
         return 1.0
+    multiplier_variance = (fano - 1.0) / mean_count
     if distribution == "gamma":
-        shape = 1.0 / (fano - 1.0)
-        return rng.gammavariate(shape, fano - 1.0)
-    variance_log = log(fano)
+        shape = 1.0 / multiplier_variance
+        return rng.gammavariate(shape, multiplier_variance)
+    variance_log = log(1.0 + multiplier_variance)
     return rng.lognormvariate(-variance_log / 2.0, sqrt(variance_log))
 
 
@@ -197,26 +212,39 @@ def _symbol_cluster_weekly_counts(
     rng: Random,
     scenario: StressScenario,
 ) -> tuple[int, ...]:
-    """Shared day shocks co-move symbol activity; each Q episode is counted once."""
+    """Shared day shocks spawn co-timed Q episodes across multiple symbols."""
     result: list[int] = []
+    cluster_probability = 0.25
+    nonempty_probability = 1.0 - (1.0 - cluster_probability) ** scenario.symbol_count
+    expected_cluster_size = (
+        scenario.symbol_count * cluster_probability / nonempty_probability
+    )
     for _ in range(scenario.week_count):
         week_total = 0
         for _day in range(7):
-            multiplier = _week_multiplier(rng, scenario.weekly_fano, "gamma")
-            daily_mean = scenario.true_rate_per_day * multiplier
-            common = _poisson_draw(
-                rng, daily_mean * scenario.daily_shared_shock_fraction
+            daily_multiplier = _week_multiplier(
+                rng, scenario.weekly_fano, "gamma", scenario.true_rate_per_day
             )
-            symbol_specific = 0
+            daily_mean = scenario.true_rate_per_day * daily_multiplier
+            common_shock_rate = (
+                daily_mean * scenario.daily_shared_shock_fraction
+                / expected_cluster_size
+            )
+            common_shocks = _poisson_draw(rng, common_shock_rate)
+            for _shock in range(common_shocks):
+                cluster_size = 0
+                while cluster_size == 0:
+                    cluster_size = sum(
+                        rng.random() < cluster_probability
+                        for _symbol in range(scenario.symbol_count)
+                    )
+                week_total += cluster_size
             residual_mean = (
                 daily_mean * (1.0 - scenario.daily_shared_shock_fraction)
                 / scenario.symbol_count
             )
             for _symbol in range(scenario.symbol_count):
-                symbol_specific += _poisson_draw(rng, residual_mean)
-            # A common market shock creates co-timed symbol events. It does not
-            # create duplicate Q episode IDs: each instrument episode is physical.
-            week_total += common + symbol_specific
+                week_total += _poisson_draw(rng, residual_mean)
         result.append(week_total)
     return tuple(result)
 
@@ -230,6 +258,8 @@ def _allocate_weekly_counts(
         return tuple(weekly_counts)
     total = sum(weekly_counts)
     week_count = len(weekly_counts)
+    if week_count == 0:
+        return ()
     if allocation == "extreme":
         result = [0] * week_count
         result[rng.randrange(week_count)] = total
@@ -260,7 +290,10 @@ def simulate_weekly_false_episode_counts(
             _poisson_draw(
                 rng,
                 mean_week * _week_multiplier(
-                    rng, scenario.weekly_fano, scenario.multiplier
+                    rng,
+                    scenario.weekly_fano,
+                    scenario.multiplier,
+                    mean_week,
                 ),
             )
             for _ in range(scenario.week_count)
@@ -526,6 +559,7 @@ def _procedure_summary(
     assumption_matches_dgp: bool,
     bounds: Sequence[float | None],
     truths: Sequence[float],
+    point_rates: Sequence[float],
     budget: float,
     support_evaluable: bool,
 ) -> ProcedureSummary:
@@ -535,19 +569,23 @@ def _procedure_summary(
             None, None, None, None, None, None,
             None, None, 1.0, 0,
         )
-    valid = [(upper, truth) for upper, truth in zip(bounds, truths) if upper is not None]
+    valid = [
+        (upper, truth, point)
+        for upper, truth, point in zip(bounds, truths, point_rates)
+        if upper is not None
+    ]
     if not valid:
         return ProcedureSummary(
             name, assumption_scope, assumption_matches_dgp,
             None, None, None, None, None, None,
             None, None, 1.0, 0,
         )
-    covered = sum(upper >= truth for upper, truth in valid)
-    above = [(upper, truth) for upper, truth in valid if truth > budget]
-    below = [(upper, truth) for upper, truth in valid if truth <= budget]
+    covered = sum(upper >= truth for upper, truth, _point in valid)
+    above = [(upper, truth) for upper, truth, _point in valid if truth > budget]
+    below = [(upper, truth) for upper, truth, _point in valid if truth <= budget]
     false_pass = sum(upper <= budget for upper, _truth in above)
     false_reject = sum(upper > budget for upper, _truth in below)
-    widths = [max(0.0, upper - truth) for upper, truth in valid]
+    widths = [max(0.0, upper - point) for upper, _truth, point in valid]
     return ProcedureSummary(
         name=name,
         assumption_scope=assumption_scope,
@@ -592,6 +630,7 @@ def run_monte_carlo(
     truths: list[float] = []
     naive_inflations: list[float] = []
     total_counts: list[int] = []
+    point_rates: list[float] = []
     for replicate in range(replications):
         counts = simulate_weekly_false_episode_counts(
             scenario, seed=seed + replicate
@@ -606,6 +645,10 @@ def run_monte_carlo(
             raise RuntimeError("Cell union changed physical weekly episode counts.")
         total = sum(counts)
         total_counts.append(total)
+        point_rates.append(
+            total / (7.0 * scenario.week_count)
+            if scenario.week_count else 0.0
+        )
         naive_inflations.append(
             cell_view.summed_cell_alert_count / total if total else 1.0
         )
@@ -636,25 +679,25 @@ def run_monte_carlo(
             "current_ewt1_week_bootstrap_plus_fano_poisson",
             "PROVISIONAL; observed-week Fano adjustment; full-week non-overlap bootstrap",
             False,
-            current_bounds, truths, budget, support_evaluable,
+            current_bounds, truths, point_rates, budget, support_evaluable,
         ),
         _procedure_summary(
             "two_week_circular_moving_block_sensitivity",
             "PROVISIONAL; circular two-week moving-block bootstrap plus same Fano-Poisson term",
             False,
-            moving_bounds, truths, budget, support_evaluable,
+            moving_bounds, truths, point_rates, budget, support_evaluable,
         ),
         _procedure_summary(
             "exact_homogeneous_poisson_garwood_sensitivity",
             "Exact one-sided 95% only under homogeneous independent Poisson episode counts",
             dgp_matches_poisson,
-            poisson_bounds, truths, budget, support_evaluable,
+            poisson_bounds, truths, point_rates, budget, support_evaluable,
         ),
         _procedure_summary(
             "arbitrary_dependence_distribution_free",
             "No non-trivial finite upper bound from finite exposure without further assumptions",
             False,
-            arbitrary_bounds, truths, budget, False,
+            arbitrary_bounds, truths, point_rates, budget, False,
         ),
     )
     frequencies = {
