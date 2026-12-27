@@ -619,6 +619,27 @@ def test_same_physical_episode_crossing_multiple_cells_emits_one_operational_ale
     assert report.metrics.duplicate_alerts_suppressed == 20 * 26
 
 
+def test_validation_episode_shared_with_sealed_test_is_excluded_from_audit_metrics() -> None:
+    fit = make_family_rows("calibration_fit", "fit", FIT_DAYS)
+    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+    test_rows = make_family_rows("temporal_test", "test", TEST_DAYS)
+    shared = replace(
+        test_rows[0],
+        q_episode_id="audit-episode-000",
+        row_id="sealed-test-overlap-row",
+        entry_quality_evidence=None,
+    )
+    selection = select_family(fit, audit, test_rows=(shared,))
+    report = audit_family(selection, audit, AUDIT_DAYS)
+
+    assert "audit-episode-000" in selection.excluded_cross_partition_q_episode_ids
+    assert "audit-episode-000" in report.excluded_validation_q_episode_ids
+    assert all(
+        episode.q_episode_id != "audit-episode-000"
+        for episode in report.episodes
+    )
+
+
 def test_family_candidate_threshold_grid_rejects_legacy_full_horizon_cutoff() -> None:
     fit = make_family_rows("calibration_fit", "fit", FIT_DAYS)
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
