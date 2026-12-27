@@ -88,7 +88,8 @@ class FamilyAlertEpisodeResult:
     winner_cell: CellKey | None
     winner_row_id: str | None
     forecast_available_at: datetime | None
-    early_probability: Decimal | None
+    winning_early_probability: Decimal | None
+    winning_threshold: Decimal | None
     target_lower_bound_at: datetime | None
     target_upper_bound_at: datetime | None
     warning_timing_certainty: TimingCertainty
@@ -527,6 +528,7 @@ def _episode_result(
     start_day: date,
     cell_episodes: Mapping[CellKey, _CellEpisode],
     mode: PolicyMode,
+    threshold: Decimal,
 ) -> FamilyAlertEpisodeResult:
     early_cells = [item for item in cell_episodes.values() if item.early_event]
     boundary_cells = [item for item in cell_episodes.values() if item.censored]
@@ -630,10 +632,11 @@ def _episode_result(
         winner_cell=winner_cell,
         winner_row_id=winner.row_id if winner is not None else None,
         forecast_available_at=availability,
-        early_probability=(
+        winning_early_probability=(
             winner.probabilities.early_probability
             if winner is not None and winner.probabilities is not None else None
         ),
+        winning_threshold=threshold if winner is not None else None,
         target_lower_bound_at=target_lower,
         target_upper_bound_at=target_upper,
         warning_timing_certainty=timing,
@@ -673,7 +676,7 @@ def _eligible_family_episodes(
             }
         )
         results.append(
-            _episode_result(q_episode_id, start_day, cell_data, mode)
+            _episode_result(q_episode_id, start_day, cell_data, mode, threshold)
         )
         cell_maps[q_episode_id] = cell_data
     return (
