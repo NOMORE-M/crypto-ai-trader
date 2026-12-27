@@ -26,6 +26,15 @@ printf 'Repository: %s\n' "$REPO_ROOT"
 printf 'Commit: %s\n' "$(git rev-parse HEAD)"
 python --version
 
+# The W1 warning/actionability research scorecard is isolated in scripts/;
+# keep its synthetic contract tests explicit and separate from application tests.
+if [[ -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
+    ruff check \
+        scripts/qt_actionability_scorecard.py \
+        scripts/test_qt_actionability_scorecard.py &&
+        pytest scripts/test_qt_actionability_scorecard.py
+fi
+
 ruff check src tests &&
 mypy &&
 pytest --cov=crypto_trader --cov-report=term-missing
@@ -37,11 +46,3 @@ if [[ -f "$REPO_ROOT/scripts/quote_pilot_report.py" && -f "$REPO_ROOT/scripts/te
     pytest scripts/test_quote_pilot_report.py
 fi
 
-# The W1 warning/actionability research scorecard is isolated in scripts/;
-# keep its synthetic contract tests explicit and separate from application tests.
-if [[ -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
-    ruff check \
-        scripts/qt_actionability_scorecard.py \
-        scripts/test_qt_actionability_scorecard.py &&
-        pytest scripts/test_qt_actionability_scorecard.py
-fi
