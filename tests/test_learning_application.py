@@ -2794,6 +2794,71 @@ async def test_stop_only_and_take_profit_only_configs_restore_plans(
 
 
 @pytest.mark.asyncio
+async def test_existing_trusted_protective_sell_survives_application_restart_unchanged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, _, _ = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    first, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.1"),
+    )
+    ticker = first.market.tickers[selected.symbol]
+    first.market.tickers[selected.symbol] = replace(
+        ticker,
+        last_price=Decimal("90"),
+        bid_price=Decimal("89"),
+        ask_price=Decimal("91"),
+    )
+    await trading.process_protective_exits(advance_open_orders=False)
+    position_before = await trading.get_position(selected)
+    plan_before = await trading.get_exit_plan(selected)
+    open_protective_orders = tuple(
+        item
+        for item in trading.store.list_open_orders()
+        if item.request.instrument == selected and item.is_protective_exit
+    )
+    assert position_before.quantity > Decimal("0")
+    assert plan_before is not None
+    assert plan_before.quantity == position_before.quantity
+    assert len(open_protective_orders) == 1
+    protective_before = open_protective_orders[0]
+    assert protective_before.result.status is OrderStatus.PARTIALLY_FILLED
+    await trading.close()
+    first.close()
+
+    restarted, trading_after, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.1"),
+    )
+    blocked = await restarted._recover_positive_long_protection()
+    position_after = await trading_after.get_position(selected)
+    plan_after = await trading_after.get_exit_plan(selected)
+    protective_after = await trading_after.get_order_details(
+        protective_before.request.client_order_id
+    )
+    assert not blocked
+    assert position_after.quantity == position_before.quantity
+    assert plan_after == plan_before
+    assert protective_after is not None
+    assert protective_after.request == protective_before.request
+    assert protective_after.result == protective_before.result
+    assert protective_after.fills == protective_before.fills
+    await trading_after.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
 async def test_horizon_only_and_trailing_only_intents_create_valid_plans(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
