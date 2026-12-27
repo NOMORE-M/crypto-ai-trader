@@ -216,6 +216,7 @@ fi
 assert_contains "$VM_TEST_SOURCE" 'bash "$branch_runner" 2>&1 | tee "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'branch_runner="$worktree_path/scripts/run_tests.sh"'
 assert_contains "$VM_TEST_SOURCE" 'test_exit="${PIPESTATUS[0]}"'
+assert_contains "$VM_TEST_SOURCE" 'grep -Fxq "ALL_STAGES=PASS" "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'git worktree add --detach "$worktree_path" "$remote_head"'
 if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
     fail "vm_test_wrapper_still_copies_invocation_runner"
