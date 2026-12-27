@@ -2600,7 +2600,7 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Validation: synchronized with current main `14ae7e4a71a13a66ecdb87adfc384a53d0aaa8ce`; exact owner VMware no-merge validation of the final head is pending. The earlier PASS pair predates this synchronization and is not acceptance evidence for the current head.
 
 ## PR #502 — [W2] stress-test Q_t family false-alert upper bounds
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2026-12-27 16:03:58 UTC
+- Merge commit: [0bba8b8107db9040a72f430c6aa3b4093a09ef7d](https://github.com/NOMORE-M/crypto-ai-trader/commit/0bba8b8107db9040a72f430c6aa3b4093a09ef7d)
 - Pull request: [#502](https://github.com/NOMORE-M/crypto-ai-trader/pull/502)
 - Summary: Added deterministic synthetic EWT-1 family false-alert stress harness and 36 tests. Owner code/test-head run passed targeted Ruff, module mypy and 36 pytest cases; 220-scenario × 250-replication grid and six paired 2k/10k sensitivities completed. Full-grid EWT coverage was 95.04% pooled, but 37/220 scenario MC intervals had upper endpoints below 95%; worst symbol-cluster coverage was 50.4% with 48.8% false-pass. EWT/Fano remains PROVISIONAL and arbitrary dependence NOT_EVALUABLE. PR is ready for review; exact final-head VM branch run remains pending and #495 stays open.
