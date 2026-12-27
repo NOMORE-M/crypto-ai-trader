@@ -18,6 +18,7 @@ from crypto_trader.false_alert_bound_stress import (
     moving_block_ewt_sensitivity_upper_rate,
     required_cell_overlap_scenarios,
     required_scenario_grid,
+    required_symbol_cluster_scenarios,
     run_bootstrap_draw_sensitivity,
     run_monte_carlo,
     simulate_weekly_false_episode_counts,
@@ -342,3 +343,59 @@ def test_stress_scenario_rejects_nonfinite_and_invalid_parameters() -> None:
         StressScenario("poisson", -1, 0.1)
     with pytest.raises(ValueError, match="overlap"):
         StressScenario("poisson", 10, 0.1, cell_overlap="unknown")  # type: ignore[arg-type]
+
+
+def test_early_event_support_is_sampled_per_replication_and_reported() -> None:
+    scenario = StressScenario(
+        "poisson",
+        10,
+        0.10,
+        early_episodes_per_active_week=2.5,
+        early_event_week_probability=0.8,
+    )
+    report = run_monte_carlo(
+        scenario, replications=40, bootstrap_draws=5, seed=495
+    )
+    assert report.not_evaluable_replication_count + report.evaluable_replication_count == 40
+    assert report.mean_early_episode_count >= 0.0
+    assert report.median_early_episode_count >= 0.0
+    assert 0.0 <= report.mean_early_event_week_count <= 10.0
+    expected_rate = report.not_evaluable_replication_count / 40
+    assert report.procedures[0].not_evaluable_rate == expected_rate
+
+
+def test_required_symbol_cluster_scenarios_vary_cohort_concentration() -> None:
+    scenarios = required_symbol_cluster_scenarios()
+    assert {item.symbol_count for item in scenarios} == {5, 28, 100}
+    assert {item.daily_shared_shock_fraction for item in scenarios} == {0.25, 0.75}
+    assert all(item.dgp == "symbol_cluster" for item in scenarios)
+    assert all(item.true_rate_per_day == 0.12 for item in scenarios)
+
+
+def test_full_required_grid_contains_all_cell_overlap_patterns() -> None:
+    scenarios = required_scenario_grid()
+    overlap_designs = [
+        item for item in scenarios
+        if item.week_count == 20
+        and item.true_rate_per_day == 0.12
+        and item.dgp == "poisson"
+        and item.cell_overlap != "perfect_positive"
+    ]
+    assert {
+        "independent", "negative_association", "disjoint"
+    }.issubset({item.cell_overlap for item in overlap_designs})
+
+
+def test_support_gate_stays_not_evaluable_when_one_required_cell_is_missing() -> None:
+    scenario = StressScenario(
+        "poisson",
+        30,
+        0.08,
+        unavailable_enabled_cell_count=1,
+        early_episodes_per_active_week=20.0,
+        early_event_week_probability=1.0,
+    )
+    report = run_monte_carlo(scenario, replications=3, bootstrap_draws=5)
+    assert report.support_status == "NOT_EVALUABLE"
+    assert report.not_evaluable_replication_count == 3
+    assert "required_enabled_cell_unavailable" in report.support_reasons
