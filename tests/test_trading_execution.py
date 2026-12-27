@@ -6391,3 +6391,47 @@ async def test_execution_diagnostics_report_zero_spread_without_inventing_cost()
     assert diagnostics.first_fill.spread_crossing_cost == Decimal("0")
     assert diagnostics.first_fill.execution_residual == Decimal("0")
     await module.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_buy_remainder_can_fill_after_unrepresented_intent_deadline() -> None:
+    instrument = make_instrument()
+    clock = FakeClock()
+    module, source = make_module(
+        instrument,
+        clock,
+        maximum_fill_quantity_per_tick=Decimal("0.5"),
+        order_expiry_seconds=3600,
+    )
+    # Synthetic opportunity boundary only: the current OrderRequest has no
+    # field for this deadline, so it is deliberately not passed to execution.
+    synthetic_intent_expires_at = clock.now_utc() + timedelta(seconds=5)
+    order = make_order(
+        instrument,
+        clock,
+        "late-partial-intent",
+        order_type=OrderType.LIMIT,
+        limit_price="90",
+    )
+    opened = await module.submit_order(order)
+    assert opened.status is OrderStatus.OPEN
+
+    clock.advance(timedelta(seconds=2))
+    source.set_quote(instrument, last="90", bid="89", ask="90")
+    first_slice = (await module.process_open_orders())[0]
+    assert first_slice.status is OrderStatus.PARTIALLY_FILLED
+    assert first_slice.filled_quantity == Decimal("0.5")
+
+    clock.advance(timedelta(seconds=4))
+    assert clock.now_utc() >= synthetic_intent_expires_at
+    source.set_quote(instrument, last="90", bid="89", ask="90")
+    resumed = (await module.process_open_orders())[0]
+
+    assert resumed.status is OrderStatus.FILLED
+    assert resumed.filled_quantity == Decimal("1")
+    details = module.store.get_order_details(order.client_order_id)
+    assert details is not None
+    assert len(details.fills) == 2
+    assert details.fills[0].filled_at < synthetic_intent_expires_at
+    assert details.fills[1].filled_at >= synthetic_intent_expires_at
+    await module.close()
