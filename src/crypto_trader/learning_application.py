@@ -6828,11 +6828,10 @@ class LocalApplicationOrchestrator:
                         )
                         if post_refresh_blocked:
                             recovery_blocked = True
-                        # If an intent-verified BUY filled during the refresh, the
-                        # restored plan must cancel its unfilled BUY remainder now.
-                        protective_results += await self.trading.process_protective_exits(
-                            advance_open_orders=False
-                        )
+                        # A residual BUY is not advanced again in this cycle.
+                        # The next plan-aware pass (or independent monitor) cancels it
+                        # before any further ordinary refresh or expiry. Avoid invoking
+                        # the executor twice here, which could advance a trusted SELL twice.
                 protective_updates = len(protective_results)
                 if recovery_blocked:
                     errors += max(1, len(self._protection_recovery_blocked_instruments))
