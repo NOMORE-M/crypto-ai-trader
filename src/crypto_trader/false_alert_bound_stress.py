@@ -43,6 +43,7 @@ class StressScenario:
     week_allocation: WEEK_ALLOCATION = "stochastic"
     symbol_count: int = 28
     daily_shared_shock_fraction: float = 0.5
+    unavailable_enabled_cell_count: int = 0
     early_episodes_per_active_week: float = 3.0
     early_event_week_probability: float = 0.8
 
@@ -74,6 +75,12 @@ class StressScenario:
             0.0 <= self.daily_shared_shock_fraction <= 1.0
         ):
             raise ValueError("daily_shared_shock_fraction must be finite and in [0, 1].")
+        if (
+            isinstance(self.unavailable_enabled_cell_count, bool)
+            or not isinstance(self.unavailable_enabled_cell_count, int)
+            or not 0 <= self.unavailable_enabled_cell_count <= DEFAULT_CELL_COUNT
+        ):
+            raise ValueError("unavailable_enabled_cell_count must be in [0, 28].")
         if (
             not isfinite(self.early_episodes_per_active_week)
             or self.early_episodes_per_active_week < 0.0
@@ -573,6 +580,8 @@ def _support_reasons(
         reasons.append("insufficient_complete_utc_days")
     if scenario.week_count < MIN_COMPLETE_WEEKS:
         reasons.append("insufficient_complete_calendar_week_clusters")
+    if scenario.unavailable_enabled_cell_count:
+        reasons.append("required_enabled_cell_unavailable")
     if early_episode_count < MIN_EARLY_EPISODES:
         reasons.append("insufficient_distinct_early_event_episodes")
     if early_event_week_count < MIN_EARLY_EVENT_WEEKS:
