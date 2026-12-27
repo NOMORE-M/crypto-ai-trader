@@ -4147,7 +4147,7 @@ async def test_trusted_protective_exit_linkage_failure_halts_before_fill_or_expi
             UPDATE paper_exit_plans
             SET stop_loss_price = NULL, take_profit_price = NULL,
                 trailing_activation_price = NULL, trailing_stop_price = NULL,
-                horizon_exit_at = NULL, deferred_trigger = NULL
+                horizon_exit_at = NULL, deferred_trigger = 'stop-loss'
             WHERE instrument_key = ?
             """,
             (instrument_key,),
