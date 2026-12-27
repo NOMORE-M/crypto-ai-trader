@@ -62,9 +62,41 @@ The module's full reference runner uses seed 49520261227, 500 outer replications
 
 ## 6. Results status and decision boundary
 
-**No coverage percentages, false-pass rates or confidence intervals are claimed in this initial implementation checkpoint.** The harness and tests are authored but have not been executed in the repository VMware suite. The seeded screening report will be captured from the VM output and recorded here; the full scenario grid remains additional research work. A passing unit-test run alone is not evidence of coverage.
+### 6.1 Owner-VM screening result (28 December 2026, Sydney time)
 
-The current method remains PROVISIONAL until measured coverage is adequate in a stated DGP envelope. If it undercovers or false-passes too often near \(B=0.1\), the policy must remain NOT_EVALUABLE / require more independent exposure; do not relax \(B\), tune on validation, or choose a weaker bound. If the simple support floor is inadequate, increase independent-week requirements only when the simulation supports the proposed floor. No finite distribution-free guarantee is claimed under arbitrary cross-cell, serial or cohort dependence.
+The exact tested W2 head was `5d1e0edbb300c88d6067a5824933e047e9bdfe07`, based on main `ed2d8a6f24de59d37f209592296f1c359167b9ca`. The owner ran targeted Ruff on the two W2 files (pass), mypy on `false_alert_bound_stress.py` (no issues), and the full W2 stress test module (**35 passed in 17.14s**). The emitted screening report used 250 outer replications per scenario, 1,000 bootstrap draws, base seed 49520261227 and scenario seeds offset by 10,000. This is a selected eight-scenario screen, not the complete required grid.
+
+Coverage and false-decision percentages below are conditional on support-evaluable replications. Monte Carlo uncertainty is shown as two-sided 95% Wilson intervals. `N/E` is the replication fraction rejected by the existing support gates. False pass is reported only for true rates above B; false reject is reported only for rates at or below B.
+
+| Synthetic scenario | N/E | Current EWT-1 coverage (95% MC interval) | Decision error (95% MC interval) | Mean / median width |
+|---|---:|---:|---:|---:|
+| Poisson, 10 weeks, 0.08/day | 21.6% | 98.0% (94.9–99.2%) | False reject 92.3% (87.8–95.3%) | 0.104 / 0.088 |
+| Poisson, 10 weeks, 0.12/day | 29.2% | 96.6% (92.8–98.4%) | False pass 2.3% (0.9–5.7%) | 0.129 / 0.103 |
+| Poisson, 20 weeks, 0.10/day | 0% | 97.6% (94.9–98.9%) | False reject 97.6% (94.9–98.9%) | 0.077 / 0.062 |
+| Gamma-Poisson, Fano 2, 20 weeks, 0.12/day | 0% | 95.2% (91.8–97.2%) | False pass 1.6% (0.6–4.0%) | 0.238 / 0.184 |
+| Negative binomial, Fano 4, 20 weeks, 0.12/day | 0% | 96.0% (92.8–97.8%) | False pass 3.6% (1.9–6.7%) | 0.583 / 0.391 |
+| Burst/Markov, 20 weeks, 0.08/day | 0% | **85.2% (80.3–89.1%)** | False reject 77.2% (71.6–82.0%) | 0.462 / 0.328 |
+| Symbol/cohort cluster, 20 weeks, 0.12/day | 0% | **83.2% (78.1–87.3%)** | **False pass 12.8% (9.2–17.5%)** | 0.839 / 0.589 |
+| Poisson, extreme one-week concentration, 20 weeks, 0.12/day | 0% | 100.0% (98.5–100.0%) | False pass 0.0% (0.0–1.5%) | 3.019 / 2.975 |
+
+The eight-scenario output also reports mean/median observed weekly Fano: 1.15/1.00 for 10-week Poisson at 0.08; 1.15/1.00 for 10-week Poisson at 0.12; 1.14/1.00 for 20-week Poisson at 0.10; 1.88/1.66 for Gamma-Poisson Fano 2; 3.43/2.96 for negative-binomial Fano 4; 3.40/3.27 for Markov bursts; 4.32/3.99 for symbol clustering; and 16.68/17.00 for extreme weekly concentration.
+
+**Interpretation and limits:**
+
+- In this screen, current EWT-1 had coverage near or above nominal under the selected homogeneous Poisson, Gamma-Poisson and negative-binomial cases. These are scenario-specific results, not a general guarantee.
+- The selected burst/Markov and symbol/cohort cases materially undercovered: the upper endpoints of their Monte Carlo coverage intervals are below 95%. The symbol/cohort case also produced a 12.8% false-pass point estimate for a true rate above budget; its Monte Carlo interval is wide and overlaps 10%, so the exact excess over a 10% target is not settled by 250 replications.
+- Exact homogeneous-Poisson Garwood sensitivity was more fragile under misspecification: coverage was 92.4% for the Gamma-Poisson case, 82.4% for negative-binomial Fano 4, 68.0% for Markov bursts and 73.6% for symbol clustering. It must not be used as a dependence-robust substitute.
+- The two-week moving-block sensitivity did not materially change the reported screen relative to current EWT-1. It did not repair the Markov or symbol-cluster undercoverage.
+- At the exact boundary \(\lambda=B=0.10\), the defined false-reject event \(U_{95}>B\) is 97.6%; that is expected to be conservative at the boundary and is not, by itself, a coverage failure. The 0.08/day Markov case is more concerning because it undercovers while still rejecting 77.2% of evaluable replications.
+- The 10-week cases had 21.6% and 29.2% NOT_EVALUABLE replications, respectively, despite meeting the 70-day/10-week exposure floors. The tested 20-week cases happened to have 0% N/E under the independent early-support fixture, but the Markov and symbol-cluster procedures still undercovered. Thus 20 weeks cannot yet be recommended as a sufficient floor.
+
+This evidence is a warning that the current method cannot yet be treated as a nominal 95% upper bound across the issue's plausible dependence envelope. Do not choose a weaker procedure or relax B. Keep the family budget PROVISIONAL and return NOT_EVALUABLE / require more independent exposure where support or the dependence envelope is not validated. The selected screen fixes all 28-cell overlap at its default perfect-positive setting; explicit comparison of the four overlap policies, the full week/rate/Fano grid, symbol-count/shared-shock variations, and 2,000-vs-10,000-draw sensitivity remain outstanding.
+
+### 6.2 Required next simulation
+
+Run `required_scenario_grid()` with a deterministic seed and enough outer replications to produce Wilson intervals for all generated DGP/week/rate/allocation/overlap designs. Run the 2,000-vs-10,000 draw comparison on the predeclared key Poisson, overdispersed, Markov, symbol-cluster and extreme-week cases using identical outer event-stream seeds. Record each scenario's EVALUABLE denominator, N/E rate, physical-episode count distribution, sample Fano, coverage/false-pass/false-reject and intervals, width, and arbitrary-dependence status. Do not infer the full-grid result from this eight-case screen.
+
+The current method remains PROVISIONAL until measured coverage is adequate in a stated DGP envelope. No finite distribution-free guarantee is claimed under arbitrary cross-cell, serial or cohort dependence.
 
 ## 7. References and transfer limits
 
