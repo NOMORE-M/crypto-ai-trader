@@ -2390,7 +2390,15 @@ async def test_missing_recovery_intent_blocks_residual_buy_refresh_and_exposes_u
     assert details is not None
     assert details.result.status is OrderStatus.PARTIALLY_FILLED
     assert restarted.health_snapshot().protection_recovery_status == "unknown"
-    assert _protection_intent_state_key(selected) in str(
+    expected_instrument_key = "|".join(
+        (
+            selected.exchange_id,
+            selected.market_type,
+            selected.product_type,
+            selected.symbol,
+        )
+    )
+    assert expected_instrument_key in (
         restarted.health_snapshot().protection_recovery_blocked_instruments
     )
     await trading.close()
@@ -2533,21 +2541,37 @@ async def test_horizon_only_and_trailing_only_intents_create_valid_plans(
     await trading.close()
     application.close()
 
-    trailing_app_path = tmp_path / "trailing-application.sqlite3"
-    trailing_paper_path = tmp_path / "trailing-paper.sqlite3"
-    trailing_application, trailing_trading, trailing_selected = make_application_runtime(
-        with_model=True,
+    trailing_app_path, trailing_paper_path, trailing_selected, _, _ = (
+        await leave_unprotected_partial_entry(
+            tmp_path / "trailing-only",
+            monkeypatch,
+        )
+    )
+    intent_store = ApplicationRunStore(str(trailing_app_path))
+    intent_key = _protection_intent_state_key(trailing_selected)
+    serialized = intent_store.get_state_value(intent_key)
+    assert serialized is not None
+    payload = json.loads(serialized)
+    payload["stop_loss_fraction"] = None
+    payload["take_profit_fraction"] = None
+    payload["horizon_exit_at"] = None
+    payload["trailing_activation_fraction"] = "0.05"
+    payload["trailing_distance_fraction"] = "0.02"
+    intent_store.set_state_value(
+        intent_key,
+        json.dumps(payload, separators=(",", ":"), sort_keys=True),
+        BASE,
+    )
+    intent_store.close()
+
+    trailing_application, trailing_trading, _ = make_application_runtime(
+        with_model=False,
         timeframe="5m",
         prediction_horizon=HORIZON_5M,
         database_path=str(trailing_app_path),
         paper_database_path=str(trailing_paper_path),
-    )
-    trailing_application.config = replace(
-        trailing_application.config,
-        stop_loss_fraction=None,
-        take_profit_fraction=None,
-        trailing_activation_fraction=Decimal("0.05"),
-        trailing_distance_fraction=Decimal("0.02"),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
     )
     await trailing_application.run_cycle()
     trailing_plan = await trailing_trading.get_exit_plan(trailing_selected)
@@ -2556,7 +2580,7 @@ async def test_horizon_only_and_trailing_only_intents_create_valid_plans(
     assert trailing_plan.take_profit_price is None
     assert trailing_plan.trailing_activation_price is not None
     assert trailing_plan.trailing_distance_fraction == Decimal("0.02")
-    assert trailing_plan.horizon_exit_at is not None
+    assert trailing_plan.horizon_exit_at is None
     await trailing_trading.close()
     trailing_application.close()
 
