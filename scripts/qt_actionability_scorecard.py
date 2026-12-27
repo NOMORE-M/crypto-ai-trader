@@ -200,7 +200,12 @@ class AfterCostOutcome:
     net_return: Decimal
 
     def __post_init__(self) -> None:
-        if not self.q_episode_id.strip() or not self.replay_id.strip():
+        if (
+            not isinstance(self.q_episode_id, str)
+            or not self.q_episode_id.strip()
+            or not isinstance(self.replay_id, str)
+            or not self.replay_id.strip()
+        ):
             raise ScorecardError("after_cost_outcome_identity_required")
         if not isinstance(self.net_return, Decimal) or not self.net_return.is_finite():
             raise ScorecardError("after_cost_net_return_must_be_finite_decimal")
@@ -290,15 +295,13 @@ def _validate_stratum(
         raise ScorecardError("not_evaluable_onset_must_hide_eq_distribution")
 
 
-def build_candidate_quality_frontier(
-    *,
+def _validate_frontier_inputs(
     candidate_id: str,
     population_fingerprint: str,
     onset_report: QTOnsetObservabilityReport,
     family_false_alert: FamilyFalseAlertEvidence,
-    after_cost_outcomes: Sequence[AfterCostOutcome] = (),
-) -> CandidateQualityFrontier:
-    """Build one exact-H/tau frontier from the authoritative #489 sidecar output."""
+    after_cost_outcomes: Sequence[AfterCostOutcome],
+) -> tuple[str, str, Mapping[QTTargetOnsetType, QTOnsetStratumMetrics]]:
     if not isinstance(candidate_id, str) or not candidate_id.strip():
         raise ScorecardError("candidate_id_required")
     if not isinstance(population_fingerprint, str) or not population_fingerprint.strip():
@@ -309,12 +312,9 @@ def build_candidate_quality_frontier(
         raise ScorecardError("family_false_alert_evidence_required")
     if any(not isinstance(value, AfterCostOutcome) for value in after_cost_outcomes):
         raise ScorecardError("after_cost_outcomes_must_use_typed_evidence")
-    after_cost_episode_ids = [value.q_episode_id for value in after_cost_outcomes]
-    after_cost_replay_ids = [value.replay_id for value in after_cost_outcomes]
-    if (
-        len(set(after_cost_episode_ids)) != len(after_cost_episode_ids)
-        or len(set(after_cost_replay_ids)) != len(after_cost_replay_ids)
-    ):
+    episode_ids = [value.q_episode_id for value in after_cost_outcomes]
+    replay_ids = [value.replay_id for value in after_cost_outcomes]
+    if len(set(episode_ids)) != len(episode_ids) or len(set(replay_ids)) != len(replay_ids):
         raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
     variants = {(item.horizon_name, item.tau_id) for item in onset_report.strata}
     if len(variants) != 1 or len(onset_report.strata) != 2:
@@ -329,6 +329,25 @@ def build_candidate_quality_frontier(
         raise ScorecardError("scorecard_requires_open_through_and_intrabar_strata")
     for item in onset_report.strata:
         _validate_stratum(item, horizon_name, tau_id)
+    return horizon_name, tau_id, MappingProxyType(by_onset)
+
+
+def build_candidate_quality_frontier(
+    *,
+    candidate_id: str,
+    population_fingerprint: str,
+    onset_report: QTOnsetObservabilityReport,
+    family_false_alert: FamilyFalseAlertEvidence,
+    after_cost_outcomes: Sequence[AfterCostOutcome] = (),
+) -> CandidateQualityFrontier:
+    """Build one exact-H/tau frontier from the authoritative #489 sidecar output."""
+    horizon_name, tau_id, by_onset = _validate_frontier_inputs(
+        candidate_id,
+        population_fingerprint,
+        onset_report,
+        family_false_alert,
+        after_cost_outcomes,
+    )
 
     definite_events = sum(item.definite_early_event_count for item in onset_report.strata)
     warnings = sum(item.definitely_early_warning_count for item in onset_report.strata)
