@@ -10,6 +10,7 @@ from crypto_trader.early_warning_threshold import EarlyWarningScoreRow
 from crypto_trader.q_t_alert_family import DEFAULT_ENABLED_CELLS
 from crypto_trader.q_t_probability_calibration import (
     CLASSES,
+    QTProbabilityCalibrationResult,
     QTProbabilityCalibrationObservation,
     QTProbabilityCalibrationSplitManifest,
     prepare_qt_probability_calibration,
@@ -38,7 +39,6 @@ UNSEEN_DAYS = tuple(date(2026, 2, 23) + timedelta(days=index) for index in range
 def _manifest(
     *,
     minimum_per_class: int = 2,
-    partition_days: dict[str, tuple[date, ...]] | None = None,
 ) -> QTProbabilityCalibrationSplitManifest:
     return QTProbabilityCalibrationSplitManifest(
         model_artifact_id="synthetic-four-state-model",
@@ -193,8 +193,19 @@ def _build_split(
     return frozen, day_map, _manifest()
 
 
-def _prepare(**kwargs):
-    observations, days, manifest = _build_split(**kwargs)
+def _prepare(
+    *,
+    cal_days: tuple[date, ...] = CAL_DAYS,
+    threshold_days: tuple[date, ...] = THRESHOLD_DAYS,
+    audit_days: tuple[date, ...] = AUDIT_DAYS,
+    include_overlap: bool = False,
+) -> QTProbabilityCalibrationResult:
+    observations, days, manifest = _build_split(
+        cal_days=cal_days,
+        threshold_days=threshold_days,
+        audit_days=audit_days,
+        include_overlap=include_overlap,
+    )
     return prepare_qt_probability_calibration(observations, days, manifest)
 
 
@@ -411,3 +422,94 @@ def test_no_unapproved_class_merge_or_fabrication_on_rare_state() -> None:
     )
     assert result.status == "NOT_EVALUABLE"
     assert "insufficient_no_event_episode_support" in result.not_evaluable_reasons
+
+
+def test_calibration_replay_is_bit_for_bit_deterministic() -> None:
+    first = _prepare()
+    second = _prepare()
+    assert first.temperature == second.temperature
+    assert first.calibration_attestation_id == second.calibration_attestation_id
+    assert first.threshold_fit_rows == second.threshold_fit_rows
+    assert first.validation_audit_rows == second.validation_audit_rows
+
+
+def test_temporal_and_unseen_holdouts_do_not_change_temperature_or_leave_the_split() -> None:
+    observations, days, manifest = _build_split()
+    baseline = prepare_qt_probability_calibration(observations, days, manifest)
+    changed = {name: list(rows) for name, rows in observations.items()}
+    changed["temporal_test"].append(
+        _observation(
+            "temporal_test",
+            q_episode_id="sealed-temporal-event",
+            row_id="sealed-temporal-row",
+            day=TEMPORAL_DAYS[0],
+            state="stop_first",
+            logits=(Decimal("900"), Decimal("-900"), Decimal("20"), Decimal("0")),
+        )
+    )
+    changed["unseen_instrument_test"].append(
+        _observation(
+            "unseen_instrument_test",
+            q_episode_id="sealed-unseen-event",
+            row_id="sealed-unseen-row",
+            day=UNSEEN_DAYS[0],
+            state="late_target",
+            logits=(Decimal("-800"), Decimal("800"), Decimal("0"), Decimal("1")),
+        )
+    )
+    replay = prepare_qt_probability_calibration(
+        {name: tuple(rows) for name, rows in changed.items()}, days, manifest
+    )
+    assert baseline.temperature == replay.temperature
+    assert baseline.calibration_attestation_id == replay.calibration_attestation_id
+    output_ids = {
+        row.row_id for row in (*replay.threshold_fit_rows, *replay.validation_audit_rows)
+    }
+    assert "sealed-temporal-row" not in output_ids
+    assert "sealed-unseen-row" not in output_ids
+
+
+def test_shared_utc_day_is_rejected_across_partition_manifests() -> None:
+    observations, days, manifest = _build_split(threshold_days=CAL_DAYS)
+    with pytest.raises(ValueError, match="UTC days must be disjoint"):
+        prepare_qt_probability_calibration(observations, days, manifest)
+
+
+def test_perfectly_ranked_calibration_scores_have_no_finite_positive_temperature_minimum() -> None:
+    observations, days, manifest = _build_split()
+    changed = {name: list(rows) for name, rows in observations.items()}
+    for index, item in enumerate(changed["probability_calibration_fit"]):
+        state_index = CLASSES.index(item.row.outcome_state)
+        logits = [Decimal("0")] * 4
+        logits[state_index] = Decimal("2")
+        changed["probability_calibration_fit"][index] = replace(
+            item,
+            logits=tuple(logits),  # type: ignore[arg-type]
+        )
+    result = prepare_qt_probability_calibration(
+        {name: tuple(rows) for name, rows in changed.items()}, days, manifest
+    )
+    assert result.status == "NOT_EVALUABLE"
+    assert result.temperature is None
+    assert result.not_evaluable_reasons == ("no_finite_positive_temperature_minimiser",)
+
+
+def test_validation_outcome_changes_cannot_reselect_the_operating_cutoff() -> None:
+    result = _prepare()
+    baseline = select_q_t_alert_family_policy_after_calibration(
+        result, candidate_thresholds=(Decimal("0.50"),)
+    )
+    audit_rows = list(result.validation_audit_rows)
+    audit_rows[1] = replace(audit_rows[1], outcome_state="stop_first")
+    mutated = replace(result, validation_audit_rows=tuple(audit_rows))
+    changed = select_q_t_alert_family_policy_after_calibration(
+        mutated, candidate_thresholds=(Decimal("0.50"),)
+    )
+    assert baseline.selected_mode == changed.selected_mode
+    assert baseline.selected_threshold == changed.selected_threshold
+    assert baseline.canonical_selection.candidate_metrics == (
+        changed.canonical_selection.candidate_metrics
+    )
+    assert baseline.union_selection.candidate_metrics == (
+        changed.union_selection.candidate_metrics
+    )
