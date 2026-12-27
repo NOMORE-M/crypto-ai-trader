@@ -844,7 +844,8 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
     for weeks in week_counts:
         for rate in rates:
             scenarios.append(StressScenario("poisson", weeks, rate))
-    for dgp in ("gamma_poisson", "negative_binomial"):
+    dgp_values: tuple[DGP, ...] = ("gamma_poisson", "negative_binomial")
+    for dgp in dgp_values:
         for fano in (1.0, 1.5, 2.0, 4.0):
             for weeks in week_counts:
                 for rate in clustered_rates:
@@ -862,8 +863,9 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
         for rate in clustered_rates:
             scenarios.append(StressScenario("burst_markov", weeks, rate))
             scenarios.append(StressScenario("symbol_cluster", weeks, rate))
+    allocations: tuple[WEEK_ALLOCATION, ...] = ("balanced", "extreme")
     for weeks in week_counts:
-        for allocation in ("balanced", "extreme"):
+        for allocation in allocations:
             scenarios.append(
                 StressScenario("poisson", weeks, 0.10, week_allocation=allocation)
             )
@@ -872,13 +874,18 @@ def required_scenario_grid() -> tuple[StressScenario, ...]:
     return tuple(scenarios)
 
 
-
 def required_cell_overlap_scenarios(
     *,
     week_count: int = 20,
     true_rate_per_day: float = 0.12,
 ) -> tuple[StressScenario, ...]:
     """Hold the physical episode process fixed while varying 28-cell overlap."""
+    overlap_modes: tuple[CELL_OVERLAP, ...] = (
+        "perfect_positive",
+        "independent",
+        "negative_association",
+        "disjoint",
+    )
     return tuple(
         StressScenario(
             "poisson",
@@ -886,12 +893,7 @@ def required_cell_overlap_scenarios(
             true_rate_per_day,
             cell_overlap=mode,
         )
-        for mode in (
-            "perfect_positive",
-            "independent",
-            "negative_association",
-            "disjoint",
-        )
+        for mode in overlap_modes
     )
 
 
