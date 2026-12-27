@@ -19,7 +19,7 @@ For every open persisted trusted protective order, the order must still be a red
 
 - `process_open_orders()` preflights every open trusted order before advancing any order. A missing/mismatched obligation persists the normal paper halt flag, logs the order and reason, returns without filling, cancelling, or expiring the trusted order, and retains prior fill history for explicit reconciliation/repair.
 - The generic `order_expiry_seconds` gate is skipped only for trusted orders that passed this preflight. Ordinary BUYs, ordinary/manual reduce-only SELLs and spoofed `protect-` IDs continue through the unchanged age-expiry rule.
-- Read-only reconciliation now independently checks every open trusted order against its plan and position and emits `protective_exit_order_obligation_invalid:<client_order_id>:<reason>`. If runtime preflight halted with an open trusted order, the existing `halted_account_has_open_orders` finding remains visible. Calling resume does not bypass the preflight; the next refresh rechecks linkage and re-halts if still invalid.
+- Read-only reconciliation now independently checks every open trusted order against its plan and position and emits `protective_exit_order_obligation_invalid:<client_order_id>:<reason>`. If runtime preflight halted with an open trusted order, the existing `halted_account_has_open_orders` finding remains visible. `resume()` repeats the trusted-order obligation check and refuses to clear the persisted halt while any linkage remains invalid.
 
 ## Synthetic characterization
 
