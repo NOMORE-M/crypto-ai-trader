@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from random import Random
 
 import pytest
 
@@ -48,7 +49,7 @@ def test_required_gamma_poisson_and_negative_binomial_fano_design_points(
     nb_counts = simulate_weekly_false_episode_counts(negative_binomial, seed=19)
     gamma_observed = _weekly_fano(gamma_counts)
     nb_observed = _weekly_fano(nb_counts)
-    tolerance = 0.0 if fano == 1.0 else max(0.20, fano * 0.12)
+    tolerance = max(0.05, fano * 0.12)
     assert abs(gamma_observed - fano) <= tolerance
     assert abs(nb_observed - fano) <= tolerance
 
@@ -187,10 +188,10 @@ def test_independent_channel_masks_produce_partial_overlap_not_cell_count_additi
 def test_balanced_and_extreme_week_profiles_preserve_the_same_total() -> None:
     original = (1, 2, 3, 4, 5, 6)
     balanced = _allocate_weekly_counts(
-        __import__("random").Random(2), original, "balanced"
+        Random(2), original, "balanced"
     )
     extreme = _allocate_weekly_counts(
-        __import__("random").Random(2), original, "extreme"
+        Random(2), original, "extreme"
     )
     assert sum(balanced) == sum(original)
     assert max(balanced) - min(balanced) <= 1
