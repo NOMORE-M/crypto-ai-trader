@@ -201,12 +201,6 @@ class _CellEpisode:
 
 
 @dataclass(frozen=True, slots=True)
-class _FamilyEpisode:
-    result: FamilyAlertEpisodeResult
-    cell_episodes: Mapping[CellKey, _CellEpisode]
-
-
-@dataclass(frozen=True, slots=True)
 class _WeekSupport:
     clusters: tuple[_WeekCluster, ...]
     event_weeks: int
@@ -537,7 +531,12 @@ def _episode_result(
     early_cells = [item for item in cell_episodes.values() if item.early_event]
     boundary_cells = [item for item in cell_episodes.values() if item.censored]
     is_early = bool(early_cells)
-    missing_enabled_cells = len(DEFAULT_CELL_PRIORITY) - len(cell_episodes)
+    active_cells = (
+        (CANONICAL_CELL,) if mode == "canonical" else DEFAULT_CELL_PRIORITY
+    )
+    missing_enabled_cells = sum(
+        cell not in cell_episodes for cell in active_cells
+    )
     is_tau_boundary_censored = not is_early and bool(boundary_cells)
     is_censored = not is_early and (
         is_tau_boundary_censored or missing_enabled_cells > 0
@@ -1187,6 +1186,8 @@ def audit_q_t_alert_family_policy(
     days = _validate_days(complete_validation_days, "complete_validation_days")
     if days != selection.complete_validation_days:
         raise ValueError("Validation complete-day manifest changed after policy selection.")
+    if duplicates != selection.duplicate_validation_row_count:
+        raise ValueError("Validation duplicate-row count changed after policy selection.")
     metrics = _family_metric_for_threshold(
         rows, selection.selected_threshold, selection.selected_mode, days,
     )
