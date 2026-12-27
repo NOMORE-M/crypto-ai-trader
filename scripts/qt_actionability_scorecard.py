@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from types import MappingProxyType
@@ -195,6 +194,19 @@ class TrialSplitProvenance:
 
 
 @dataclass(frozen=True, slots=True)
+class AfterCostOutcome:
+    q_episode_id: str
+    replay_id: str
+    net_return: Decimal
+
+    def __post_init__(self) -> None:
+        if not self.q_episode_id.strip() or not self.replay_id.strip():
+            raise ScorecardError("after_cost_outcome_identity_required")
+        if not isinstance(self.net_return, Decimal) or not self.net_return.is_finite():
+            raise ScorecardError("after_cost_net_return_must_be_finite_decimal")
+
+
+@dataclass(frozen=True, slots=True)
 class SelectionResult:
     policy_id: str
     status: SelectionStatus
@@ -266,8 +278,16 @@ def _validate_stratum(
         for value in stratum.complete_fill_eq_values
     ):
         raise ScorecardError("complete_fill_eq_values_invalid")
-    if len(stratum.complete_fill_eq_values) != stratum.complete_fill_count:
+    if (
+        stratum.support_status is QTOnsetSupportStatus.EVALUABLE
+        and len(stratum.complete_fill_eq_values) != stratum.complete_fill_count
+    ):
         raise ScorecardError("complete_fill_eq_values_do_not_match_fill_count")
+    if (
+        stratum.support_status is QTOnsetSupportStatus.NOT_EVALUABLE
+        and stratum.complete_fill_eq_values
+    ):
+        raise ScorecardError("not_evaluable_onset_must_hide_eq_distribution")
 
 
 def build_candidate_quality_frontier(
@@ -276,7 +296,7 @@ def build_candidate_quality_frontier(
     population_fingerprint: str,
     onset_report: QTOnsetObservabilityReport,
     family_false_alert: FamilyFalseAlertEvidence,
-    after_cost_net_returns: Sequence[Decimal] = (),
+    after_cost_outcomes: Sequence[AfterCostOutcome] = (),
 ) -> CandidateQualityFrontier:
     """Build one exact-H/tau frontier from the authoritative #489 sidecar output."""
     if not isinstance(candidate_id, str) or not candidate_id.strip():
@@ -287,11 +307,15 @@ def build_candidate_quality_frontier(
         raise ScorecardError("onset_report_must_use_qt_onset_observability_contract")
     if not isinstance(family_false_alert, FamilyFalseAlertEvidence):
         raise ScorecardError("family_false_alert_evidence_required")
-    if any(
-        not isinstance(value, Decimal) or not value.is_finite()
-        for value in after_cost_net_returns
+    if any(not isinstance(value, AfterCostOutcome) for value in after_cost_outcomes):
+        raise ScorecardError("after_cost_outcomes_must_use_typed_evidence")
+    after_cost_episode_ids = [value.q_episode_id for value in after_cost_outcomes]
+    after_cost_replay_ids = [value.replay_id for value in after_cost_outcomes]
+    if (
+        len(set(after_cost_episode_ids)) != len(after_cost_episode_ids)
+        or len(set(after_cost_replay_ids)) != len(after_cost_replay_ids)
     ):
-        raise ScorecardError("after_cost_net_returns_must_be_finite_decimal")
+        raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
     variants = {(item.horizon_name, item.tau_id) for item in onset_report.strata}
     if len(variants) != 1 or len(onset_report.strata) != 2:
         raise ScorecardError("scorecard_requires_both_onset_types_for_one_exact_h_tau")
@@ -324,7 +348,7 @@ def build_candidate_quality_frontier(
     }
     if sum(decomposition.values()) != definite_events:
         raise ScorecardError("combined_early_event_decomposition_does_not_reconcile")
-    if len(after_cost_net_returns) > complete_fills:
+    if len(after_cost_outcomes) > complete_fills:
         raise ScorecardError("after_cost_outcomes_exceed_complete_fills")
 
     support_ok = (
@@ -364,7 +388,7 @@ def build_candidate_quality_frontier(
         name: _nearest_rank(eq_values, percentile) if recalls_available else None
         for name, percentile in _PERCENTILES
     }
-    after_cost_values = tuple(after_cost_net_returns)
+    after_cost_values = tuple(item.net_return for item in after_cost_outcomes)
     onset_support = MappingProxyType(
         {
             item.onset_type.value: (
@@ -513,23 +537,29 @@ def _selection_candidates(
     return feasible
 
 
+def _required_metric(value: Decimal | None, name: str) -> Decimal:
+    if value is None:
+        raise ScorecardError(f"selection_metric_not_evaluable:{name}")
+    return value
+
+
 def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
     metrics = item.metrics
-    assert metrics.actionable_entry_recall is not None
-    assert metrics.complete_fill_eq_p50 is not None
-    assert metrics.complete_fill_eq_p75 is not None
-    assert metrics.complete_fill_eq_p90 is not None
-    assert metrics.warning_lead_p50_seconds is not None
-    assert metrics.warning_lead_p75_seconds is not None
-    assert metrics.warning_lead_p90_seconds is not None
+    actionable = _required_metric(metrics.actionable_entry_recall, "actionable_recall")
+    eq_p50 = _required_metric(metrics.complete_fill_eq_p50, "eq_p50")
+    eq_p75 = _required_metric(metrics.complete_fill_eq_p75, "eq_p75")
+    eq_p90 = _required_metric(metrics.complete_fill_eq_p90, "eq_p90")
+    lead_p50 = _required_metric(metrics.warning_lead_p50_seconds, "lead_p50")
+    lead_p75 = _required_metric(metrics.warning_lead_p75_seconds, "lead_p75")
+    lead_p90 = _required_metric(metrics.warning_lead_p90_seconds, "lead_p90")
     return (
-        -metrics.actionable_entry_recall,
-        metrics.complete_fill_eq_p50,
-        metrics.complete_fill_eq_p75,
-        metrics.complete_fill_eq_p90,
-        -metrics.warning_lead_p50_seconds,
-        -metrics.warning_lead_p75_seconds,
-        -metrics.warning_lead_p90_seconds,
+        -actionable,
+        eq_p50,
+        eq_p75,
+        eq_p90,
+        -lead_p50,
+        -lead_p75,
+        -lead_p90,
         -(metrics.cost_complete_fill_coverage_among_warnings or Decimal(0)),
         -(metrics.after_cost_outcome_coverage_among_warnings or Decimal(0)),
         -(metrics.median_after_cost_net_return or Decimal(0)),
@@ -540,15 +570,15 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
 
 def _warning_first_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
     metrics = item.metrics
-    assert metrics.definitely_early_warning_recall is not None
-    assert metrics.actionable_entry_recall is not None
-    assert metrics.warning_lead_p50_seconds is not None
-    assert metrics.complete_fill_eq_p50 is not None
+    early_recall = _required_metric(metrics.definitely_early_warning_recall, "early_recall")
+    actionable = _required_metric(metrics.actionable_entry_recall, "actionable_recall")
+    lead_p50 = _required_metric(metrics.warning_lead_p50_seconds, "lead_p50")
+    eq_p50 = _required_metric(metrics.complete_fill_eq_p50, "eq_p50")
     return (
-        -metrics.definitely_early_warning_recall,
-        -metrics.actionable_entry_recall,
-        -metrics.warning_lead_p50_seconds,
-        metrics.complete_fill_eq_p50,
+        -early_recall,
+        -actionable,
+        -lead_p50,
+        eq_p50,
         item.candidate_id,
     )
 
