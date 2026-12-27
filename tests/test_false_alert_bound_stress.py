@@ -246,6 +246,8 @@ def test_monte_carlo_reports_coverage_false_pass_reject_and_mc_intervals() -> No
     assert report.complete_day_count == 140
     assert report.complete_week_count == 20
     assert report.family_budget_per_day == 0.1
+    assert report.mean_sample_weekly_fano is not None
+    assert report.median_sample_weekly_fano is not None
     assert report.zero_false_episode_replications + report.one_false_episode_replications + (
         report.two_false_episode_replications
     ) + report.multiple_false_episode_replications == 20
@@ -340,6 +342,7 @@ def test_json_report_is_stable_and_serializable() -> None:
     payload = json.loads(encoded)
     assert payload["support_status"] == "NOT_EVALUABLE"
     assert payload["complete_day_count"] == 0
+    assert payload["mean_sample_weekly_fano"] is None
 
 
 def test_stress_scenario_rejects_nonfinite_and_invalid_parameters() -> None:
