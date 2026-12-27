@@ -10,6 +10,8 @@ from crypto_trader.false_alert_bound_stress import (
     DEFAULT_SEED,
     SENSITIVITY_BOOTSTRAP_DRAWS,
     StressScenario,
+    _allocate_weekly_counts,
+    _weekly_fano,
     current_ewt_upper_rate,
     deduplicate_cell_episode_union,
     exact_poisson_upper_count,
@@ -22,8 +24,6 @@ from crypto_trader.false_alert_bound_stress import (
     run_bootstrap_draw_sensitivity,
     run_monte_carlo,
     simulate_weekly_false_episode_counts,
-    _allocate_weekly_counts,
-    _weekly_fano,
 )
 
 
