@@ -378,6 +378,7 @@ def _temperature_gradient(
             per_episode.append(sum(gradients, _ZERO) / Decimal(len(gradients)))
         return +(sum(per_episode, _ZERO) / Decimal(len(per_episode)))
 
+
 def _fit_temperature(
     grouped: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
     labels: Mapping[str, str],
@@ -503,19 +504,27 @@ def _not_evaluable_result(
 def _combined_manifest_fingerprint(
     manifest: QTProbabilityCalibrationSplitManifest,
     rows: Mapping[str, Sequence[QTProbabilityCalibrationObservation]],
+    complete_days: Mapping[str, tuple[date, ...]],
 ) -> str:
     values = (
         QT_PROBABILITY_CALIBRATION_ID,
         manifest.model_artifact_id,
         manifest.model_version,
+        manifest.model_output_attestation_id,
         manifest.training_data_cutoff.isoformat(),
         manifest.label_config_fingerprint,
         manifest.horizon,
         manifest.tau_id,
         manifest.scan_ledger_manifest_id,
+        manifest.calibration_support_policy_id,
         *(manifest.partition_manifest_ids[name] for name in PARTITIONS),
         *(
-            item.row.row_id
+            f"{name}:{day.isoformat()}"
+            for name in PARTITIONS
+            for day in complete_days[name]
+        ),
+        *(
+            f"{name}:{item!r}"
             for name in PARTITIONS
             for item in rows[name]
         ),
@@ -560,7 +569,7 @@ def prepare_qt_probability_calibration(
     rows["temporal_test"], _ = _purge_overlapping_outcomes(
         rows["temporal_test"], boundaries["unseen_instrument_test"], horizon
     )
-    combined_manifest = _combined_manifest_fingerprint(manifest, rows)
+    combined_manifest = _combined_manifest_fingerprint(manifest, rows, days)
     grouped, labels = _label_groups(rows["probability_calibration_fit"])
     support = {name: sum(1 for label in labels.values() if label == name) for name in CLASSES}
     if not rows["probability_calibration_fit"]:
@@ -613,7 +622,7 @@ def prepare_qt_probability_calibration(
                 manifest.partition_manifest_ids["probability_calibration_fit"],
                 *(f"{key}:{value}" for key, value in sorted(support.items())),
                 *(f"{year}-W{week:02d}" for year, week in _week_ids(days[PARTITIONS[0]])),
-                *(item.row.row_id for item in rows["probability_calibration_fit"]),
+                *(repr(item) for item in rows["probability_calibration_fit"]),
             )
         ).encode("utf-8")
     ).hexdigest()
@@ -844,6 +853,7 @@ def qt_probability_calibration_diagnostics(
             )
         }),
     )
+
 
 def select_q_t_alert_family_policy_after_calibration(
     result: QTProbabilityCalibrationResult,
