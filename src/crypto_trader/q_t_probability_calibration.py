@@ -9,7 +9,7 @@ model artifact.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from hashlib import sha256
 from types import MappingProxyType
@@ -200,6 +200,16 @@ def _week(day: date) -> tuple[int, int]:
 
 def _week_ids(days: Sequence[date]) -> tuple[tuple[int, int], ...]:
     return tuple(sorted({_week(day) for day in days}))
+
+
+def _partition_boundary(
+    rows: Sequence[QTProbabilityCalibrationObservation],
+    days: Sequence[date],
+) -> datetime | None:
+    candidates = [item.row.feature_as_of for item in rows]
+    if days:
+        candidates.append(datetime.combine(min(days), time.min, tzinfo=UTC))
+    return min(candidates) if candidates else None
 
 
 def _partition_rows(
@@ -531,7 +541,7 @@ def prepare_qt_probability_calibration(
     days = _validate_day_manifests(observations, complete_days)
     horizon = _HORIZONS[manifest.horizon]
     boundaries = {
-        partition: min((item.row.feature_as_of for item in rows[partition]), default=None)
+        partition: _partition_boundary(rows[partition], days[partition])
         for partition in PARTITIONS[1:]
     }
     rows["probability_calibration_fit"], purged_cal = _purge_overlapping_outcomes(
