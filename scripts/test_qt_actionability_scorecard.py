@@ -15,6 +15,7 @@ from crypto_trader.q_t_onset_observability import (
 )
 from scripts.qt_actionability_scorecard import (
     AfterCostOutcome,
+    CandidateQualityFrontier,
     FamilyBudgetStatus,
     FamilyFalseAlertEvidence,
     ScorecardError,
