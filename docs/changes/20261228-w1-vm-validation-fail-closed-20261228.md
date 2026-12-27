@@ -2,7 +2,7 @@
 - #508 P0: independently record environment preflight, Ruff, mypy and full pytest.
 - Run all required stages, preserve failures, aggregate non-zero; missing tools FAIL.
 - Optional quote-pilot/scorecard suites report PASS, FAIL or explicit SKIP.
-- Run each branch's own runner; candidate override tests pinned main and W1.
+- Candidate runner override tests pinned main; W1 executes its own detached branch-local runner.
 - Add seven fail-closed shell scenarios plus detached branch-runner wrapper guards.
 - Research-lead exception is limited to this validation-only PR: INFRA_ACCEPTED_WITH_KNOWN_BASELINE.
 - Main baseline is pinned: Ruff 51; mypy 54/7 files; pytest Q_t API collection failure.
