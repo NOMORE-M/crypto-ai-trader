@@ -206,4 +206,19 @@ assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_RUFF=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_PYTEST=FAIL"
 assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
 
-printf 'PASS: run_tests.sh fail-closed regression harness (7 scenarios)\n'
+# The VMware wrapper must run the runner checked out inside each branch's
+# detached worktree. Copying the invocation checkout's runner would test main
+# while merely changing REPO_ROOT, which masked the original false green.
+VM_TEST_SOURCE="$SCRIPT_DIR/vm_test.sh"
+if [[ ! -f "$VM_TEST_SOURCE" ]]; then
+    fail "vm_test_wrapper_missing"
+fi
+assert_contains "$VM_TEST_SOURCE" 'bash "$branch_runner" 2>&1 | tee "$log_file"'
+assert_contains "$VM_TEST_SOURCE" 'branch_runner="$worktree_path/scripts/run_tests.sh"'
+assert_contains "$VM_TEST_SOURCE" 'test_exit="${PIPESTATUS[0]}"'
+assert_contains "$VM_TEST_SOURCE" 'git worktree add --detach "$worktree_path" "$remote_head"'
+if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
+    fail "vm_test_wrapper_still_copies_invocation_runner"
+fi
+
+printf 'PASS: run_tests.sh fail-closed regression harness (7 status scenarios + branch-runner wrapper contract)\n'
