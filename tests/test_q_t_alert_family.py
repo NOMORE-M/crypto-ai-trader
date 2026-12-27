@@ -640,6 +640,27 @@ def test_validation_episode_shared_with_sealed_test_is_excluded_from_audit_metri
     )
 
 
+def test_row_ids_are_globally_unique_across_cells_and_partitions() -> None:
+    fit = make_family_rows("calibration_fit", "fit", FIT_DAYS)
+    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+
+    cross_cell_duplicate = replace(
+        fit[1],
+        row_id=fit[0].row_id,
+        entry_quality_evidence=None,
+    )
+    with pytest.raises(ValueError, match="globally unique"):
+        select_family((fit[0], cross_cell_duplicate, *fit[2:]), audit)
+
+    cross_partition_duplicate = replace(
+        audit[0],
+        row_id=fit[0].row_id,
+        entry_quality_evidence=None,
+    )
+    with pytest.raises(ValueError, match="globally unique"):
+        select_family(fit, (cross_partition_duplicate, *audit[1:]))
+
+
 def test_family_support_floor_requires_twenty_distinct_early_episodes() -> None:
     fit = make_family_rows(
         "calibration_fit", "fit", FIT_DAYS, early_count=10, false_count=0
