@@ -29,7 +29,7 @@ A direct negative-binomial/Gamma-Poisson confidence procedure is deliberately no
 
 ## 3. Deterministic DGPs
 
-The primary false-event truth is always the mean number of distinct physical Q episodes per complete cohort UTC day. All simulations use only standard-library random generators and fixed seeds.
+The primary false-event truth is always the mean number of distinct physical Q episodes per complete cohort UTC day. All simulations use only standard-library random generators and fixed seeds. The Poisson sampler uses the Knuth product-of-uniforms construction in log space (`sum(log(U))` compared with `-lambda`) so very small positive Gamma-Poisson intensities cannot round `exp(-lambda)` to 1.0 and produce an invalid negative count.
 
 - **Homogeneous Poisson:** independent weekly counts with mean \(7\lambda\); the only DGP where the exact Poisson sensitivity has its stated assumptions.
 - **Week-varying Gamma-Poisson:** an independent unit-mean Gamma or lognormal weekly intensity multiplier; the multiplier variance is parameterized so the resulting weekly count Fano target is 1, 1.5, 2 or 4.
