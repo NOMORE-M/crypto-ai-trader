@@ -1677,7 +1677,7 @@ async def leave_open_unfilled_buy(
     assert client_order_id is not None
     details = await trading.get_order_details(client_order_id)
     assert details is not None
-    assert details.result.status is OrderStatus.OPEN
+    assert details.result.status is OrderStatus.PENDING
     assert details.result.filled_quantity == Decimal("0")
     assert await trading.get_exit_plan(selected) is None
     assert application.store.get_state_value(
@@ -2454,7 +2454,7 @@ async def test_zero_fill_buy_does_not_create_a_protective_plan(
     position = await trading.get_position(selected)
     plan = await trading.get_exit_plan(selected)
     assert details is not None
-    assert details.result.status is OrderStatus.OPEN
+    assert details.result.status is OrderStatus.PENDING
     assert details.result.filled_quantity == Decimal("0")
     assert position.quantity == Decimal("0")
     assert plan is None
@@ -2668,7 +2668,7 @@ async def test_verified_open_buy_can_fill_and_is_protected_before_residual_refre
         assert details_before is not None
         if len(calls) == 1:
             assert await trading.get_exit_plan(selected) is None
-            assert details_before.result.status is OrderStatus.OPEN
+            assert details_before.result.status is OrderStatus.PENDING
         else:
             plan_before = await trading.get_exit_plan(selected)
             assert plan_before is not None
@@ -2746,7 +2746,7 @@ async def test_verified_open_unfilled_buy_prevents_duplicate_entry_submission(
     assert process_modes == [True]
     assert position.quantity == Decimal("0")
     assert details is not None
-    assert details.result.status is OrderStatus.OPEN
+    assert details.result.status is OrderStatus.PENDING
     assert len(open_orders) == 1
     expected_key = "|".join(
         (
@@ -2807,7 +2807,7 @@ async def test_open_buy_with_corrupt_intent_is_not_expired_before_review(
         assert advance_open_orders is False
         details = await trading.get_order_details(client_order_id)
         assert details is not None
-        assert details.result.status is OrderStatus.OPEN
+        assert details.result.status is OrderStatus.PENDING
         return await original_process(advance_open_orders=advance_open_orders)
 
     monkeypatch.setattr(
@@ -2818,7 +2818,7 @@ async def test_open_buy_with_corrupt_intent_is_not_expired_before_review(
     assert summary.status == "degraded"
     assert calls == [False]
     assert details is not None
-    assert details.result.status is OrderStatus.OPEN
+    assert details.result.status is OrderStatus.PENDING
     assert restarted.health_snapshot().protection_recovery_status == "unknown"
     await trading.close()
     restarted.close()
