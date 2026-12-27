@@ -127,3 +127,10 @@ Report, at minimum:
 Any change to enabled cells, priority, canonical cell, scoring field, tie-break, false-event/censoring rule, denominator, support floor, uncertainty method, objective order or audit fingerprint changes this contract and requires a policy-version bump plus new synthetic fixtures.
 
 This is W2 research/evaluator/tests/docs only. No production inference or decision integration, model fitting, calibration fitting, threshold deployment, feature/label/schema promotion, owner data/runtime/store/credentials, public market-data capture/archive/backfill/replay, OOS/economic evaluation, testnet or live activity. With #347 admitting zero historical exact ordinary-crypto Q_t rows, all empirical family performance remains NOT_EVALUABLE.
+
+
+## 11. Three-way calibration entry point
+
+The selector retains its legacy default fit partition, calibration_fit, for backwards compatibility. New four-state temperature-calibrated callers must use the separate contract in [Q_t probability calibration split v1](qt_probability_calibration.md) and call the selector with fit_partition="threshold_fit". The calibration-fit block is then used only to fit the probability temperature; threshold_fit alone selects the family mode/cutoff; validation_audit is frozen for the one-shot audit. The returned selection records fit_partition and exposes complete_threshold_fit_days. Do not pass the same rows as both probability-calibration inputs and threshold inputs.
+
+This additive entry point does not alter the family objective, cell set, priority, event-level denominator, support floors or provisional uncertainty method. The EWT-1 legacy selector remains available but does not satisfy the new three-way calibration separation by itself.
