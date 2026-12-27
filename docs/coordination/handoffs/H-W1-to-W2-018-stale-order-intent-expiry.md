@@ -9,7 +9,7 @@
 
 W1 confirmed a generic paper-order age gate already exists: `PAPER_TRADING_ORDER_EXPIRY_SECONDS` defaults to 86,400 seconds and `process_open_orders()` expires every open/pending/partial paper order at that local age. This is not the same as a forecast-linked absolute deadline. A fake-clock synthetic partial BUY characterization demonstrates that the residual can fill after an externally stipulated five-second opportunity deadline while the one-hour generic age limit has not elapsed.
 
-The paper order carries no warning identity, actual `forecast_available_at`, separate caller intent creation time or absolute `intent_expires_at`. The W2 `OrderRequest` contract (`foundation.py:600-641`) currently has only `created_at`. The learning application currently passes its sampled local `order_submitted_at` into that field (`learning_application.py:8474-8529)); paper persistence then stores the execution module's local clock sample as `paper_orders.created_at` (`trading_execution.py:4829-4862, 1835-1913)). Neither represents the original warning's availability or a distinct intent-creation instant.
+The paper order carries no warning identity, actual `forecast_available_at`, separate caller intent creation time or absolute `intent_expires_at`. The W2 `OrderRequest` contract (`foundation.py:600-641`) currently has only `created_at`. The learning application currently passes its sampled local `order_submitted_at` into that field (`learning_application.py:8474-8529); paper persistence then stores the execution module's local clock sample as `paper_orders.created_at` (`trading_execution.py:4829-4862, 1835-1913). Neither represents the original warning's availability or a distinct intent-creation instant.
 
 ## Minimum upstream contract requested
 
