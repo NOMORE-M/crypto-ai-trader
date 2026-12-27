@@ -4516,7 +4516,6 @@ class SQLitePaperTradingStore:
                 "trailing_activation_price",
                 "trailing_stop_price",
                 "horizon_exit_at",
-                "deferred_trigger",
             )
         ):
             return "exit_plan_without_exit_instruction"
