@@ -153,13 +153,14 @@ not in later blocks.
 The wrapper and runner used for validation must come from the current W1
 fail-closed PR branch, while the code under test remains each exact detached
 target branch. The command below fetches the W1 branch and extracts its candidate
-`vm_test.sh` and `run_tests.sh` into a temporary directory. It sets only
-`VM_MAIN_RUNNER_OVERRIDE`: main runs the candidate runner for a fair
-baseline comparison, while the W1 detached worktree runs its own
-`scripts/run_tests.sh` without a branch override. This directly exercises
-the branch-local runner path. The candidate runner receives `REPO_ROOT`
-for each detached worktree; it does not replace the target branch's source
-or tests.
+`vm_test.sh`, `run_tests.sh` and regression harness into a temporary
+directory. It runs `bash -n` against all three and executes the seven-case
+harness before VMware. It sets only `VM_MAIN_RUNNER_OVERRIDE`: main runs
+the candidate runner for a fair baseline comparison, while the W1 detached
+worktree runs its own `scripts/run_tests.sh` without a branch override.
+This directly exercises the branch-local runner path. The candidate runner
+receives `REPO_ROOT` for each detached worktree; it does not replace the
+target branch's source or tests.
 
 ```
 clear
@@ -168,17 +169,26 @@ CANDIDATE_DIR=""
 if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BRANCH"; then
   if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-w1-candidate.XXXXXX)" &&
      git show "origin/$W1_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_DIR/vm_test.sh" &&
-     git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh"; then
-    if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
-       bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
-      grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-      printf 'VM_COMMAND=COMPLETED\n'
+     git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh" &&
+     git show "origin/$W1_BRANCH:scripts/test_run_tests_fail_closed.sh" > "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
+    if bash -n "$CANDIDATE_DIR/run_tests.sh" &&
+       bash -n "$CANDIDATE_DIR/test_run_tests_fail_closed.sh" &&
+       bash -n "$CANDIDATE_DIR/vm_test.sh" &&
+       bash "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
+      printf 'SHELL_CHECKS=PASS\n'
+      if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
+         bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
+        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+        printf 'VM_COMMAND=COMPLETED\n'
+      else
+        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
+        grep -A32 '^FAIL:' /tmp/vm_test.log || true
+        printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
+      fi
+      printf 'Candidate wrapper/runner/harness retained at %s\n' "$CANDIDATE_DIR"
     else
-      grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-      grep -A32 '^FAIL:' /tmp/vm_test.log || true
-      printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
+      printf 'SHELL_CHECKS=FAIL; VMware validation was not started.\n'
     fi
-    printf 'Candidate wrapper/runner retained at %s\n' "$CANDIDATE_DIR"
   else
     printf 'CANDIDATE_EXTRACTION_FAILED: validation was not run; tmux shell remains open.\n'
   fi
