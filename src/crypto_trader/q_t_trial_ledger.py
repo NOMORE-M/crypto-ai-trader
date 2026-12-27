@@ -137,7 +137,7 @@ class TrialPartition:
             or isinstance(week[1], bool)
             or not isinstance(week[0], int)
             or not isinstance(week[1], int)
-            or week[0] < 1
+            or not 1 <= week[0] <= 9999
             or not 1 <= week[1] <= 53
             for week in weeks
         ):
@@ -369,6 +369,8 @@ class TrialOutcome:
     recorded_at: datetime
     summary: str
     evidence_ref: str | None = None
+    result_manifest_id: str | None = None
+    metric_summary_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "trial_id", _required_text(self.trial_id, "trial_id"))
@@ -381,6 +383,18 @@ class TrialOutcome:
         object.__setattr__(self, "summary", _required_text(self.summary, "summary"))
         if self.evidence_ref is not None:
             object.__setattr__(self, "evidence_ref", _required_text(self.evidence_ref, "evidence_ref"))
+        if self.result_manifest_id is not None:
+            object.__setattr__(
+                self,
+                "result_manifest_id",
+                _required_text(self.result_manifest_id, "result_manifest_id"),
+            )
+        if self.metric_summary_fingerprint is not None:
+            object.__setattr__(
+                self,
+                "metric_summary_fingerprint",
+                _required_text(self.metric_summary_fingerprint, "metric_summary_fingerprint"),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,6 +452,7 @@ class TrialLedgerSummary:
     unique_candidate_count: int
     parameterisation_count: int
     attempted_trial_count: int
+    unresolved_registered_trial_count: int
     completed_count: int
     null_count: int
     rejected_count: int
@@ -772,8 +787,11 @@ def summarize_trial_ledger(ledger: TrialLedger) -> TrialLedgerSummary:
     return TrialLedgerSummary(
         registered_trial_count=len(ledger.registrations),
         unique_candidate_count=len({item.candidate_id for item in ledger.registrations}),
-        parameterisation_count=len(ledger.registrations),
+        parameterisation_count=len({
+            (item.candidate_id, item.parameterisation_id) for item in ledger.registrations
+        }),
         attempted_trial_count=len(ledger.outcomes),
+        unresolved_registered_trial_count=len(ledger.registrations) - len(ledger.outcomes),
         completed_count=counts.get("COMPLETED", 0) + counts.get("RETAINED", 0),
         null_count=counts.get("NULL", 0),
         rejected_count=counts.get("REJECTED", 0),
