@@ -175,6 +175,7 @@ class QTProbabilityCalibrationResult:
     tau_id: str
     probability_calibration_row_ids: tuple[str, ...]
     probability_calibration_episode_ids: tuple[str, ...]
+    labelled_probability_calibration_episode_ids: tuple[str, ...]
     threshold_fit_row_ids: tuple[str, ...]
     threshold_fit_episode_ids: tuple[str, ...]
     validation_audit_row_ids: tuple[str, ...]
@@ -478,7 +479,10 @@ def _not_evaluable_result(
         probability_calibration_row_ids=tuple(
             item.row.row_id for item in rows["probability_calibration_fit"]
         ),
-        probability_calibration_episode_ids=tuple(sorted(grouped_episode_ids)),
+        probability_calibration_episode_ids=tuple(sorted({
+            item.row.q_episode_id for item in rows["probability_calibration_fit"]
+        })),
+        labelled_probability_calibration_episode_ids=tuple(sorted(grouped_episode_ids)),
         threshold_fit_row_ids=tuple(
             item.row.row_id for item in rows["threshold_fit"]
         ),
@@ -658,7 +662,10 @@ def prepare_qt_probability_calibration(
         probability_calibration_row_ids=tuple(
             item.row.row_id for item in rows["probability_calibration_fit"]
         ),
-        probability_calibration_episode_ids=tuple(sorted(grouped)),
+        probability_calibration_episode_ids=tuple(sorted({
+            item.row.q_episode_id for item in rows["probability_calibration_fit"]
+        })),
+        labelled_probability_calibration_episode_ids=tuple(sorted(grouped)),
         threshold_fit_row_ids=tuple(row.row_id for row in threshold_rows),
         threshold_fit_episode_ids=tuple(sorted({
             row.q_episode_id for row in threshold_rows
