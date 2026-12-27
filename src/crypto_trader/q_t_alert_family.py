@@ -1085,10 +1085,12 @@ def select_q_t_alert_family_policy(
     temporal_test_rows: Sequence[EarlyWarningScoreRow] = (),
     unseen_instrument_test_rows: Sequence[EarlyWarningScoreRow] = (),
 ) -> QTEarlyAlertFamilySelection:
-    """Select canonical-vs-union policy and one common cutoff on calibration_fit only.
+    """Select canonical-vs-union policy on the declared fit partition only.
 
-    Validation/test scores and outcomes are used only for partition leakage checks
-    and for freezing the exact one-shot validation-audit input fingerprint.
+    The default calibration_fit preserves the legacy protocol. The three-way
+    temperature-calibration protocol passes fit_partition="threshold_fit".
+    Validation/test scores and outcomes are used only for split checks and the
+    exact one-shot validation-audit input fingerprint.
     """
     _validate_family_definition()
     for name, value in (
