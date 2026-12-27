@@ -5660,6 +5660,44 @@ class ApplicationRunStore:
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not delete application state.") from exc
 
+    def linked_decision_for_order(
+        self,
+        client_order_id: str,
+    ) -> dict[str, str | int | None] | None:
+        """Return the one audited model decision linked to an application BUY."""
+        if not client_order_id.strip():
+            raise ValueError("Order ID cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT horizon_name, assessed_at_ms, model_id, model_version, client_order_id
+                FROM application_decisions
+                WHERE client_order_id = ?
+                ORDER BY assessed_at_ms DESC
+                LIMIT 2
+                """,
+                (client_order_id,),
+            ).fetchall()
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        return {
+            "horizon_name": str(row["horizon_name"]),
+            "assessed_at_ms": (
+                int(row["assessed_at_ms"])
+                if row["assessed_at_ms"] is not None else None
+            ),
+            "model_id": str(row["model_id"]) if row["model_id"] is not None else None,
+            "model_version": (
+                str(row["model_version"]) if row["model_version"] is not None else None
+            ),
+            "client_order_id": (
+                str(row["client_order_id"])
+                if row["client_order_id"] is not None else None
+            ),
+        }
+
     def latest_cycle(self) -> ApplicationCycleSummary | None:
         with self._lock:
             self._ensure_open()
@@ -5919,8 +5957,15 @@ class LocalApplicationOrchestrator:
         self._protective_exit_monitor_checks = 0
         self._protective_exit_monitor_errors = 0
         self._protective_exit_monitor_last_checked_at: datetime | None = None
-        self._protection_recovery_status = "not_checked"
-        self._protection_recovery_blocked_instruments: tuple[str, ...] = ()
+        self._protection_recovery_status = (
+            self.store.get_state_value("protection-recovery:status") or "not_checked"
+        )
+        self._protection_recovery_blocked_instruments = tuple(
+            json.loads(
+                self.store.get_state_value("protection-recovery:blocked-instruments")
+                or "[]"
+            )
+        )
         self.config = config or ApplicationRuntimeConfig(
             quote_asset=trading.config.quote_asset,
             maximum_ticker_age_seconds=trading.config.maximum_ticker_age_seconds,
@@ -7692,6 +7737,30 @@ class LocalApplicationOrchestrator:
         blocked.add(instrument_key)
         self._protection_recovery_blocked_instruments = tuple(sorted(blocked))
         self._protection_recovery_status = "unknown"
+        now = _aware(self.clock.now_utc(), "protection recovery issue time")
+        self.store.set_state_value(
+            "protection-recovery:status",
+            "unknown",
+            now,
+        )
+        self.store.set_state_value(
+            "protection-recovery:blocked-instruments",
+            json.dumps(self._protection_recovery_blocked_instruments),
+            now,
+        )
+        self.store.set_state_value(
+            "protection-recovery:last-issue",
+            json.dumps(
+                {
+                    "instrument_key": instrument_key,
+                    "exception_type": type(error).__name__,
+                    "occurred_at": now.isoformat(),
+                },
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+            now,
+        )
         if cycle_id is not None:
             self._record_issue(
                 cycle_id,
@@ -7741,6 +7810,13 @@ class LocalApplicationOrchestrator:
         else:
             self._protection_recovery_blocked_instruments = ()
             self._protection_recovery_status = "ready"
+            now = _aware(self.clock.now_utc(), "protection recovery completion time")
+            self.store.set_state_value("protection-recovery:status", "ready", now)
+            self.store.set_state_value(
+                "protection-recovery:blocked-instruments",
+                "[]",
+                now,
+            )
         return bool(blocked)
 
     async def _validate_pending_buy_intents(
@@ -7905,6 +7981,22 @@ class LocalApplicationOrchestrator:
             )
         request = details.request
         result = details.result
+        linked_decision = self.store.linked_decision_for_order(intent.client_order_id)
+        if (
+            linked_decision is None
+            or linked_decision["client_order_id"] != intent.client_order_id
+            or linked_decision["horizon_name"] != intent.horizon_name
+            or linked_decision["assessed_at_ms"] is None
+            or int(linked_decision["assessed_at_ms"]) > _application_milliseconds(
+                intent.submitted_at,
+                "protection intent submission time",
+            )
+            or linked_decision["model_id"] != intent.model_id
+            or linked_decision["model_version"] != intent.model_version
+        ):
+            raise LearningApplicationError(
+                "Persisted forecast decision does not match the protection recovery intent."
+            )
         if (
             request.instrument != instrument
             or request.side is not OrderSide.BUY
