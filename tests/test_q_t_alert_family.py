@@ -11,6 +11,7 @@ from crypto_trader.q_t_alert_family import (
     FamilyThresholdMetrics,
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
+    QTEarlyAlertFamilyAudit,
     DEFAULT_ENABLED_CELLS,
     QTEarlyAlertFamilySelection,
     audit_q_t_alert_family_policy,
@@ -247,7 +248,7 @@ def audit_family(
     selection: QTEarlyAlertFamilySelection,
     rows: tuple[EarlyWarningScoreRow, ...],
     days: tuple[date, ...],
-):
+) -> QTEarlyAlertFamilyAudit:
     return audit_q_t_alert_family_policy(
         selection,
         rows,
