@@ -69,8 +69,12 @@ class StressScenario:
             raise ValueError("Unsupported cross-cell overlap mode.")
         if self.week_allocation not in ("stochastic", "balanced", "extreme"):
             raise ValueError("Unsupported weekly count allocation.")
-        if self.symbol_count < 1:
-            raise ValueError("symbol_count must be positive.")
+        if (
+            isinstance(self.symbol_count, bool)
+            or not isinstance(self.symbol_count, int)
+            or self.symbol_count < 1
+        ):
+            raise ValueError("symbol_count must be a positive integer.")
         if not isfinite(self.daily_shared_shock_fraction) or not (
             0.0 <= self.daily_shared_shock_fraction <= 1.0
         ):
@@ -357,8 +361,12 @@ def deduplicate_cell_episode_union(
     seed: int = DEFAULT_SEED,
 ) -> CellUnionDiagnostics:
     """Assign each physical episode to cell masks and count its union exactly once."""
-    if cell_count < 1:
-        raise ValueError("cell_count must be positive.")
+    if isinstance(cell_count, bool) or not isinstance(cell_count, int) or cell_count < 1:
+        raise ValueError("cell_count must be a positive integer.")
+    if overlap not in (
+        "perfect_positive", "independent", "negative_association", "disjoint"
+    ):
+        raise ValueError("Unsupported cross-cell overlap mode.")
     if any(count < 0 for count in weekly_counts):
         raise ValueError("Weekly physical episode counts cannot be negative.")
     rng = Random(seed)
@@ -663,8 +671,8 @@ def run_monte_carlo(
         raise ValueError("replications and bootstrap_draws must be positive.")
     if not isfinite(budget) or not 0.0 < budget < 1.0:
         raise ValueError("budget must be finite and in (0, 1).")
-    if cell_count < 1:
-        raise ValueError("cell_count must be positive.")
+    if isinstance(cell_count, bool) or not isinstance(cell_count, int) or cell_count < 1:
+        raise ValueError("cell_count must be a positive integer.")
     baseline_reasons = tuple(
         reason for reason, failed in (
             ("insufficient_complete_utc_days", scenario.week_count * 7 < 70),
