@@ -11,6 +11,7 @@ from crypto_trader.false_alert_bound_stress import (
     SENSITIVITY_BOOTSTRAP_DRAWS,
     StressScenario,
     _allocate_weekly_counts,
+    _poisson_draw,
     _weekly_fano,
     current_ewt_upper_rate,
     deduplicate_cell_episode_union,
@@ -25,6 +26,18 @@ from crypto_trader.false_alert_bound_stress import (
     run_monte_carlo,
     simulate_weekly_false_episode_counts,
 )
+
+
+def test_poisson_sampler_handles_sub_ulp_means_without_negative_counts() -> None:
+    assert _poisson_draw(Random(0), 1e-18) == 0
+    scenario = StressScenario(
+        "symbol_cluster", 20, 0.12, weekly_fano=2.0
+    )
+    counts = simulate_weekly_false_episode_counts(
+        scenario, seed=DEFAULT_SEED + 60_000
+    )
+    assert len(counts) == 20
+    assert all(count >= 0 for count in counts)
 
 
 def test_poisson_weekly_counts_are_seed_deterministic() -> None:
