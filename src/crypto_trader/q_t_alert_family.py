@@ -190,6 +190,7 @@ class QTEarlyAlertFamilyAudit:
     metrics: FamilyThresholdMetrics
     episodes: tuple[FamilyAlertEpisodeResult, ...]
     duplicate_validation_row_count: int
+    excluded_validation_q_episode_ids: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1210,11 +1211,20 @@ def audit_q_t_alert_family_policy(
         raise ValueError("Validation complete-day manifest changed after policy selection.")
     if duplicates != selection.duplicate_validation_row_count:
         raise ValueError("Validation duplicate-row count changed after policy selection.")
+    excluded_validation_ids = frozenset(
+        row.q_episode_id
+        for row in rows
+        if row.q_episode_id in selection.excluded_cross_partition_q_episode_ids
+    )
+    eligible_rows = tuple(
+        row for row in rows
+        if row.q_episode_id not in selection.excluded_cross_partition_q_episode_ids
+    )
     metrics = _family_metric_for_threshold(
-        rows, selection.selected_threshold, selection.selected_mode, days,
+        eligible_rows, selection.selected_threshold, selection.selected_mode, days,
     )
     episodes, _cell_maps = _eligible_family_episodes(
-        rows, selection.selected_threshold, selection.selected_mode, days
+        eligible_rows, selection.selected_threshold, selection.selected_mode, days
     )
     return QTEarlyAlertFamilyAudit(
         policy_id=selection.policy_id,
@@ -1223,4 +1233,5 @@ def audit_q_t_alert_family_policy(
         metrics=metrics,
         episodes=episodes,
         duplicate_validation_row_count=duplicates,
+        excluded_validation_q_episode_ids=excluded_validation_ids,
     )
