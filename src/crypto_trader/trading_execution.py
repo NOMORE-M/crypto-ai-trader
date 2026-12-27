@@ -4505,11 +4505,11 @@ class SQLitePaperTradingStore:
         remaining_quantity = order.quantity - filled_quantity
         if plan_row is None:
             return "exit_plan_missing"
-        if SQLitePaperTradingStore._instrument_from_row(plan_row) != order.instrument:
+        if _instrument_from_row(plan_row) != order.instrument:
             return "exit_plan_instrument_mismatch"
         if position_row is None:
             return "position_missing"
-        if SQLitePaperTradingStore._instrument_from_row(position_row) != order.instrument:
+        if _instrument_from_row(position_row) != order.instrument:
             return "position_instrument_mismatch"
         position_quantity = Decimal(position_row["quantity"])
         if not position_quantity.is_finite() or position_quantity <= _ZERO:
