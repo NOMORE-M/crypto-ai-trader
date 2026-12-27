@@ -2698,6 +2698,58 @@ async def test_verified_open_buy_can_fill_and_is_protected_before_residual_refre
 
 
 @pytest.mark.asyncio
+async def test_verified_open_unfilled_buy_prevents_duplicate_entry_submission(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_open_unfilled_buy(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    restarted.market.tickers[selected.symbol] = replace(
+        restarted.market.tickers[selected.symbol],
+        ask_price=None,
+    )
+
+    summary = await restarted.run_cycle()
+
+    details = await trading.get_order_details(client_order_id)
+    open_orders = tuple(
+        item for item in trading.store.list_open_orders()
+        if item.request.instrument == selected
+        and item.request.side is OrderSide.BUY
+        and not item.request.reduce_only
+    )
+    position = await trading.get_position(selected)
+    assert summary.orders_submitted == 0
+    assert position.quantity == Decimal("0")
+    assert details is not None
+    assert details.result.status is OrderStatus.OPEN
+    assert len(open_orders) == 1
+    expected_key = "|".join(
+        (
+            selected.exchange_id,
+            selected.market_type,
+            selected.product_type,
+            selected.symbol,
+        )
+    )
+    assert restarted._protection_recovery_pending_buy_instruments == (
+        expected_key,
+    )
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
 async def test_open_buy_with_corrupt_intent_is_not_expired_before_review(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
