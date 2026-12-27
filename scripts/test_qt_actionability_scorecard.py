@@ -139,9 +139,15 @@ def _candidate_episodes(
         QTTargetOnsetType.INTRABAR_TARGET_TOUCH,
     )
     for onset in onset_types:
+        onset_drop_count = dropped_warnings
+        if (
+            candidate_id == "onset-heterogeneity"
+            and onset is QTTargetOnsetType.INTRABAR_TARGET_TOUCH
+        ):
+            onset_drop_count += 10
         for index in range(50):
             event_id = f"{candidate_id}-{onset.value}-{index:03d}"
-            warning = index >= dropped_warnings
+            warning = index >= onset_drop_count
             execution = QTOnsetExecutionStatus.COMPLETE_FILLED if warning else None
             feature_state = "early"
             eq = fill_eq
@@ -293,6 +299,21 @@ def test_warning_and_actionability_are_distinct_and_frontier_counts_reconcile() 
     assert sum(
         sum(counts.values()) for counts in metrics.onset_decomposition.values()
     ) == metrics.definite_early_episode_count
+
+
+
+def test_onset_strata_keep_distinct_warning_actionability_and_eq_metrics() -> None:
+    frontier = _frontier("onset-heterogeneity")
+    open_through = frontier.metrics.onset_metrics["open_through_target"]
+    intrabar = frontier.metrics.onset_metrics["intrabar_target_touch"]
+
+    assert open_through.target_episode_count == intrabar.target_episode_count == 50
+    assert open_through.definitely_early_warning_recall == Decimal("1")
+    assert intrabar.definitely_early_warning_recall == Decimal("0.8")
+    assert open_through.actionable_entry_recall == Decimal("1")
+    assert intrabar.actionable_entry_recall == Decimal("0.8")
+    assert open_through.complete_fill_eq_p50 == intrabar.complete_fill_eq_p50
+    assert frontier.metrics.definitely_early_warning_recall == Decimal("0.9")
 
 
 def test_two_point_non_inferiority_selects_actionability_but_warning_first_selects_recall() -> None:
@@ -495,6 +516,39 @@ def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() 
         )
 
 
+
+def test_family_day_denominator_must_match_the_exact_onset_cohort_days() -> None:
+    episodes = _candidate_episodes("day-mismatch")
+    report = summarize_qt_onset_observability(
+        episodes,
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
+    mismatched_family = replace(
+        _family_evidence(),
+        complete_eligible_utc_day_count=69,
+    )
+    with pytest.raises(ScorecardError, match="days_must_match"):
+        build_candidate_quality_frontier(
+            candidate_id="day-mismatch",
+            population_fingerprint=POPULATION,
+            onset_report=report,
+            family_false_alert=mismatched_family,
+        )
+
+
+def test_after_cost_outcome_rejects_incomplete_fee_or_exit_cost_evidence() -> None:
+    with pytest.raises(ScorecardError, match="complete_entry_exit_and_fee"):
+        AfterCostOutcome(
+            "episode",
+            "replay",
+            Decimal("0.01"),
+            "cost-proof",
+            entry_cost_complete=True,
+            exit_cost_complete=False,
+            fee_rounding_complete=True,
+        )
+
+
 def test_candidate_frontiers_must_share_the_exact_population_fingerprint() -> None:
     first = _frontier("first")
     second = replace(
@@ -506,6 +560,21 @@ def test_candidate_frontiers_must_share_the_exact_population_fingerprint() -> No
             (first, second),
             provenance=_provenance("first", "second"),
         )
+
+
+
+def test_trial_ids_must_be_distinct_across_candidates() -> None:
+    first = _frontier("first")
+    second = _frontier("second")
+    provenance = replace(
+        _provenance("first", "second"),
+        candidate_trial_ids=(
+            ("first", "same-trial"),
+            ("second", "same-trial"),
+        ),
+    )
+    with pytest.raises(SelectionBlocked, match="candidate_trial_ids_must_be_distinct"):
+        select_mission_constrained_candidate((first, second), provenance=provenance)
 
 
 def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() -> None:
