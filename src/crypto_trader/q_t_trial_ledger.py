@@ -147,7 +147,9 @@ class TrialPartition:
         if tuple(sorted(weeks)) != weeks:
             raise TrialLedgerError("iso_weeks must be in ascending order.")
         if bool(days) != bool(weeks):
-            raise TrialLedgerError("utc_days and iso_weeks must both be empty or both be populated.")
+            raise TrialLedgerError(
+                "utc_days and iso_weeks must both be empty or both be populated."
+            )
         if days and weeks:
             expected = {(day.isocalendar().year, day.isocalendar().week) for day in days}
             if expected != set(weeks):
@@ -253,6 +255,10 @@ class TrialRegistration:
             raise TrialLedgerError("issue_number must be a positive integer.")
         if self.owner_lane not in {"W1", "W2", "SHARED"}:
             raise TrialLedgerError("owner_lane must be W1, W2 or SHARED.")
+        if not self.issue_url.startswith("https://"):
+            raise TrialLedgerError("issue_url must be an HTTPS issue reference.")
+        if not isinstance(self.finalist_eligible, bool):
+            raise TrialLedgerError("finalist_eligible must be a boolean.")
         if self.trial_kind not in {
             "METHODOLOGY", "MODEL_FORM", "FEATURE", "CALIBRATION",
             "ALERT_POLICY", "SCALING", "ABLATION", "DIAGNOSTIC",
@@ -338,7 +344,20 @@ class TrialRegistration:
         manifests = tuple(partition.manifest_id for partition in partitions)
         if len(set(manifests)) != len(manifests):
             raise TrialLedgerError("Each partition must have a distinct manifest ID.")
+        if any(part.start_at is None or part.end_at is None for part in partitions):
+            raise TrialLedgerError("Every partition needs a frozen start_at and end_at window.")
         _validate_partition_disjointness(partitions)
+        if cutoff is not None:
+            train_end = partitions[0].end_at
+            probability_calibration_start = partitions[1].start_at
+            if train_end is None or probability_calibration_start is None:
+                raise TrialLedgerError("TRAIN and probability-calibration windows are required.")
+            if train_end > cutoff:
+                raise TrialLedgerError("Model training cutoff cannot precede the TRAIN partition end.")
+            if probability_calibration_start <= cutoff:
+                raise TrialLedgerError(
+                    "Probability-calibration rows must follow the frozen model training cutoff."
+                )
         object.__setattr__(self, "partitions", partitions)
 
         if self.duplicate_of_trial_id is not None:
@@ -434,6 +453,9 @@ class FinalistFreeze:
     threshold_fingerprint: str
     entry_gate_fingerprint: str
     report_template_id: str
+    train_manifest_id: str
+    probability_calibration_manifest_id: str
+    threshold_fit_manifest_id: str
     validation_manifest_id: str
     temporal_test_manifest_id: str
     unseen_test_manifest_id: str
@@ -559,6 +581,13 @@ def record_trial_outcome(ledger: TrialLedger, outcome: TrialOutcome) -> TrialLed
         )
     if outcome.recorded_at < registration.preregistered_at:
         raise TrialLedgerError("Outcome cannot predate preregistration.")
+    if any(
+        part.point_in_time_input_fingerprint == ""
+        or part.start_at is None
+        or part.end_at is None
+        for part in registration.partitions
+    ):
+        raise TrialLedgerError("Outcome requires frozen input fingerprints and time windows.")
     if outcome.disposition == "DUPLICATE" and registration.duplicate_of_trial_id is None:
         raise TrialLedgerError("A DUPLICATE disposition requires duplicate_of_trial_id.")
     if outcome.disposition == "SUPERSEDED" and registration.supersedes_trial_id is None:
@@ -647,6 +676,9 @@ def record_validation_comparison(
         _outcome_for(ledger, trial_id)
         if access_time < registration.preregistered_at:
             raise TrialLedgerError("Validation access cannot predate preregistration.")
+        outcome = _outcome_for(ledger, trial_id)
+        if access_time < outcome.recorded_at:
+            raise TrialLedgerError("Validation comparison cannot predate candidate-fit results.")
         known.append(registration)
     _assert_paired_registration_population(known)
     manifests = {
@@ -691,6 +723,14 @@ def freeze_finalist(
     outcome = _outcome_for(ledger, trial_id)
     if registration.report_template_id != report_template_id:
         raise TrialLedgerError("Report template differs from its pre-registered identity.")
+    if (
+        outcome.evidence_ref is None
+        or outcome.result_manifest_id is None
+        or outcome.metric_summary_fingerprint is None
+    ):
+        raise TrialLedgerError(
+            "A finalist requires result evidence, a result manifest and a metric fingerprint."
+        )
     if not registration.finalist_eligible or outcome.disposition not in {"COMPLETED", "RETAINED"}:
         raise TrialLedgerError("Only an eligible completed/retained trial can be the finalist.")
     freeze_time = _utc(frozen_at, "frozen_at")
@@ -714,6 +754,11 @@ def freeze_finalist(
         threshold_fingerprint=_required_text(threshold_fingerprint, "threshold_fingerprint"),
         entry_gate_fingerprint=_required_text(entry_gate_fingerprint, "entry_gate_fingerprint"),
         report_template_id=_required_text(report_template_id, "report_template_id"),
+        train_manifest_id=partitions["train"].manifest_id,
+        probability_calibration_manifest_id=partitions[
+            "probability_calibration_fit"
+        ].manifest_id,
+        threshold_fit_manifest_id=partitions["threshold_fit"].manifest_id,
         validation_manifest_id=partitions["validation_audit"].manifest_id,
         temporal_test_manifest_id=partitions["temporal_test"].manifest_id,
         unseen_test_manifest_id=partitions["unseen_instrument_test"].manifest_id,
