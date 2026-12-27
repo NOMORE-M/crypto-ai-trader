@@ -292,8 +292,16 @@ def test_scenario_grid_covers_all_required_week_counts_rates_and_fano_values() -
         assert {item.week_count for item in scenarios if item.dgp == dgp} == {
             10, 15, 20, 30, 50, 100
         }
-    assert any(item.dgp == "burst_markov" for item in scenarios)
-    assert any(item.dgp == "symbol_cluster" for item in scenarios)
+    assert {
+        item.week_count for item in scenarios if item.dgp == "burst_markov"
+    } == {10, 15, 20, 30, 50, 100}
+    assert {
+        item.week_count for item in scenarios if item.dgp == "symbol_cluster"
+    } == {10, 15, 20, 30, 50, 100}
+    assert any(
+        item.dgp == "gamma_poisson" and item.multiplier == "lognormal"
+        for item in scenarios
+    )
     assert any(item.week_allocation == "balanced" for item in scenarios)
     assert any(item.week_allocation == "extreme" for item in scenarios)
 
@@ -341,6 +349,8 @@ def test_stress_scenario_rejects_nonfinite_and_invalid_parameters() -> None:
         StressScenario("negative_binomial", 10, 0.1, weekly_fano=float("inf"))
     with pytest.raises(ValueError, match="week_count"):
         StressScenario("poisson", -1, 0.1)
+    with pytest.raises(ValueError, match="symbol_count"):
+        StressScenario("symbol_cluster", 10, 0.1, symbol_count=1.5)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="overlap"):
         StressScenario("poisson", 10, 0.1, cell_overlap="unknown")  # type: ignore[arg-type]
 
