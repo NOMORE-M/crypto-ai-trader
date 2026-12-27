@@ -7,9 +7,9 @@ known synthetic physical-episode rates.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from math import ceil, exp, isfinite, log, sqrt
-from collections.abc import Sequence
 from random import Random
 from statistics import median
 from typing import Literal
@@ -172,11 +172,17 @@ def _poisson_draw(rng: Random, mean: float) -> int:
     limit = exp(-chunk_mean)
     total = 0
     for _ in range(chunks):
-        product = 1.0
+        log_product = 0.0
         count = 0
-        while product > limit:
+        log_limit = -chunk_mean
+        while log_product > log_limit:
             count += 1
-            product *= rng.random()
+            uniform = rng.random()
+            log_product = (
+                float("-inf")
+                if uniform == 0.0
+                else log_product + log(uniform)
+            )
         total += count - 1
     return total
 
