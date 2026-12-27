@@ -222,6 +222,17 @@ for branch in "$@"; do
     test_exit="${PIPESTATUS[0]}"
     set -e
 
+    # A PASS requires the branch-local fail-closed runner's explicit aggregate
+    # summary, not merely a zero from an older copied invocation runner.
+    if ! grep -Fxq "ALL_STAGES=PASS" "$log_file"; then
+        if grep -Fxq "ALL_STAGES=FAIL" "$log_file"; then
+            echo "FAIL: branch $branch reported ALL_STAGES=FAIL."
+        else
+            echo "FAIL: branch $branch did not emit the required ALL_STAGES=PASS summary."
+        fi
+        test_exit=1
+    fi
+
     if ! remove_test_worktree "$worktree_path"; then
         echo "FAIL: could not remove temporary test worktree for $branch."
         failed=1
