@@ -24,6 +24,7 @@ from crypto_trader.false_alert_bound_stress import (
     required_symbol_cluster_scenarios,
     run_bootstrap_draw_sensitivity,
     run_monte_carlo,
+    run_monte_carlo_grid,
     simulate_weekly_false_episode_counts,
 )
 
@@ -294,6 +295,7 @@ def test_poisson_bound_assumption_is_not_claimed_for_overdispersed_data() -> Non
 
 def test_scenario_grid_covers_all_required_week_counts_rates_and_fano_values() -> None:
     scenarios = required_scenario_grid()
+    assert len(scenarios) == 220
     assert {item.week_count for item in scenarios if item.dgp == "poisson"} == {
         10, 15, 20, 30, 50, 100
     }
@@ -319,6 +321,21 @@ def test_scenario_grid_covers_all_required_week_counts_rates_and_fano_values() -
     )
     assert any(item.week_allocation == "balanced" for item in scenarios)
     assert any(item.week_allocation == "extreme" for item in scenarios)
+
+
+def test_monte_carlo_grid_uses_reproducible_distinct_scenario_seeds() -> None:
+    scenarios = (
+        StressScenario("poisson", 10, 0.08),
+        StressScenario("gamma_poisson", 10, 0.12, weekly_fano=2.0),
+    )
+    first = run_monte_carlo_grid(
+        scenarios, replications=2, bootstrap_draws=5, seed=31
+    )
+    second = run_monte_carlo_grid(
+        scenarios, replications=2, bootstrap_draws=5, seed=31
+    )
+    assert first == second
+    assert [item.seed for item in first] == [31, 10_031]
 
 
 def test_required_overlap_scenarios_cover_positive_independent_negative_and_disjoint() -> None:
