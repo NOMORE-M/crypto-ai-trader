@@ -28,6 +28,12 @@ For every open persisted trusted protective order, the order must still be a red
 - `4050-4088`: ordinary/manual reduce-only SELL and caller-created `protect-` prefixed reduce-only SELL remain untrusted and still expire under the generic TTL. Existing ordinary BUY expiry coverage remains at `3076-3098`.
 - `4103-4201`: missing plan, mismatched residual plan quantity, mismatched plan/inventory instrument identity, missing position, and a plan with no exit instruction halt before further fill/expiry; order/fill state is retained and reconciliation reports the obligation failure.
 
+
+
+## Hosted checks observed on the current PR head
+
+GitHub Actions reports `quality (3.11)` and `quality (3.12)` failed at the Ruff lint step; mypy and pytest were skipped. The `Require PR change-history entry` job also fails because `.github/workflows/quality.yml` mandates an edit to `docs/CHANGE_HISTORY.md`, while `AGENTS.md` DOCS DISCIPLINE explicitly prohibits W1 from editing that shared file and requires one `docs/changes/<date>-<branch>.md` fragment instead. The mandated 8-line W1 fragment is present. This W1 PR does not alter the protected history file to satisfy the conflicting workflow check.
+
 ## Scope and unknowns
 
 No SQLite schema or migration, TTL default/configuration, TIF, matcher price/quantity, fee, fill ledger, position accounting, stop trigger, exchange adapter, W2-owned source/test, owner runtime/store/settings, market data, or live behavior changed. The tests are authored against synthetic fixtures; no Python/Ruff/mypy execution is claimed from the GitHub connector. Exact-current-main and exact-final-head owner VMware `scripts/vm_test.sh --no-merge` PASS remains mandatory before merge.
