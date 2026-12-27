@@ -8,6 +8,7 @@ import pytest
 
 from crypto_trader.early_warning_threshold import EarlyWarningScoreRow, EntryQualityEvidence
 from crypto_trader.q_t_alert_family import (
+    FamilyThresholdMetrics,
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
     DEFAULT_ENABLED_CELLS,
@@ -183,7 +184,9 @@ def make_family_rows(
         if event_index == spanning_episode_index:
             # An extra row after the admitted cohort interval is ignored; the
             # physical episode remains anchored to its complete start day.
-            extra_time = datetime.combine(days[-1] + timedelta(days=1), time(0, 5), tzinfo=UTC)
+            extra_time = datetime.combine(
+            days[-1] + timedelta(days=300), time(0, 5), tzinfo=UTC
+        )
             rows.append(
                 _one_row(
                     partition=partition,
@@ -240,7 +243,9 @@ def select_family(
     )
 
 
-def _candidate(selection: QTEarlyAlertFamilySelection, mode: str):
+def _candidate(
+    selection: QTEarlyAlertFamilySelection, mode: str
+) -> FamilyThresholdMetrics:
     selected = (
         selection.canonical_selection
         if mode == "canonical"
@@ -362,7 +367,10 @@ def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
     audit_report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
-    episode = next(item for item in audit_report.episodes if item.q_episode_id == "audit-episode-000")
+    episode = next(
+        item for item in audit_report.episodes
+        if item.q_episode_id == "audit-episode-000"
+    )
 
     assert episode.winner_cell == DEFAULT_CELL_PRIORITY[2]
     assert episode.forecast_available_at is not None
