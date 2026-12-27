@@ -2,7 +2,7 @@
 - Why: restart previously refreshed or expired residual BUYs before restoring protection.
 - Change: persist exact strategy exit intent before any application BUY submission.
 - Recovery: validate linked decision, order, fills, attribution and positive LONG quantity.
-- Ordering: recover before refresh; re-scan immediately after refresh and cancel BUY remainder.
+- Ordering: recover before refresh; re-scan after fills; cancel residual before next refresh.
 - Failure: missing/corrupt intent persists UNKNOWN and blocks ordinary refresh/new entries.
 - Coverage: partial fills, multiple slices, TTL, zero fill, pending BUY, monitor and restart.
 - Preservation: existing plans and trusted reduce-only SELLs are left unchanged.
