@@ -29,4 +29,4 @@ For every open persisted trusted protective order, the order must still be a red
 
 ## Scope and unknowns
 
-No SQLite schema or migration, TTL default/configuration, TIF, matcher price/quantity, fee, fill ledger, position accounting, stop trigger, exchange adapter, W2-owned source/test, owner runtime/store/settings, market data, or live behavior changed. The tests are authored against synthetic fixtures; no Python/Ruff/mypy execution is claimed from the GitHub connector. Exact-current-main and exact-final-head owner VMware `scripts/vm_test.py --no-merge` PASS remains mandatory before merge.
+No SQLite schema or migration, TTL default/configuration, TIF, matcher price/quantity, fee, fill ledger, position accounting, stop trigger, exchange adapter, W2-owned source/test, owner runtime/store/settings, market data, or live behavior changed. The tests are authored against synthetic fixtures; no Python/Ruff/mypy execution is claimed from the GitHub connector. Exact-current-main and exact-final-head owner VMware `scripts/vm_test.sh --no-merge` PASS remains mandatory before merge.
