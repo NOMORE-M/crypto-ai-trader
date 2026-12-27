@@ -633,6 +633,12 @@ def prepare_qt_probability_calibration(
                 manifest.tau_id,
                 str(temperature),
                 manifest.calibration_support_policy_id,
+                *(
+                    f"required:{key}:{value}"
+                    for key, value in sorted(
+                        manifest.minimum_episodes_per_class.items()
+                    )
+                ),
                 manifest.partition_manifest_ids["probability_calibration_fit"],
                 *(f"{key}:{value}" for key, value in sorted(support.items())),
                 *(f"{year}-W{week:02d}" for year, week in _week_ids(days[PARTITIONS[0]])),
