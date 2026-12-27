@@ -324,8 +324,18 @@ def _validate_partition_dates(
                 raise ValueError(
                     "A complete-day manifest cannot overlap another partition's rows."
                 )
-    if day_manifests[0] and day_manifests[1] and max(day_manifests[0]) >= min(day_manifests[1]):
+    if (
+        day_manifests[0]
+        and day_manifests[1]
+        and max(day_manifests[0]) >= min(day_manifests[1])
+    ):
         raise ValueError("Validation-audit complete days must follow calibration-fit days.")
+    if (
+        day_manifests[1]
+        and day_manifests[2]
+        and max(day_manifests[1]) >= min(day_manifests[2])
+    ):
+        raise ValueError("Temporal-test complete days must follow validation-audit days.")
 
 
 def _cross_partition_episode_ids(
@@ -759,18 +769,19 @@ def _family_week_support(
         _WeekCluster(monday, *counts[monday]) for monday in sorted(full_weeks)
     )
     event_weeks = sum(cluster.eligible_early_events > 0 for cluster in clusters)
-    early_count = sum(cluster.eligible_early_events for cluster in clusters)
-    detected_count = sum(cluster.detected_early_events for cluster in clusters)
-    false_count = sum(cluster.false_alerts for cluster in clusters)
+    clustered_early_count = sum(cluster.eligible_early_events for cluster in clusters)
+    clustered_false_count = sum(cluster.false_alerts for cluster in clusters)
+    early_count = sum(event.is_early_event for event in episodes)
+    detected_count = sum(event.detected_early for event in episodes)
     reasons: list[str] = []
     if len(complete_days) < MIN_COMPLETE_UTC_DAYS:
         reasons.append("insufficient_complete_utc_days")
     if len(clusters) < MIN_COMPLETE_CALENDAR_WEEKS:
-        reasons.append("insufficient_full_calendar_weeks")
+        reasons.append("insufficient_complete_calendar_week_clusters")
     if early_count < MIN_EARLY_EVENT_EPISODES:
-        reasons.append("insufficient_distinct_definitely_early_episodes")
+        reasons.append("insufficient_distinct_early_event_episodes")
     if event_weeks < MIN_EARLY_EVENT_WEEKS:
-        reasons.append("insufficient_early_event_weeks")
+        reasons.append("insufficient_early_event_week_clusters")
     recall = Decimal(detected_count) / Decimal(early_count) if early_count else None
     point_rate = (
         Decimal(sum(event.false_alert for event in episodes)) / Decimal(len(complete_days))
@@ -783,7 +794,7 @@ def _family_week_support(
         upper_count = sum(cluster.false_alerts for cluster in clusters)
         effective_days = 7 * len(clusters)
         poisson_upper = _poisson_upper_rate(upper_count, effective_days, clusters)
-        upper_rate = max(bootstrap_upper, poisson_upper)
+        upper_rate = max(bootstrap_upper, poisson_upper, point_rate or _ZERO)
     return _WeekSupport(
         clusters=clusters,
         event_weeks=event_weeks,
