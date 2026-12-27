@@ -640,6 +640,22 @@ def test_validation_episode_shared_with_sealed_test_is_excluded_from_audit_metri
     )
 
 
+def test_family_support_floor_requires_twenty_distinct_early_episodes() -> None:
+    fit = make_family_rows(
+        "calibration_fit", "fit", FIT_DAYS, early_count=10, false_count=0
+    )
+    audit = make_family_rows(
+        "validation_audit", "audit", AUDIT_DAYS, early_count=10, false_count=0
+    )
+    selection = select_family(fit, audit)
+    metrics = _candidate(selection, "union")
+
+    assert selection.status == "NOT_EVALUABLE"
+    assert metrics.status == "NOT_EVALUABLE"
+    assert metrics.false_alert_rate_upper_95 is None
+    assert "insufficient_distinct_early_event_episodes" in metrics.not_evaluable_reasons
+
+
 def test_family_candidate_threshold_grid_rejects_legacy_full_horizon_cutoff() -> None:
     fit = make_family_rows("calibration_fit", "fit", FIT_DAYS)
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
