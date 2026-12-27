@@ -13,10 +13,13 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
 from hashlib import sha256
 from types import MappingProxyType
-from typing import Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Literal, Mapping, Sequence
 
 from .early_warning_threshold import DEFAULT_EARLY_THRESHOLD_GRID, EarlyWarningScoreRow
 from .surge_evaluation import DEFAULT_SURGE_HORIZONS, FourStateSurgeProbabilities
+
+if TYPE_CHECKING:
+    from .q_t_alert_family import QTEarlyAlertFamilySelection
 
 QT_PROBABILITY_CALIBRATION_ID = "q_t_probability_temperature_split_v1"
 QT_PROBABILITY_CALIBRATION_VERSION = 1
@@ -211,7 +214,9 @@ def _partition_rows(
                 raise ValueError("Probability-calibration rows do not use alert availability.")
             if row.outcome_state is None:
                 if row.outcome_exclusion_reason != "target_touch_time_overlaps_tau_boundary":
-                    raise ValueError("Unlabelled calibration rows need the #473 tau-boundary reason.")
+                    raise ValueError(
+                    "Unlabelled calibration rows need the #473 tau-boundary reason."
+                )
         elif item.forecast_available_at is None:
             raise ValueError(f"{partition} rows require actual forecast_available_at.")
     return tuple(sorted(rows, key=lambda x: (x.row.feature_as_of, x.row.row_id)))
@@ -243,7 +248,9 @@ def _validate_day_manifests(
             if weeks & {_week(day) for day in other_days}:
                 raise ValueError("A UTC Monday-Sunday week cannot be shared across partitions.")
             if days and other_days and max(days) >= min(other_days):
-                raise ValueError("The probability-calibration blocks must be strictly chronological.")
+                raise ValueError(
+                    "The probability-calibration blocks must be strictly chronological."
+                )
     return frozen
 
 
@@ -276,7 +283,9 @@ def _check_episode_identity(
             all_row_ids.add(row_id)
             previous = owners.get(item.row.q_episode_id)
             if previous is not None and previous != item.row.partition:
-                raise ValueError("A physical Q episode cannot cross calibration/threshold/audit/test splits.")
+                raise ValueError(
+                    "A physical Q episode cannot cross calibration/threshold/audit/test splits."
+                )
             owners[item.row.q_episode_id] = item.row.partition
 
 
@@ -535,7 +544,9 @@ def prepare_qt_probability_calibration(
         combined_partition_manifest_id=combined_manifest,
         scan_ledger_manifest_id=manifest.scan_ledger_manifest_id,
         horizon=manifest.horizon, tau_id=manifest.tau_id,
-        probability_calibration_row_ids=tuple(item.row.row_id for item in rows["probability_calibration_fit"]),
+        probability_calibration_row_ids=tuple(
+            item.row.row_id for item in rows["probability_calibration_fit"]
+        ),
         probability_calibration_episode_ids=tuple(sorted(grouped)),
         threshold_fit_rows=threshold_rows,
         validation_audit_rows=audit_rows,
@@ -578,7 +589,11 @@ def qt_probability_calibration_diagnostics(
     reliability_bin_count: int = 10,
 ) -> QTProbabilityCalibrationDiagnostics:
     """Calculate validation-only diagnostics after the temperature is frozen."""
-    if isinstance(reliability_bin_count, bool) or not isinstance(reliability_bin_count, int) or reliability_bin_count < 2:
+    if (
+        isinstance(reliability_bin_count, bool)
+        or not isinstance(reliability_bin_count, int)
+        or reliability_bin_count < 2
+    ):
         raise ValueError("reliability_bin_count must be an integer of at least two.")
     eligible = _eligible_validation_rows(validation_rows)
     episode_labels: dict[str, str] = {}
@@ -644,8 +659,14 @@ def qt_probability_calibration_diagnostics(
                         bin_index=index,
                         observation_count=len(bucket),
                         episode_count=len({item[2] for item in bucket}),
-                        mean_probability=sum((item[0] for item in bucket), _ZERO) / Decimal(len(bucket)),
-                        observed_frequency=sum((_ONE if item[1] else _ZERO for item in bucket), _ZERO) / Decimal(len(bucket)),
+                        mean_probability=(
+                            sum((item[0] for item in bucket), _ZERO) / Decimal(len(bucket))
+                        ),
+                        observed_frequency=(
+                            sum(
+                                (_ONE if item[1] else _ZERO for item in bucket), _ZERO
+                            ) / Decimal(len(bucket))
+                        ),
                     )
                 )
             else:
@@ -688,14 +709,16 @@ def select_q_t_alert_family_policy_after_calibration(
     result: QTProbabilityCalibrationResult,
     *,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
-):
+) -> "QTEarlyAlertFamilySelection":
     """Run the unchanged family selector on the frozen, later threshold_fit block."""
     if (
         result.status != "CALIBRATED"
         or result.temperature is None
         or result.calibration_attestation_id is None
     ):
-        raise ValueError("Probability calibration is NOT_EVALUABLE; threshold selection is blocked.")
+        raise ValueError(
+            "Probability calibration is NOT_EVALUABLE; threshold selection is blocked."
+        )
     from .q_t_alert_family import select_q_t_alert_family_policy
 
     return select_q_t_alert_family_policy(
