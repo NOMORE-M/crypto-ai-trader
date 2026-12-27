@@ -215,6 +215,8 @@ if [[ ! -f "$VM_TEST_SOURCE" ]]; then
 fi
 assert_contains "$VM_TEST_SOURCE" 'bash "$branch_runner" 2>&1 | tee "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'branch_runner="$worktree_path/scripts/run_tests.sh"'
+assert_contains "$VM_TEST_SOURCE" 'branch_runner="$VM_MAIN_RUNNER_OVERRIDE"'
+assert_contains "$VM_TEST_SOURCE" 'RUNNER_OVERRIDE=main uses the candidate fail-closed runner.'
 assert_contains "$VM_TEST_SOURCE" 'test_exit="${PIPESTATUS[0]}"'
 assert_contains "$VM_TEST_SOURCE" 'grep -Fxq "ALL_STAGES=PASS" "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'git worktree add --detach "$worktree_path" "$remote_head"'
