@@ -24,7 +24,6 @@ from .early_warning_threshold import (
     MIN_EARLY_EVENT_WEEKS,
     EarlyWarningScoreRow,
     _WeekCluster,
-    _aware_utc,
     _bootstrap_intervals,
     _poisson_upper_rate,
 )
@@ -321,7 +320,9 @@ def _validate_partition_dates(
     for manifest_index, days in enumerate(manifest_days):
         for row_index, partition_rows in enumerate(row_days):
             if manifest_index != row_index and days & partition_rows:
-                raise ValueError("A complete-day manifest cannot overlap another partition's rows.")
+                raise ValueError(
+                    "A complete-day manifest cannot overlap another partition's rows."
+                )
     if day_manifests[0] and day_manifests[1] and max(day_manifests[0]) >= min(day_manifests[1]):
         raise ValueError("Validation-audit complete days must follow calibration-fit days.")
 
@@ -815,7 +816,12 @@ def _family_metric_for_threshold(
     unavailable = [
         f"enabled_cell_unavailable:{cell[0]}:{cell[1]}"
         for cell in active_cells
-        if not any(item.horizon == cell[0] and item.tau_id == cell[1] and item.availability == "AVAILABLE" for item in per_cell)
+        if not any(
+            item.horizon == cell[0]
+            and item.tau_id == cell[1]
+            and item.availability == "AVAILABLE"
+            for item in per_cell
+        )
     ]
     reasons = (*support.reasons, *unavailable)
     status: Literal["EVALUABLE", "NOT_EVALUABLE"] = (
@@ -850,7 +856,11 @@ def _family_metric_for_threshold(
             if winner_row.after_cost_net_return is not None:
                 return_values.append(winner_row.after_cost_net_return)
     all_costs_complete = bool(detected) and cost_complete_count == len(detected)
-    complete_returns = return_values if all_costs_complete and len(return_values) == len(detected) else []
+    complete_returns = (
+        return_values
+        if all_costs_complete and len(return_values) == len(detected)
+        else []
+    )
     false_classes = {
         name: sum(event.false_alert_class == name for event in false_alerts)
         for name in ("late_target_only", "stop_first", "no_event")
@@ -883,9 +893,13 @@ def _family_metric_for_threshold(
         late_target_only_false_alerts=false_classes["late_target_only"],
         stop_first_false_alerts=false_classes["stop_first"],
         no_event_false_alerts=false_classes["no_event"],
-        operational_first_alert_episode_count=sum(event.winner_cell is not None for event in episodes),
+        operational_first_alert_episode_count=sum(
+            event.winner_cell is not None for event in episodes
+        ),
         duplicate_alerts_suppressed=sum(event.duplicate_alerts_suppressed for event in episodes),
-        cross_cell_disagreement_episode_count=sum(event.cross_cell_disagreement for event in episodes),
+        cross_cell_disagreement_episode_count=sum(
+            event.cross_cell_disagreement for event in episodes
+        ),
         tau_boundary_censored_episode_count=sum(
             event.is_tau_boundary_censored for event in episodes
         ),
@@ -943,27 +957,46 @@ def _select_threshold_metrics(
     if len(tied) == 1:
         return tied[0]
     if all(item.actionable_entry_recall is not None for item in tied):
-        best_actionable = max(item.actionable_entry_recall for item in tied if item.actionable_entry_recall is not None)
+        best_actionable = max(
+            item.actionable_entry_recall
+            for item in tied
+            if item.actionable_entry_recall is not None
+        )
         tied = [item for item in tied if item.actionable_entry_recall == best_actionable]
     if len(tied) == 1:
         return tied[0]
     if all(item.median_entry_low_quality is not None for item in tied):
-        best_eq = min(item.median_entry_low_quality for item in tied if item.median_entry_low_quality is not None)
+        best_eq = min(
+            item.median_entry_low_quality
+            for item in tied
+            if item.median_entry_low_quality is not None
+        )
         tied = [item for item in tied if item.median_entry_low_quality == best_eq]
     if len(tied) == 1:
         return tied[0]
     if all(item.median_conservative_lead_seconds is not None for item in tied):
-        best_lead = max(item.median_conservative_lead_seconds for item in tied if item.median_conservative_lead_seconds is not None)
+        best_lead = max(
+            item.median_conservative_lead_seconds
+            for item in tied
+            if item.median_conservative_lead_seconds is not None
+        )
         tied = [item for item in tied if item.median_conservative_lead_seconds == best_lead]
     if len(tied) == 1:
         return tied[0]
     if all(item.median_after_cost_net_return is not None for item in tied):
-        best_return = max(item.median_after_cost_net_return for item in tied if item.median_after_cost_net_return is not None)
+        best_return = max(
+            item.median_after_cost_net_return
+            for item in tied
+            if item.median_after_cost_net_return is not None
+        )
         tied = [item for item in tied if item.median_after_cost_net_return == best_return]
     if len(tied) == 1:
         return tied[0]
     best_rate = min(item.false_alert_episodes_per_complete_utc_day or _ZERO for item in tied)
-    tied = [item for item in tied if (item.false_alert_episodes_per_complete_utc_day or _ZERO) == best_rate]
+    tied = [
+        item for item in tied
+        if (item.false_alert_episodes_per_complete_utc_day or _ZERO) == best_rate
+    ]
     return max(tied, key=lambda item: item.threshold)
 
 
@@ -1112,9 +1145,16 @@ def audit_q_t_alert_family_policy(
     """Apply the selected family policy once to validation_audit; never retune."""
     if not isinstance(selection, QTEarlyAlertFamilySelection):
         raise ValueError("A frozen Q_t family selection is required.")
-    if selection.status != "SELECTED" or selection.selected_mode is None or selection.selected_threshold is None:
+    if (
+        selection.status != "SELECTED"
+        or selection.selected_mode is None
+        or selection.selected_threshold is None
+    ):
         raise ValueError("Only a SELECTED calibration-fit policy can be audited.")
-    if selection.policy_id != QT_ALERT_FAMILY_POLICY_ID or selection.policy_version != QT_ALERT_FAMILY_POLICY_VERSION:
+    if (
+        selection.policy_id != QT_ALERT_FAMILY_POLICY_ID
+        or selection.policy_version != QT_ALERT_FAMILY_POLICY_VERSION
+    ):
         raise ValueError("Unsupported Q_t family policy version.")
     rows, duplicates = _normalise_partition_rows(
         validation_audit_rows, "validation_audit", allow_empty=False
