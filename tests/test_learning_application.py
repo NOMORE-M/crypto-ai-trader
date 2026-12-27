@@ -2914,6 +2914,48 @@ async def test_existing_trusted_protective_sell_survives_application_restart_unc
 
 
 @pytest.mark.asyncio
+async def test_existing_plan_that_undercovers_long_inventory_is_unknown_and_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, _, _ = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+    )
+    await restarted._ensure_protective_plan(selected)
+    position = await trading.get_position(selected)
+    original = await trading.get_exit_plan(selected)
+    assert original is not None
+    assert original.quantity == position.quantity
+
+    undersized = await trading.set_exit_plan(
+        selected,
+        quantity=Decimal("0.2"),
+        stop_loss_price=original.stop_loss_price,
+        take_profit_price=original.take_profit_price,
+        trailing_activation_price=original.trailing_activation_price,
+        trailing_distance_fraction=original.trailing_distance_fraction,
+        horizon_exit_at=original.horizon_exit_at,
+    )
+    assert undersized.quantity < position.quantity
+
+    blocked = await restarted._recover_positive_long_protection()
+
+    preserved = await trading.get_exit_plan(selected)
+    assert blocked is True
+    assert preserved == undersized
+    assert restarted.health_snapshot().protection_recovery_status == "unknown"
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
 async def test_horizon_only_and_trailing_only_intents_create_valid_plans(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
