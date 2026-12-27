@@ -215,7 +215,7 @@ def _frontier(
     edge_cases: bool = False,
     extra_variant: bool = False,
     family: FamilyFalseAlertEvidence | None = None,
-) -> object:
+) -> CandidateQualityFrontier:
     episodes = _candidate_episodes(
         candidate_id,
         dropped_warnings=dropped_warnings,
@@ -234,7 +234,15 @@ def _frontier(
         if item.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
     ]
     after_cost = tuple(
-        AfterCostOutcome(item.q_episode_id, f"after-cost-{item.q_episode_id}", Decimal("0.02"))
+        AfterCostOutcome(
+            item.q_episode_id,
+            f"after-cost-{item.q_episode_id}",
+            Decimal("0.02"),
+            f"cost-proof-{item.q_episode_id}",
+            entry_cost_complete=True,
+            exit_cost_complete=True,
+            fee_rounding_complete=True,
+        )
         for item in complete_events
     )
     return build_candidate_quality_frontier(
@@ -428,7 +436,7 @@ def test_false_alert_rate_uses_unique_family_episode_union_not_cell_sum() -> Non
     assert evidence.budget_status is FamilyBudgetStatus.PASS
 
 
-def test_complete_fill_boundary_keeps_all_fills_but_requires_strict_eq_and_cap_and_early_fill() -> None:
+def test_complete_fill_boundary_keeps_all_fills_but_requires_strict_gates() -> None:
     candidate = _frontier("edges", edge_cases=True)
     metrics = candidate.metrics
 
@@ -436,6 +444,16 @@ def test_complete_fill_boundary_keeps_all_fills_but_requires_strict_eq_and_cap_a
     assert metrics.definitely_early_warning_count == 100
     assert metrics.complete_fill_count == 100
     assert metrics.actionable_entry_count == 94
+    assert set(metrics.onset_metrics) == {
+        "open_through_target", "intrabar_target_touch"
+    }
+    assert all(
+        item.target_episode_count == 50
+        and item.definite_early_episode_count == 50
+        and item.definitely_early_warning_recall == Decimal("1")
+        and item.complete_fill_count == 50
+        for item in metrics.onset_metrics.values()
+    )
     assert metrics.actionable_entry_recall == Decimal("0.94")
     assert metrics.cost_complete_fill_coverage_among_warnings == Decimal("1")
 
@@ -456,8 +474,12 @@ def test_scorecard_refuses_to_pool_distinct_horizon_tau_cells() -> None:
 
 def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() -> None:
     duplicate = (
-        AfterCostOutcome("episode", "replay-a", Decimal("0.01")),
-        AfterCostOutcome("episode", "replay-b", Decimal("0.02")),
+        AfterCostOutcome(
+            "episode", "replay-a", Decimal("0.01"), "cost-a", True, True, True
+        ),
+        AfterCostOutcome(
+            "episode", "replay-b", Decimal("0.02"), "cost-b", True, True, True
+        ),
     )
     with pytest.raises(ScorecardError, match="unique_by_episode"):
         build_candidate_quality_frontier(
