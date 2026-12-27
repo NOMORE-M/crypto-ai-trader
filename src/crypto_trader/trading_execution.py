@@ -4505,7 +4505,10 @@ class SQLitePaperTradingStore:
         remaining_quantity = order.quantity - filled_quantity
         if plan_row is None:
             return "exit_plan_missing"
-        plan_instrument = _instrument_from_row(plan_row)
+        try:
+            plan_instrument = _instrument_from_row(plan_row)
+        except (InvalidOperation, TypeError, ValueError):
+            return "exit_plan_instrument_invalid"
         if _instrument_key(plan_instrument) != _instrument_key(order.instrument):
             return "exit_plan_instrument_mismatch"
         if all(
@@ -4521,13 +4524,22 @@ class SQLitePaperTradingStore:
             return "exit_plan_without_exit_instruction"
         if position_row is None:
             return "position_missing"
-        position_instrument = _instrument_from_row(position_row)
+        try:
+            position_instrument = _instrument_from_row(position_row)
+        except (InvalidOperation, TypeError, ValueError):
+            return "position_instrument_invalid"
         if _instrument_key(position_instrument) != _instrument_key(order.instrument):
             return "position_instrument_mismatch"
-        position_quantity = Decimal(position_row["quantity"])
+        try:
+            position_quantity = Decimal(position_row["quantity"])
+        except (InvalidOperation, TypeError, ValueError):
+            return "position_quantity_invalid"
         if not position_quantity.is_finite() or position_quantity <= _ZERO:
             return "position_not_positive"
-        plan_quantity = Decimal(plan_row["quantity"])
+        try:
+            plan_quantity = Decimal(plan_row["quantity"])
+        except (InvalidOperation, TypeError, ValueError):
+            return "exit_plan_quantity_invalid"
         if not plan_quantity.is_finite() or plan_quantity <= _ZERO:
             return "exit_plan_quantity_invalid"
         if plan_quantity > position_quantity:
