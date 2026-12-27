@@ -310,7 +310,7 @@ def _validate_stratum(
     ):
         raise ScorecardError("warning_execution_outcomes_do_not_reconcile")
     if any(
-        not isinstance(value, Decimal) or not value.is_finite() or value < 0
+        not isinstance(value, Decimal) or not value.is_finite() or value <= 0
         for value in stratum.warning_lead_seconds
     ):
         raise ScorecardError("warning_lead_values_invalid")
