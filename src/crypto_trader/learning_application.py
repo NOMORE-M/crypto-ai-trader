@@ -5163,6 +5163,12 @@ class _ProtectiveRecoveryIntent:
         ):
             raise ValueError("Protection recovery intent contains no exit instruction.")
         attribution = (self.model_id, self.model_version, self.model_registry_status)
+        if any(
+            value is not None
+            and (not isinstance(value, str) or not value.strip())
+            for value in attribution
+        ):
+            raise ValueError("Protection recovery model attribution must be text.")
         if any(value is not None for value in attribution):
             if (
                 not self.model_id
@@ -5233,13 +5239,21 @@ class _ProtectiveRecoveryIntent:
                 or not required.issubset(payload)
             ):
                 raise ValueError("Unsupported or incomplete protection recovery intent.")
-            optional_decimal = lambda key: (
-                Decimal(payload[key]) if payload.get(key) is not None else None
-            )
-            optional_time = lambda key: (
-                datetime.fromisoformat(payload[key])
-                if payload.get(key) is not None else None
-            )
+            def optional_decimal(key: str) -> Decimal | None:
+                value = payload[key]
+                if value is None:
+                    return None
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be stored as decimal text.")
+                return Decimal(value)
+
+            def optional_time(key: str) -> datetime | None:
+                value = payload[key]
+                if value is None:
+                    return None
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be stored as timestamp text.")
+                return datetime.fromisoformat(value)
             return cls(
                 instrument_key=payload["instrument_key"],
                 client_order_id=payload["client_order_id"],
@@ -5259,9 +5273,9 @@ class _ProtectiveRecoveryIntent:
                     "trailing_activation_fraction"
                 ),
                 trailing_distance_fraction=optional_decimal("trailing_distance_fraction"),
-                model_id=payload.get("model_id"),
-                model_version=payload.get("model_version"),
-                model_registry_status=payload.get("model_registry_status"),
+                model_id=payload["model_id"],
+                model_version=payload["model_version"],
+                model_registry_status=payload["model_registry_status"],
             )
         except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
             raise LearningApplicationError(
@@ -6737,9 +6751,25 @@ class LocalApplicationOrchestrator:
                     recovery_blocked = await self._recover_positive_long_protection(
                         cycle_id
                     )
+                    pending_buy_blocked = await self._validate_pending_buy_intents(
+                        cycle_id
+                    )
+                    recovery_blocked = recovery_blocked or pending_buy_blocked
                     protective_results = await self.trading.process_protective_exits(
                         advance_open_orders=not recovery_blocked
                     )
+                    if not recovery_blocked:
+                        # A previously-unfilled, intent-verified BUY may fill during
+                        # this refresh. Install protection immediately after its fill
+                        # and cancel any remaining BUY slice before another refresh.
+                        post_refresh_blocked = await self._recover_positive_long_protection(
+                            cycle_id
+                        )
+                        if post_refresh_blocked:
+                            recovery_blocked = True
+                            protective_results += await self.trading.process_protective_exits(
+                                advance_open_orders=False
+                            )
                 protective_updates = len(protective_results)
                 if recovery_blocked:
                     errors += max(1, len(self._protection_recovery_blocked_instruments))
@@ -7702,6 +7732,65 @@ class LocalApplicationOrchestrator:
             self._protection_recovery_blocked_instruments = ()
             self._protection_recovery_status = "ready"
         return bool(blocked)
+
+    async def _validate_pending_buy_intents(
+        self,
+        cycle_id: str | None = None,
+    ) -> bool:
+        """Do not refresh an unprotected open BUY without its persisted intent."""
+        try:
+            open_orders = self.trading.store.list_open_orders()
+        except Exception as exc:
+            self._mark_protection_recovery_unknown(
+                "<open-order-enumeration>",
+                exc,
+                cycle_id,
+            )
+            return True
+        blocked = False
+        for details in open_orders:
+            request = details.request
+            if request.side is not OrderSide.BUY or request.reduce_only:
+                continue
+            instrument_key = _application_instrument_key(request.instrument)
+            if await self.trading.get_exit_plan(request.instrument) is not None:
+                continue
+            serialized = self.store.get_state_value(
+                _protection_intent_state_key(request.instrument)
+            )
+            try:
+                if serialized is None:
+                    raise LearningApplicationError(
+                        "Open BUY has no durable pre-submit protection intent."
+                    )
+                intent = _ProtectiveRecoveryIntent.from_json(serialized)
+                if (
+                    intent.instrument_key != instrument_key
+                    or intent.client_order_id != request.client_order_id
+                    or intent.submitted_at != request.created_at
+                    or details.result.client_order_id != request.client_order_id
+                    or details.result.filled_quantity != _ZERO
+                    or (
+                        request.model_id,
+                        request.model_version,
+                        request.model_registry_status,
+                    ) != (
+                        intent.model_id,
+                        intent.model_version,
+                        intent.model_registry_status,
+                    )
+                ):
+                    raise LearningApplicationError(
+                        "Open BUY does not match its durable protection intent."
+                    )
+            except Exception as exc:
+                blocked = True
+                self._mark_protection_recovery_unknown(
+                    instrument_key,
+                    exc,
+                    cycle_id,
+                )
+        return blocked
 
     async def _ensure_protective_plan(
         self,
