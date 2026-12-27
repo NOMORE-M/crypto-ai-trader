@@ -5,6 +5,7 @@
 - Adds Poisson, Gamma-Poisson, negative-binomial, Markov-burst and symbol-cohort DGPs.
 - Tests unique q_episode_id union across 28-cell overlap patterns.
 - Adds moving-block and exact Poisson sensitivities; arbitrary dependence stays NOT_EVALUABLE.
-- Adds 29 synthetic test functions, including a sub-ULP Poisson regression; owner exact-head Ruff/mypy passed and pytest reported 35 passed.
+- Adds 30 synthetic test functions and a CLI runner for the 220-case required grid plus paired 2k/10k draw sensitivity.
+- Owner targeted Ruff/mypy passed and pytest reported 35 passed on the earlier 29-test-function head.
 - Eight-scenario screen: EWT-1 coverage was 85.2% for Markov bursts and 83.2% for symbol clustering; family bound remains PROVISIONAL pending the full scenario grid.
 - No market data, market-rate estimates, threshold selection or production integration.
