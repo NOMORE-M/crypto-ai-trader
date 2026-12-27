@@ -2371,15 +2371,9 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
         details = await trading.get_order_details(client_order_id)
         assert plan is not None
         assert details is not None
+        assert details.result.status is OrderStatus.PARTIALLY_FILLED
         assert plan.quantity == Decimal("0.4")
-        if not observed_modes:
-            assert details.result.status is OrderStatus.PARTIALLY_FILLED
-            assert advance_open_orders is True
-        else:
-            # The initial plan-aware pass cancelled the residual entry before
-            # any refresh, so the following no-advance protection pass sees it cancelled.
-            assert details.result.status is OrderStatus.CANCELLED
-            assert advance_open_orders is False
+        assert advance_open_orders is True
         observed.append(details.result.status)
         observed_modes.append(advance_open_orders)
         return await original_process(advance_open_orders=advance_open_orders)
@@ -2392,11 +2386,8 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
     details = await trading.get_order_details(client_order_id)
     position = await trading.get_position(selected)
     plan = await trading.get_exit_plan(selected)
-    assert observed == [
-        OrderStatus.PARTIALLY_FILLED,
-        OrderStatus.CANCELLED,
-    ]
-    assert observed_modes == [True, False]
+    assert observed == [OrderStatus.PARTIALLY_FILLED]
+    assert observed_modes == [True]
     assert details is not None
     assert details.result.status is OrderStatus.CANCELLED
     assert position.quantity == Decimal("0.4")
@@ -2667,27 +2658,36 @@ async def test_verified_open_buy_can_fill_and_is_protected_before_residual_refre
 
     async def observe_order_refresh(*, advance_open_orders: bool = True):
         calls.append(advance_open_orders)
-        if advance_open_orders:
+        assert advance_open_orders is True
+        details_before = await trading.get_order_details(client_order_id)
+        assert details_before is not None
+        if len(calls) == 1:
             assert await trading.get_exit_plan(selected) is None
-            before = await trading.get_order_details(client_order_id)
-            assert before is not None
-            assert before.result.status is OrderStatus.OPEN
+            assert details_before.result.status is OrderStatus.OPEN
         else:
-            plan = await trading.get_exit_plan(selected)
-            after = await trading.get_order_details(client_order_id)
-            assert plan is not None
-            assert after is not None
-            assert after.result.status is OrderStatus.PARTIALLY_FILLED
-            assert plan.quantity == Decimal("0.4")
+            plan_before = await trading.get_exit_plan(selected)
+            assert plan_before is not None
+            assert details_before.result.status is OrderStatus.PARTIALLY_FILLED
+            assert plan_before.quantity == Decimal("0.4")
         return await original_process(advance_open_orders=advance_open_orders)
 
     monkeypatch.setattr(trading, "process_protective_exits", observe_order_refresh)
+    await restarted.run_cycle()
+    first_cycle_plan = await trading.get_exit_plan(selected)
+    first_cycle_order = await trading.get_order_details(client_order_id)
+    assert first_cycle_plan is not None
+    assert first_cycle_order is not None
+    assert first_cycle_order.result.status is OrderStatus.PARTIALLY_FILLED
+    assert first_cycle_plan.quantity == Decimal("0.4")
+
+    # The next cycle sees the new plan first and cancels the residual before
+    # it can be advanced or expired.
     await restarted.run_cycle()
 
     details = await trading.get_order_details(client_order_id)
     position = await trading.get_position(selected)
     plan = await trading.get_exit_plan(selected)
-    assert calls == [True, False]
+    assert calls == [True, True]
     assert details is not None
     assert details.result.status is OrderStatus.CANCELLED
     assert position.quantity == Decimal("0.4")
