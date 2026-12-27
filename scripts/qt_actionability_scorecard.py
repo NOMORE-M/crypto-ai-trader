@@ -420,6 +420,12 @@ def _validate_frontier_inputs(
     replay_ids = [value.replay_id for value in after_cost_outcomes]
     if len(set(episode_ids)) != len(episode_ids) or len(set(replay_ids)) != len(replay_ids):
         raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
+    day_counts = {item.complete_eligible_utc_day_count for item in onset_report.strata}
+    week_counts = {item.complete_utc_week_count for item in onset_report.strata}
+    if len(day_counts) != 1 or len(week_counts) != 1:
+        raise ScorecardError("onset_strata_must_share_complete_day_and_week_support")
+    if family_false_alert.complete_eligible_utc_day_count != next(iter(day_counts)):
+        raise ScorecardError("family_false_alert_days_must_match_onset_cohort_days")
     for item in onset_report.strata:
         _validate_stratum(item, horizon_name, tau_id)
     return horizon_name, tau_id, MappingProxyType(by_onset)
@@ -606,9 +612,14 @@ def _validate_selection_provenance(
         ):
             raise SelectionBlocked("candidates_must_share_one_exact_population_and_h_tau")
     trial_ids = dict(provenance.candidate_trial_ids)
+    trial_values = tuple(trial_ids.values())
     if len(trial_ids) != len(provenance.candidate_trial_ids):
         raise SelectionBlocked("candidate_trial_ids_must_be_unique")
-    if set(trial_ids) != set(candidate_ids) or any(not value for value in trial_ids.values()):
+    if len(set(trial_values)) != len(trial_values):
+        raise SelectionBlocked("candidate_trial_ids_must_be_distinct")
+    if set(trial_ids) != set(candidate_ids) or any(
+        not isinstance(value, str) or not value.strip() for value in trial_values
+    ):
         raise SelectionBlocked("every_candidate_requires_a_preregistered_trial_id")
 
 
