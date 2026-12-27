@@ -6,5 +6,5 @@
 - Preserve target-touch intervals, tau-overlap censoring and stop-first handling.
 - Files: `q_t_labels.py`, `test_q_t_labels.py`, this change record.
 - Tests: existing `test_q_t_labels.py` imports and exercises both public functions.
-- VM: first run: mypy passed; Ruff/import and 2 test fixtures corrected; rerun pending.
+- VM: targeted Ruff/mypy pass; 35 Q_t tests pass; full suite pending runner integration.
 - Scope: synthetic research only; no production inference/training/execution.
