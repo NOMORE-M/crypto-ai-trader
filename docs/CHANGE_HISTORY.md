@@ -2598,3 +2598,9 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Pull request: [#491](https://github.com/NOMORE-M/crypto-ai-trader/pull/491).
 - Summary: Corrected read-only paper fill diagnostics for internally marked protective reduce-only MARKET SELLs that legitimately use a quote observed before persisted order submission. Preserves the original quote timestamp and price decomposition, reports submission-to-quote as not applicable, retains ordinary-order chronology rejection, and adds an end-to-end synthetic protective-stop regression for the `_ticker_override` path.
 - Validation: synchronized with current main `14ae7e4a71a13a66ecdb87adfc384a53d0aaa8ce`; exact owner VMware no-merge validation of the final head is pending. The earlier PASS pair predates this synchronization and is not acceptance evidence for the current head.
+
+## PR #502 — [W2] stress-test Q_t family false-alert upper bounds
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#502](https://github.com/NOMORE-M/crypto-ai-trader/pull/502)
+- Summary: Added a deterministic synthetic Monte Carlo stress harness and regression tests for EWT-1 family false-alert upper-bound coverage under sparse weekly clusters, overdispersion, bursts, symbol/cohort clustering and deduplicated 28-cell episode unions. Arbitrary-dependence results remain NOT_EVALUABLE and the operating bound remains PROVISIONAL; no market data or production inference/decision path changes.
