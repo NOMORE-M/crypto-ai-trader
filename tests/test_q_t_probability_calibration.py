@@ -388,6 +388,11 @@ def test_tau_boundary_censored_calibration_rows_are_excluded_from_class_support(
     )
     assert result.status == "CALIBRATED"
     assert result.class_episode_support["early_target"] == 2
+    assert "cal-early_target-0" in result.probability_calibration_episode_ids
+    assert (
+        "cal-early_target-0"
+        not in result.labelled_probability_calibration_episode_ids
+    )
 
 
 def test_partition_manifest_and_raw_model_attestation_are_enforced() -> None:
