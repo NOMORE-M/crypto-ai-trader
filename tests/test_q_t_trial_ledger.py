@@ -98,7 +98,7 @@ def _registration(
         "entry_gate": "all-in-buy-cap-and-eq-below-one-third",
         "model_artifact_id": "synthetic-frozen-model",
         "model_version": "v1",
-        "training_data_cutoff": datetime(2025, 12, 31, tzinfo=UTC),
+        "training_data_cutoff": datetime(2026, 1, 5, 13, 0, tzinfo=UTC),
         "feature_transform_fingerprint": "feature-transform-sha256",
         "calibration_method": "none-or-frozen-scalar-temperature",
         "class_support_policy_id": "four-state-episode-support-v1",
@@ -216,6 +216,20 @@ def test_partition_week_manifest_must_match_complete_utc_days() -> None:
     with pytest.raises(TrialLedgerError, match="exactly describe"):
         _registration(partitions=tuple(partitions))
 
+
+
+def test_partition_windows_and_input_fingerprints_are_frozen_before_registration() -> None:
+    partitions = list(_partitions())
+    partitions[4] = replace(partitions[4], start_at=None, end_at=None)
+    with pytest.raises(TrialLedgerError, match="frozen start_at and end_at"):
+        _registration(partitions=tuple(partitions))
+
+
+def test_probability_calibration_must_follow_model_training_cutoff() -> None:
+    with pytest.raises(TrialLedgerError, match="follow the frozen model training cutoff"):
+        _registration(
+            training_data_cutoff=datetime(2026, 1, 12, tzinfo=UTC),
+        )
 
 def test_duplicate_trial_id_is_rejected() -> None:
     registration = _registration()
