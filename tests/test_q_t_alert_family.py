@@ -23,8 +23,8 @@ PARTITION_MANIFEST_ID = "synthetic-family-partitions-v1"
 SCAN_LEDGER_MANIFEST_ID = "synthetic-family-complete-scan-ledger-v1"
 CALIBRATION_ATTESTATION_ID = "synthetic-family-calibration-v1"
 FIT_DAYS = tuple(date(2026, 1, 5) + timedelta(days=i) for i in range(70))
-AUDIT_DAYS = tuple(date(2026, 3, 16) + timedelta(days=i) for i in range(70))
-TEST_DAYS = tuple(date(2026, 5, 25) + timedelta(days=i) for i in range(70))
+AUDIT_DAYS = tuple(date(2026, 3, 23) + timedelta(days=i) for i in range(70))
+TEST_DAYS = tuple(date(2026, 6, 1) + timedelta(days=i) for i in range(70))
 THRESHOLD = Decimal("0.50")
 
 
@@ -185,7 +185,7 @@ def make_family_rows(
             # An extra row after the admitted cohort interval is ignored; the
             # physical episode remains anchored to its complete start day.
             extra_time = datetime.combine(
-            days[-1] + timedelta(days=300), time(0, 5), tzinfo=UTC
+            days[-1] + timedelta(days=1), time(0, 5), tzinfo=UTC
         )
             rows.append(
                 _one_row(
@@ -358,9 +358,11 @@ def test_same_time_union_tie_uses_score_then_frozen_cell_priority() -> None:
     )
 
     assert higher_score.winner_cell == DEFAULT_CELL_PRIORITY[2]
-    assert higher_score.early_probability == Decimal("0.90")
+    assert higher_score.winning_early_probability == Decimal("0.90")
     assert equal_score.winner_cell == DEFAULT_CELL_PRIORITY[1]
-    assert equal_score.early_probability == Decimal("0.90")
+    assert equal_score.winning_early_probability == Decimal("0.90")
+    assert higher_score.winning_threshold == THRESHOLD
+    assert equal_score.winning_threshold == THRESHOLD
     assert higher_score.duplicate_alerts_suppressed == 1
     assert equal_score.duplicate_alerts_suppressed == 1
 
@@ -389,7 +391,7 @@ def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
 
     assert episode.winner_cell == DEFAULT_CELL_PRIORITY[2]
     assert episode.forecast_available_at is not None
-    assert episode.early_probability == Decimal("0.70")
+    assert episode.winning_early_probability == Decimal("0.70")
 
 
 def test_union_policy_beats_canonical_when_only_other_cells_find_early_warnings() -> None:
