@@ -69,7 +69,7 @@ These references justify the discipline around multiple variants and selection i
 
 ## Synthetic acceptance matrix
 
-The test module contains 18 synthetic tests covering:
+The test module contains 19 synthetic tests covering:
 
 | Requirement | Fixture / expected invariant |
 |---|---|
