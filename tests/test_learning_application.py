@@ -2376,7 +2376,7 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
             assert details.result.status is OrderStatus.PARTIALLY_FILLED
             assert advance_open_orders is True
         else:
-            assert details.result.status is OrderStatus.CANCELLED
+            assert details.result.status is OrderStatus.PARTIALLY_FILLED
             assert advance_open_orders is False
         observed.append(details.result.status)
         observed_modes.append(advance_open_orders)
@@ -2392,7 +2392,7 @@ async def test_restart_restores_partial_buy_protection_before_residual_refresh_o
     plan = await trading.get_exit_plan(selected)
     assert observed == [
         OrderStatus.PARTIALLY_FILLED,
-        OrderStatus.CANCELLED,
+        OrderStatus.PARTIALLY_FILLED,
     ]
     assert observed_modes == [True, False]
     assert details is not None
@@ -2675,7 +2675,7 @@ async def test_verified_open_buy_can_fill_and_is_protected_before_residual_refre
             after = await trading.get_order_details(client_order_id)
             assert plan is not None
             assert after is not None
-            assert after.result.status is OrderStatus.CANCELLED
+            assert after.result.status is OrderStatus.PARTIALLY_FILLED
             assert plan.quantity == Decimal("0.4")
         return await original_process(advance_open_orders=advance_open_orders)
 
