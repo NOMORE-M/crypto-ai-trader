@@ -129,6 +129,37 @@ class FamilyFalseAlertEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class OnsetScorecardMetrics:
+    target_episode_count: int
+    definite_early_episode_count: int
+    late_target_episode_count: int
+    support_status: ScorecardSupportStatus
+    first_feature_opportunity_known_count: int
+    positive_observable_lead_window_count: int
+    no_definite_lead_window_count: int
+    opportunity_unknown_count: int
+    first_forecast_opportunity_known_count: int
+    first_forecast_opportunity_missing_count: int
+    forecast_first_available_at_or_after_target_count: int
+    definitely_early_warning_count: int
+    definitely_early_warning_recall: Decimal | None
+    warning_lead_p50_seconds: Decimal | None
+    warning_lead_p75_seconds: Decimal | None
+    warning_lead_p90_seconds: Decimal | None
+    actionable_entry_count: int
+    actionable_entry_recall: Decimal | None
+    unfilled_warning_count: int
+    filled_not_actionable_warning_count: int
+    execution_unknown_count: int
+    complete_fill_count: int
+    cost_complete_fill_coverage_among_warnings: Decimal | None
+    complete_fill_eq_p50: Decimal | None
+    complete_fill_eq_p75: Decimal | None
+    complete_fill_eq_p90: Decimal | None
+    decomposition: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateScorecardMetrics:
     """One candidate's exact-H/tau summary; onset subtypes remain separately visible."""
 
@@ -157,6 +188,7 @@ class CandidateScorecardMetrics:
     median_after_cost_net_return: Decimal | None
     late_target_episode_count: int
     onset_support: Mapping[str, ScorecardSupportStatus]
+    onset_metrics: Mapping[str, OnsetScorecardMetrics]
     onset_decomposition: Mapping[str, Mapping[str, int]]
 
 
@@ -295,6 +327,60 @@ def _validate_stratum(
         raise ScorecardError("not_evaluable_onset_must_hide_eq_distribution")
 
 
+def _onset_scorecard_metrics(
+    stratum: QTOnsetStratumMetrics,
+) -> OnsetScorecardMetrics:
+    return OnsetScorecardMetrics(
+        target_episode_count=stratum.target_episode_count,
+        definite_early_episode_count=stratum.definite_early_event_count,
+        late_target_episode_count=stratum.late_target_event_count,
+        support_status=(
+            ScorecardSupportStatus.EVALUABLE
+            if stratum.support_status is QTOnsetSupportStatus.EVALUABLE
+            else ScorecardSupportStatus.NOT_EVALUABLE
+        ),
+        first_feature_opportunity_known_count=(
+            stratum.first_feature_opportunity_known_count
+        ),
+        positive_observable_lead_window_count=(
+            stratum.positive_observable_lead_window_count
+        ),
+        no_definite_lead_window_count=stratum.no_definite_lead_window_count,
+        opportunity_unknown_count=stratum.opportunity_unknown_count,
+        first_forecast_opportunity_known_count=(
+            stratum.first_forecast_opportunity_known_count
+        ),
+        first_forecast_opportunity_missing_count=(
+            stratum.first_forecast_opportunity_missing_count
+        ),
+        forecast_first_available_at_or_after_target_count=(
+            stratum.forecast_first_available_at_or_after_target_count
+        ),
+        definitely_early_warning_count=stratum.definitely_early_warning_count,
+        definitely_early_warning_recall=stratum.definitely_early_warning_recall,
+        warning_lead_p50_seconds=stratum.warning_lead_p50_seconds,
+        warning_lead_p75_seconds=stratum.warning_lead_p75_seconds,
+        warning_lead_p90_seconds=stratum.warning_lead_p90_seconds,
+        actionable_entry_count=stratum.actionable_entry_count,
+        actionable_entry_recall=stratum.actionable_entry_recall,
+        unfilled_warning_count=stratum.unfilled_warning_count,
+        filled_not_actionable_warning_count=(
+            stratum.filled_not_actionable_warning_count
+        ),
+        execution_unknown_count=stratum.execution_unknown_count,
+        complete_fill_count=stratum.complete_fill_count,
+        cost_complete_fill_coverage_among_warnings=(
+            stratum.cost_complete_coverage_among_warnings
+        ),
+        complete_fill_eq_p50=stratum.complete_fill_eq_p50,
+        complete_fill_eq_p75=stratum.complete_fill_eq_p75,
+        complete_fill_eq_p90=stratum.complete_fill_eq_p90,
+        decomposition=MappingProxyType(
+            {key.value: value for key, value in stratum.decomposition.items()}
+        ),
+    )
+
+
 def _validate_frontier_inputs(
     candidate_id: str,
     population_fingerprint: str,
@@ -418,11 +504,15 @@ def build_candidate_quality_frontier(
             for item in onset_report.strata
         }
     )
+    onset_metrics = MappingProxyType(
+        {
+            onset.value: _onset_scorecard_metrics(by_onset[onset])
+            for onset in required_onsets
+        }
+    )
     onset_decomposition = MappingProxyType(
         {
-            onset.value: MappingProxyType(
-                {key.value: value for key, value in by_onset[onset].decomposition.items()}
-            )
+            onset.value: onset_metrics[onset.value].decomposition
             for onset in required_onsets
         }
     )
@@ -464,6 +554,7 @@ def build_candidate_quality_frontier(
             item.late_target_event_count for item in onset_report.strata
         ),
         onset_support=onset_support,
+        onset_metrics=onset_metrics,
         onset_decomposition=onset_decomposition,
     )
     return CandidateQualityFrontier(
