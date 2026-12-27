@@ -1506,6 +1506,7 @@ def make_application_runtime(
     maximum_feature_age_seconds: float = 120.0,
     paper_database_path: str = ":memory:",
     maximum_fill_quantity_per_tick: Decimal | None = None,
+    order_notional: Decimal = Decimal("50"),
     order_expiry_seconds: int = 86400,
 ) -> tuple[
     LocalApplicationOrchestrator,
@@ -1569,7 +1570,7 @@ def make_application_runtime(
         minimum_history_candles=21,
         maximum_instruments_per_cycle=1,
         maximum_orders_per_cycle=1,
-        order_notional=Decimal("50"),
+        order_notional=order_notional,
         cycle_interval_seconds=60,
         maximum_ticker_age_seconds=5,
         database_path=database_path,
@@ -1604,6 +1605,7 @@ async def leave_unprotected_partial_entry(
         database_path=str(application_path),
         paper_database_path=str(paper_path),
         maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_notional=Decimal("100"),
         order_expiry_seconds=1,
     )
 
@@ -1657,21 +1659,18 @@ async def leave_open_unfilled_buy(
         maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
         order_expiry_seconds=order_expiry_seconds,
     )
-    original_build = application._build_market_order
+    async def interrupt_after_order_persisted(
+        *_args: Any, **_kwargs: Any
+    ) -> tuple[int, str | None]:
+        raise RuntimeError("simulated interruption after paper order persistence")
 
-    def remove_ask_for_submit(*args: Any, **kwargs: Any) -> OrderRequest | None:
-        order = original_build(*args, **kwargs)
-        if order is not None:
-            ticker = application.market.tickers[selected.symbol]
-            application.market.tickers[selected.symbol] = replace(
-                ticker,
-                ask_price=None,
-            )
-        return order
-
-    monkeypatch.setattr(application, "_build_market_order", remove_ask_for_submit)
+    monkeypatch.setattr(
+        trading,
+        "_record_venue_filter_evaluation",
+        interrupt_after_order_persisted,
+    )
     summary = await application.run_cycle()
-    assert summary.orders_submitted == 1
+    assert summary.status == "degraded"
     decision = application.recent_decisions()[0]
     client_order_id = decision["client_order_id"]
     assert client_order_id is not None
@@ -2438,23 +2437,28 @@ async def test_recovery_protects_cumulative_quantity_after_multiple_partial_buy_
 @pytest.mark.asyncio
 async def test_zero_fill_buy_does_not_create_a_protective_plan(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    application, trading, selected = make_application_runtime(
-        with_model=True,
+    application_path, paper_path, selected, client_order_id, _ = (
+        await leave_open_unfilled_buy(tmp_path, monkeypatch)
+    )
+    reopened, trading, _ = make_application_runtime(
+        with_model=False,
         timeframe="5m",
         prediction_horizon=HORIZON_5M,
-        database_path=str(tmp_path / "application.sqlite3"),
-        paper_database_path=str(tmp_path / "paper.sqlite3"),
-        maximum_fill_quantity_per_tick=Decimal("1E-30"),
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
     )
-    summary = await application.run_cycle()
+    details = await trading.get_order_details(client_order_id)
     position = await trading.get_position(selected)
     plan = await trading.get_exit_plan(selected)
-    assert summary.orders_submitted == 1
+    assert details is not None
+    assert details.result.status is OrderStatus.OPEN
+    assert details.result.filled_quantity == Decimal("0")
     assert position.quantity == Decimal("0")
     assert plan is None
     await trading.close()
-    application.close()
+    reopened.close()
 
 
 @pytest.mark.asyncio
@@ -2714,11 +2718,19 @@ async def test_verified_open_unfilled_buy_prevents_duplicate_entry_submission(
         maximum_fill_quantity_per_tick=Decimal("0.4"),
     )
     restarted.clock.current = restart_time + timedelta(seconds=2)
-    restarted.market.tickers[selected.symbol] = replace(
-        restarted.market.tickers[selected.symbol],
-        ask_price=None,
-    )
+    original_process = trading.process_protective_exits
+    process_modes: list[bool] = []
 
+    async def preserve_verified_pending_buy(
+        *, advance_open_orders: bool = True
+    ):
+        process_modes.append(advance_open_orders)
+        assert advance_open_orders is True
+        return await original_process(advance_open_orders=False)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", preserve_verified_pending_buy
+    )
     summary = await restarted.run_cycle()
 
     details = await trading.get_order_details(client_order_id)
@@ -2730,6 +2742,7 @@ async def test_verified_open_unfilled_buy_prevents_duplicate_entry_submission(
     )
     position = await trading.get_position(selected)
     assert summary.orders_submitted == 0
+    assert process_modes == [True]
     assert position.quantity == Decimal("0")
     assert details is not None
     assert details.result.status is OrderStatus.OPEN
