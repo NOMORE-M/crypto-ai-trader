@@ -272,6 +272,7 @@ def test_28_cell_union_counts_one_false_episode_and_suppresses_duplicate_channel
     assert metrics.status == "EVALUABLE"
     assert metrics.eligible_early_episode_count == 20
     assert metrics.detected_early_episode_count == 20
+    assert metrics.physical_q_episode_count == 30
     assert metrics.unique_false_alert_episode_count == 10
     assert metrics.false_alert_episodes_per_complete_utc_day == Decimal(10) / Decimal(70)
     assert metrics.operational_first_alert_episode_count == 30
@@ -331,23 +332,37 @@ def test_distinct_false_episodes_on_different_cells_are_not_deduplicated_by_time
 
 def test_same_time_union_tie_uses_score_then_frozen_cell_priority() -> None:
     overrides = {
-        (0, index): Decimal("0.10")
-        for index in range(len(DEFAULT_ENABLED_CELLS))
+        (event_index, cell_index): Decimal("0.10")
+        for event_index in (0, 1)
+        for cell_index in range(len(DEFAULT_ENABLED_CELLS))
     }
-    overrides[(0, 1)] = Decimal("0.90")
+    overrides[(0, 1)] = Decimal("0.80")
     overrides[(0, 2)] = Decimal("0.90")
-    fit = make_family_rows("calibration_fit", "fit", FIT_DAYS, score_overrides=overrides)
-    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+    overrides[(1, 1)] = Decimal("0.90")
+    overrides[(1, 2)] = Decimal("0.90")
+    fit = make_family_rows(
+        "calibration_fit", "fit", FIT_DAYS, score_overrides=overrides
+    )
+    audit = make_family_rows(
+        "validation_audit", "audit", AUDIT_DAYS, score_overrides=overrides
+    )
     selection = select_family(fit, audit)
     audit_report = audit_q_t_alert_family_policy(selection, audit, AUDIT_DAYS)
-    episode = next(
+    higher_score = next(
         item for item in audit_report.episodes
         if item.q_episode_id == "audit-episode-000"
     )
+    equal_score = next(
+        item for item in audit_report.episodes
+        if item.q_episode_id == "audit-episode-001"
+    )
 
-    assert episode.winner_cell == DEFAULT_CELL_PRIORITY[1]
-    assert episode.early_probability == Decimal("0.90")
-    assert episode.duplicate_alerts_suppressed == 1
+    assert higher_score.winner_cell == DEFAULT_CELL_PRIORITY[2]
+    assert higher_score.early_probability == Decimal("0.90")
+    assert equal_score.winner_cell == DEFAULT_CELL_PRIORITY[1]
+    assert equal_score.early_probability == Decimal("0.90")
+    assert higher_score.duplicate_alerts_suppressed == 1
+    assert equal_score.duplicate_alerts_suppressed == 1
 
 
 def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
@@ -565,7 +580,7 @@ def test_same_physical_episode_crossing_multiple_cells_emits_one_operational_ale
     assert selection.selected_mode == "union"
     assert len({episode.q_episode_id for episode in report.episodes}) == len(report.episodes)
     assert report.metrics.operational_first_alert_episode_count == 20
-    assert report.metrics.duplicate_alerts_suppressed == 20 * 27
+    assert report.metrics.duplicate_alerts_suppressed == 20 * 26
 
 
 def test_family_candidate_threshold_grid_rejects_legacy_full_horizon_cutoff() -> None:
