@@ -363,10 +363,8 @@ def _temperature_gradient(
         for episode_id, rows in grouped.items():
             state_index = CLASSES.index(labels[episode_id])
             gradients: list[Decimal] = []
-            true_logit_by_row = [
-                item.logits[state_index] for item in rows
-            ]
-            for item, true_logit in zip(rows, true_logit_by_row):
+            for item in rows:
+                true_logit = item.logits[state_index]
                 probs = _softmax(item.logits, beta)
                 gradients.append(
                     sum(
@@ -395,20 +393,9 @@ def _fit_temperature(
         high = _ONE
         gradient = _temperature_gradient(grouped, labels, high)
         while gradient <= _ZERO and high < _BETA_MAX:
-            if gradient == _ZERO:
-                next_beta = high * Decimal("2")
-                if next_beta > _BETA_MAX:
-                    return None
-                next_gradient = _temperature_gradient(grouped, labels, next_beta)
-                if next_gradient > _ZERO:
-                    return +(_ONE / high)
-                low = next_beta
-                high = next_beta * Decimal("2")
-                gradient = _temperature_gradient(grouped, labels, high)
-            else:
-                low = high
-                high *= Decimal("2")
-                gradient = _temperature_gradient(grouped, labels, high)
+            low = high
+            high *= Decimal("2")
+            gradient = _temperature_gradient(grouped, labels, high)
         if gradient <= _ZERO or high > _BETA_MAX:
             return None
         for _ in range(_BISECTION_STEPS):
