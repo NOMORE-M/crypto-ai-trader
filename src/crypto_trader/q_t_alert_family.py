@@ -778,7 +778,7 @@ def _family_week_support(
         reasons.append("insufficient_complete_utc_days")
     if len(clusters) < MIN_COMPLETE_CALENDAR_WEEKS:
         reasons.append("insufficient_complete_calendar_week_clusters")
-    if early_count < MIN_EARLY_EVENT_EPISODES:
+    if clustered_early_count < MIN_EARLY_EVENT_EPISODES:
         reasons.append("insufficient_distinct_early_event_episodes")
     if event_weeks < MIN_EARLY_EVENT_WEEKS:
         reasons.append("insufficient_early_event_week_clusters")
@@ -791,7 +791,7 @@ def _family_week_support(
     upper_rate: Decimal | None = None
     if not reasons:
         recall_ci, bootstrap_upper = _bootstrap_intervals(clusters)
-        upper_count = sum(cluster.false_alerts for cluster in clusters)
+        upper_count = clustered_false_count
         effective_days = 7 * len(clusters)
         poisson_upper = _poisson_upper_rate(upper_count, effective_days, clusters)
         upper_rate = max(bootstrap_upper, poisson_upper, point_rate or _ZERO)
