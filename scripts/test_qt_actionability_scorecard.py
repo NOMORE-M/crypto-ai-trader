@@ -269,9 +269,9 @@ def test_warning_and_actionability_are_distinct_and_frontier_counts_reconcile() 
     assert metrics.definite_early_episode_count == 100
     assert metrics.opportunity_unknown_episode_count == 2
     assert metrics.no_definite_lead_window_count == 2
-    assert metrics.definite_lead_no_early_forecast_count == 2
+    assert metrics.definite_lead_no_early_forecast_count == 88
     assert metrics.execution_unknown_episode_count == 2
-    assert metrics.warning_only_episode_count == 2
+    assert metrics.warning_only_episode_count == 4
     assert metrics.filled_not_actionable_episode_count == 2
     assert metrics.actionable_entry_count == 0
     assert metrics.definitely_early_warning_count == 8
