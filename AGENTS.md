@@ -234,6 +234,46 @@ yourself if not).
   the exact message in your coordination file, keep working, and never ask
   the owner to merge.
 
+### Validation-infrastructure-only acceptance exception
+
+This exception applies only to PR #509 / issue #508, and only because the
+change repairs validation scripts, the shell regression harness and
+operating documentation. It must not change application, runtime, trading,
+exchange, model, feature, label, calibration or other product behaviour.
+
+A validation-infrastructure PR may be accepted as
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE` only when every condition below is
+satisfied on the exact current PR head:
+
+1. The owner VMware run prints the exact expected and actual PR head SHA
+   and they match. The wrapper executes the candidate branch-local runner
+   from the exact detached worktree; the run remains read-only with
+   `--no-merge`.
+2. `bash -n` passes for `scripts/run_tests.sh`,
+   `scripts/test_run_tests_fail_closed.sh` and `scripts/vm_test.sh`.
+3. The fail-closed regression harness passes all seven status scenarios
+   and the branch-runner wrapper contract.
+4. Environment preflight, repository Ruff, mypy and full pytest all run as
+   independent required stages. Their complete output is retained. A
+   failure remains `FAIL`, contributes to the aggregate failure count,
+   leaves `ALL_STAGES=FAIL`, and returns non-zero. No failure may be
+   skipped, masked, suppressed or relabelled as PASS.
+5. The known main baseline is recorded against main SHA
+   `a2b03830d55adaad991b62d9af828cda41c10fc0`: repository Ruff reports
+   51 findings; mypy reports 54 errors across 7 files; full pytest fails
+   during collection because `build_qt_outcome_labels` is missing from
+   `crypto_trader.q_t_labels`. The exact-head candidate run must preserve
+   these failures and introduce no additional required-stage regression
+   relative to that pinned main baseline.
+
+When, and only when, all five conditions are met, this validation-only PR
+may be merged under the status
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE`. That status is not a branch PASS,
+not `ALL_STAGES=PASS`, and not a repository-green claim. Record the
+baseline failures and the exact tested SHA in the PR/issue. This exception
+is single-purpose and must never be applied to a model, feature, label,
+calibration, execution, exchange or other product PR.
+
 ## 7. HARD BOUNDARIES
 
 1. Paper/backtest only. Never place a live order and never run a code path
