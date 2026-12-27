@@ -5,6 +5,7 @@
 - Add Decimal `_ONE` for target/stop barrier arithmetic.
 - Preserve target-touch intervals, tau-overlap censoring and stop-first handling.
 - Files: `q_t_labels.py`, `test_q_t_labels.py`, this change record.
-- Tests: existing `test_q_t_labels.py` imports and exercises both public functions.
-- VM: targeted Ruff/mypy pass; 35 Q_t tests pass; full repository run pending.
+- Targeted VM: Ruff/mypy pass; all 35 Q_t labeler tests pass at code/test head `2d5668116a7220549dfa2e047841874afe4378be`.
+- Full VM at current head `427306b84b1722c562bdce93cb7f4f2df8310105`: pytest 74 failed / 1,099 passed / 1 skipped; Ruff 35 findings; mypy 39 errors in six files. Q_t module mypy errors/collection failure are corrected, but full repository validation remains FAIL.
+- Next: compare the 74 full-suite failures against the same base with the Q_t source/test patch overlaid, then keep this PR draft until failures are attributed and checks are resolved.
 - Scope: synthetic research only; no production inference/training/execution.
