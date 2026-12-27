@@ -72,10 +72,10 @@ from crypto_trader.learning_application import (
     _estimate_round_trip_cost,
     _ExecutionMarketDataSource,
     _model_feature_vector,
+    _protection_intent_state_key,
     _runtime_prediction_config,
     _send_dashboard_http_response,
     _training_summary_compatibility,
-    _protection_intent_state_key,
 )
 from crypto_trader.market_intelligence import (
     Candle,
