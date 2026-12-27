@@ -6811,6 +6811,9 @@ class LocalApplicationOrchestrator:
             for instrument in selected:
                 last_cursor = _application_instrument_key(instrument)
                 processed += 1
+                if self._protection_recovery_status == "unknown":
+                    skipped += 1
+                    continue
                 try:
                     candles = await self.market.get_candles(
                         instrument,
