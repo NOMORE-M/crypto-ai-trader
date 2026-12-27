@@ -405,10 +405,6 @@ def _validate_frontier_inputs(
         raise ScorecardError("family_false_alert_evidence_required")
     if any(not isinstance(value, AfterCostOutcome) for value in after_cost_outcomes):
         raise ScorecardError("after_cost_outcomes_must_use_typed_evidence")
-    episode_ids = [value.q_episode_id for value in after_cost_outcomes]
-    replay_ids = [value.replay_id for value in after_cost_outcomes]
-    if len(set(episode_ids)) != len(episode_ids) or len(set(replay_ids)) != len(replay_ids):
-        raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
     variants = {(item.horizon_name, item.tau_id) for item in onset_report.strata}
     if len(variants) != 1 or len(onset_report.strata) != 2:
         raise ScorecardError("scorecard_requires_both_onset_types_for_one_exact_h_tau")
@@ -420,6 +416,10 @@ def _validate_frontier_inputs(
     }
     if set(by_onset) != required_onsets:
         raise ScorecardError("scorecard_requires_open_through_and_intrabar_strata")
+    episode_ids = [value.q_episode_id for value in after_cost_outcomes]
+    replay_ids = [value.replay_id for value in after_cost_outcomes]
+    if len(set(episode_ids)) != len(episode_ids) or len(set(replay_ids)) != len(replay_ids):
+        raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
     for item in onset_report.strata:
         _validate_stratum(item, horizon_name, tau_id)
     return horizon_name, tau_id, MappingProxyType(by_onset)
