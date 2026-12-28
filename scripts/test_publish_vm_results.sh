@@ -772,6 +772,10 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'RESULTS_PUBLISH_W1_EXIT=$?'
   contains "$TMP_ROOT/owner-command.txt" 'RESULTS_PUBLISH_W2_EXIT=$?'
   contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_EXIT=$?'
+  contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
+  contains "$TMP_ROOT/owner-command.txt" 'cat "$PRECHECK_STAGE_LOG"'
+  contains "$TMP_ROOT/owner-command.txt" '===== PRECHECK_STAGE=%s EXIT_CODE=%s COMMAND='
+  contains "$TMP_ROOT/owner-command.txt" 'Publisher precheck diagnostics retained at %s'
   [[ "$(grep -Fc 'if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"' "$TMP_ROOT/owner-command.txt")" -eq 1 ]] || fail 'owner command must run vm_test once'
 fi
 if [[ -f "$AGENTS_FILE" ]]; then
