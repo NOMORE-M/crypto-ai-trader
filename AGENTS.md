@@ -208,8 +208,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BR
     if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
       if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_LOG" 2>&1; then
         VM_TEST_EXIT=0
-      else
-        VM_TEST_EXIT=$?
+      else VM_TEST_EXIT=$?
       fi
     else
       VM_TEST_EXIT=126
@@ -222,8 +221,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BR
 
     if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"         --log "$VM_LOG"         --test-exit "$VM_TEST_EXIT"         --main-sha "$MAIN_SHA"         --command "$VM_COMMAND"         --precheck-status "$SHELL_CHECK_STATUS"; then
       PUBLISH_EXIT=0
-    else
-      PUBLISH_EXIT=$?
+    else PUBLISH_EXIT=$?
     fi
     grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
     printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
