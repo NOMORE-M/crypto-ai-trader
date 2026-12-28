@@ -57,6 +57,7 @@ if ! cd -- "$REPO_ROOT"; then
         record_stage "$stage" "FAIL" "repository_root_unavailable"
     done
     record_stage "SCORECARD_RUFF" "SKIP" "repository_root_unavailable"
+    record_stage "SCORECARD_MYPY" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_PYTEST" "SKIP" "repository_root_unavailable"
     record_stage "QUOTE_PILOT_RUFF" "SKIP" "repository_root_unavailable"
     record_stage "QUOTE_PILOT_PYTEST" "SKIP" "repository_root_unavailable"
@@ -130,12 +131,15 @@ fi
 
 if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
     run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
+    run_stage "SCORECARD_MYPY" "mypy" mypy scripts/qt_actionability_scorecard.py
     run_stage "SCORECARD_PYTEST" "pytest" pytest scripts/test_qt_actionability_scorecard.py
 elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
     record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
+    record_stage "SCORECARD_MYPY" "SKIP" "scorecard_files_not_present_on_this_ref"
     record_stage "SCORECARD_PYTEST" "SKIP" "scorecard_files_not_present_on_this_ref"
 else
     record_stage "SCORECARD_RUFF" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "SCORECARD_MYPY" "FAIL" "scorecard_source_and_test_must_be_present_together"
     record_stage "SCORECARD_PYTEST" "FAIL" "scorecard_source_and_test_must_be_present_together"
 fi
 

@@ -46,6 +46,10 @@ make_case() {
         : > "$CASE_REPO/scripts/quote_pilot_report.py"
         : > "$CASE_REPO/scripts/test_quote_pilot_report.py"
     fi
+    if [[ "${3:-absent}" == "present" ]]; then
+        : > "$CASE_REPO/scripts/qt_actionability_scorecard.py"
+        : > "$CASE_REPO/scripts/test_qt_actionability_scorecard.py"
+    fi
 
     STUB="$CASE_BIN/stub-command"
     cat > "$STUB" <<'STUB'
@@ -73,7 +77,14 @@ case "$name" in
         esac
         ;;
     mypy)
-        exit_code="${STUB_MYPY_EXIT:-0}"
+        case "$*" in
+            *"qt_actionability_scorecard.py"*)
+                exit_code="${STUB_SCORECARD_MYPY_EXIT:-0}"
+                ;;
+            *)
+                exit_code="${STUB_MYPY_EXIT:-0}"
+                ;;
+        esac
         ;;
     pytest)
         case "$*" in
@@ -117,6 +128,7 @@ run_case() {
         STUB_LOG="$CASE_LOG" \
         STUB_REPO_RUFF_EXIT="$repo_ruff" \
         STUB_MYPY_EXIT="$mypy_status" \
+        STUB_SCORECARD_MYPY_EXIT="${7:-0}" \
         STUB_FULL_PYTEST_EXIT="$full_pytest" \
         STUB_QUOTE_RUFF_EXIT="$quote_ruff" \
         STUB_QUOTE_PYTEST_EXIT="$quote_pytest" \
@@ -227,4 +239,17 @@ if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
     fail "vm_test_wrapper_still_copies_invocation_runner"
 fi
 
-printf 'PASS: run_tests.sh fail-closed regression harness (7 status scenarios + branch-runner wrapper contract)\n'
+
+# 8. The scorecard source has a separate mypy stage because the repository's
+#    default mypy file list covers src/crypto_trader only.
+make_case "scorecard-mypy-fails" "absent" "present"
+run_case 0 0 0 0 0 no 9
+[[ "$CASE_EXIT" -ne 0 ]] || fail "scorecard_mypy_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "mypy scripts/qt_actionability_scorecard.py"
+assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.py"
+
+printf 'PASS: run_tests.sh fail-closed regression harness (8 status scenarios + branch-runner wrapper contract)\n'
