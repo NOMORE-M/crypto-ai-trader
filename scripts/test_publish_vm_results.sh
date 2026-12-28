@@ -816,7 +816,7 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'git show "origin/$HARNESS_BRANCH:scripts/test_run_tests_w2_scoped.sh"'
   contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh"'
   contains "$TMP_ROOT/owner-command.txt" 'VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH'
-  contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA="$W2_EXPECTED_SHA"'
+  contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA=$W2_EXPECTED_SHA'
   contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
   contains "$TMP_ROOT/owner-command.txt" '--worker W1'
   contains "$TMP_ROOT/owner-command.txt" '--worker W2'
