@@ -814,8 +814,10 @@ def _validate_frontier_inputs(
         (item.q_episode_id, item.horizon_name, item.tau_id)
         for item in complete_fill_intent_evidence
     }
-    if sidecar_keys != expected_complete_fill_keys:
-        raise ScorecardError("complete_fill_intent_episode_set_must_match_onset_rows")
+    if sidecar_keys - expected_complete_fill_keys:
+        raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
+    if expected_complete_fill_keys - sidecar_keys:
+        raise ScorecardError("one_intent_record_required_for_every_complete_fill")
     for item in complete_fill_intent_evidence:
         key = (item.q_episode_id, item.horizon_name, item.tau_id)
         episode = source_by_key.get(key)
