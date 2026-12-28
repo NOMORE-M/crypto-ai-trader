@@ -1135,7 +1135,7 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
         "calibration_fit", "fit", days, false_count=0
     )
     first = fit_rows[0]
-    incomplete_day = date(2026, 4, 1)
+    incomplete_day = date(2026, 9, 1)
     late_row = replace(
         first,
         row_id="fit-early-000-incomplete-day",
