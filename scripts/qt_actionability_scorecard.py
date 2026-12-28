@@ -731,7 +731,10 @@ def _validate_frontier_inputs(
         source_by_key[key] = episode
 
     expected_variants = {(horizon_name, tau_id)}
-    if {(item.horizon_name, item.tau_id) for item in onset_episodes} != expected_variants:
+    source_variants = {
+        (item.horizon_name, item.tau_id) for item in onset_episodes
+    }
+    if source_variants != expected_variants:
         raise ScorecardError("onset_episode_source_must_match_one_exact_h_tau")
 
     source_targets: dict[QTTargetOnsetType, list[QTOnsetEpisode]] = {
@@ -816,7 +819,10 @@ def _validate_frontier_inputs(
     for item in complete_fill_intent_evidence:
         key = (item.q_episode_id, item.horizon_name, item.tau_id)
         episode = source_by_key.get(key)
-        if episode is None or episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
+        if (
+            episode is None
+            or episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED
+        ):
             raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
         expected_onset = classify_qt_target_onset(
             episode.outcome_state,
@@ -828,7 +834,10 @@ def _validate_frontier_inputs(
             or item.source_row_id != episode.entry_source_row_id
             or item.replay_id != episode.entry_replay_id
             or item.forecast_available_at != episode.first_forecast_available_at
-            or item.warning_available_at != episode.first_definitely_early_warning_available_at
+            or (
+                item.warning_available_at
+                != episode.first_definitely_early_warning_available_at
+            )
             or item.target_touch_lower_bound_at != episode.target_touch_lower_bound_at
             or item.target_touch_upper_bound_at != episode.target_touch_upper_bound_at
             or item.fill_slice_available_at[0] != episode.entry_fill_available_at
