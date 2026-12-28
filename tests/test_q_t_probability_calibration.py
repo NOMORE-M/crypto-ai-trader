@@ -19,7 +19,6 @@ from crypto_trader.q_t_probability_calibration import (
     select_q_t_alert_family_policy_after_calibration,
 )
 
-
 RAW_ATTESTATION = "synthetic-raw-model-output-v1"
 PARTITIONS = (
     "probability_calibration_fit",
