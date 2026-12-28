@@ -24,9 +24,9 @@ from .early_warning_threshold import (
     MIN_EARLY_EVENT_EPISODES,
     MIN_EARLY_EVENT_WEEKS,
     EarlyWarningScoreRow,
-    _WeekCluster,
     _bootstrap_intervals,
     _poisson_upper_rate,
+    _WeekCluster,
 )
 from .surge_evaluation import DEFAULT_SURGE_HORIZONS, default_surge_early_windows
 
