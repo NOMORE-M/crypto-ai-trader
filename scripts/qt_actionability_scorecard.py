@@ -519,13 +519,21 @@ def _validate_stratum(
         != stratum.definitely_early_warning_count
     ):
         raise ScorecardError("warning_execution_outcomes_do_not_reconcile")
-    if len(stratum.warning_lead_seconds) != stratum.definitely_early_warning_count:
-        raise ScorecardError("warning_lead_samples_do_not_match_warning_count")
-    if any(
-        not isinstance(value, Decimal) or not value.is_finite() or value <= 0
-        for value in stratum.warning_lead_seconds
+    if stratum.support_status is QTOnsetSupportStatus.EVALUABLE:
+        if len(stratum.warning_lead_seconds) != stratum.definitely_early_warning_count:
+            raise ScorecardError("warning_lead_samples_do_not_match_warning_count")
+        if any(
+            not isinstance(value, Decimal) or not value.is_finite() or value <= 0
+            for value in stratum.warning_lead_seconds
+        ):
+            raise ScorecardError("warning_lead_values_invalid")
+    elif (
+        stratum.warning_lead_seconds
+        or stratum.warning_lead_p50_seconds is not None
+        or stratum.warning_lead_p75_seconds is not None
+        or stratum.warning_lead_p90_seconds is not None
     ):
-        raise ScorecardError("warning_lead_values_invalid")
+        raise ScorecardError("not_evaluable_onset_must_hide_warning_lead_distribution")
     if any(
         not isinstance(value, Decimal)
         or not value.is_finite()
