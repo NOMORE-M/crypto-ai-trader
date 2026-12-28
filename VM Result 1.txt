@@ -2038,3 +2038,263 @@ FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserv
 PYTEST_FAILURE_SUMMARY_END
 ============================================================
 
+============================================================
+RUN_ID=20261228T035620Z-1024184
+UTC_TIMESTAMP=2026-12-28T03:56:20Z
+REPORT_WORKER=W1
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main [worker-isolated-branch]
+INVOCATION_MAIN_SHA=2c2230995f707df90265e956bc8b474a294054f2
+VM_INVOCATION_EXIT_STATUS=1
+PRECHECK_STATUS=PASS
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS
+BRANCH=w1/early-warning-actionability-scorecard-20261228
+EXPECTED_SHA=d612a77fe2b33a5b8271735d2c3ac716f139fa1d
+ACTUAL_SHA=d612a77fe2b33a5b8271735d2c3ac716f139fa1d
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=unknown
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=5
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_THRESHOLD_RUFF=PASS
+STAGE_THRESHOLD_PYTEST=PASS
+STAGE_SCORECARD_RUFF=PASS
+STAGE_SCORECARD_MYPY=PASS
+STAGE_SCORECARD_PYTEST=FAIL
+STAGE_SCORECARD_PYTEST_DETAIL=exit_code:1
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=FAIL
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION_DETAIL=exit_code:1
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=FAIL
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION_DETAIL=exit_code:1
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+DIAGNOSTICS_BEGIN
+============================= test session starts ==============================
+============================== 42 passed in 0.77s ==============================
+============================= test session starts ==============================
+=================================== FAILURES ===================================
+scripts/test_qt_actionability_scorecard.py:398: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:423: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:437: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:459: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:477: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:501: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:514: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:531: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:548: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:581: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:621: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:621: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:627: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:639: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:648: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:664: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:685: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:779: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:793: 
+scripts/test_qt_actionability_scorecard.py:370: in _frontier
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+E               scripts.qt_actionability_scorecard.ScorecardError: after_cost_outcome_has_expired_or_unverified_intent
+scripts/qt_actionability_scorecard.py:734: ScorecardError
+scripts/test_qt_actionability_scorecard.py:812: 
+scripts/qt_actionability_scorecard.py:748: in build_candidate_quality_frontier
+scripts/qt_actionability_scorecard.py:686: in _validate_frontier_inputs
+E           scripts.qt_actionability_scorecard.ScorecardError: warning_lead_samples_do_not_match_warning_count
+scripts/qt_actionability_scorecard.py:523: ScorecardError
+=========================== short test summary info ============================
+FAILED scripts/test_qt_actionability_scorecard.py::test_warning_and_actionability_are_distinct_and_frontier_counts_reconcile
+FAILED scripts/test_qt_actionability_scorecard.py::test_onset_strata_keep_distinct_warning_actionability_and_eq_metrics
+FAILED scripts/test_qt_actionability_scorecard.py::test_mission_policy_rejects_any_warning_recall_loss_vs_frozen_baseline
+FAILED scripts/test_qt_actionability_scorecard.py::test_mission_policy_maximizes_actionability_without_losing_baseline_warning_recall
+FAILED scripts/test_qt_actionability_scorecard.py::test_warning_first_sensitivity_prefers_warning_recall_over_actionability
+FAILED scripts/test_qt_actionability_scorecard.py::test_frozen_baseline_id_must_name_a_candidate_in_the_trial_set
+FAILED scripts/test_qt_actionability_scorecard.py::test_warning_recall_curve_uses_conservative_lead_lower_bound
+FAILED scripts/test_qt_actionability_scorecard.py::test_missing_intent_provenance_remains_execution_unknown
+FAILED scripts/test_qt_actionability_scorecard.py::test_expired_intent_and_late_residual_fill_are_not_actionable
+FAILED scripts/test_qt_actionability_scorecard.py::test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement
+FAILED scripts/test_qt_actionability_scorecard.py::test_selection_refuses_missing_or_unverified_trial_provenance[None-verified_trial_split_provenance_required]
+FAILED scripts/test_qt_actionability_scorecard.py::test_selection_refuses_missing_or_unverified_trial_provenance[provenance1-verified_trial_split_provenance_required]
+FAILED scripts/test_qt_actionability_scorecard.py::test_selection_rejects_market_origin_and_validation_or_test_exposure
+FAILED scripts/test_qt_actionability_scorecard.py::test_calibration_fit_is_not_accepted_as_the_threshold_selection_partition
+FAILED scripts/test_qt_actionability_scorecard.py::test_provisional_family_upper_remains_not_evaluable_even_when_numeric_bound_exists
+FAILED scripts/test_qt_actionability_scorecard.py::test_over_budget_validated_family_bound_produces_no_feasible_candidate
+FAILED scripts/test_qt_actionability_scorecard.py::test_complete_fill_boundary_keeps_all_fills_but_requires_strict_gates
+FAILED scripts/test_qt_actionability_scorecard.py::test_candidate_frontiers_must_share_the_exact_population_fingerprint
+FAILED scripts/test_qt_actionability_scorecard.py::test_trial_ids_must_be_distinct_across_candidates
+FAILED scripts/test_qt_actionability_scorecard.py::test_insufficient_onset_support_is_not_recovered_by_combining_onset_types
+========================= 20 failed, 6 passed in 0.75s =========================
+src/crypto_trader/exchanges/binance/spot.py:630: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:634: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:638: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:642: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:646: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:650: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:654: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:659: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:665: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:670: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:678: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:683: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:688: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1144: error: Item "None" of "SymbolRules | None" has no attribute "maximum_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1145: error: Item "None" of "SymbolRules | None" has no attribute "maximum_exchange_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1146: error: Item "None" of "SymbolRules | None" has no attribute "maximum_position"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1165: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1166: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_bid_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1169: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1170: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1172: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1173: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1179: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1187: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1232: error: Item "None" of "SymbolRules | None" has no attribute "validate_order"  [union-attr]
+src/crypto_trader/trading_execution.py:2257: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/trading_execution.py:2283: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/surge_evaluation.py:2545: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2545: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for < ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Right operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:3200: error: Item "None" of "SurgeOrderExecution | None" has no attribute "average_unit_value"  [union-attr]
+src/crypto_trader/surge_evaluation.py:3270: error: Incompatible types in assignment (expression has type "str", variable has type "Literal['early_warning', 'ambiguous_timing', 'late_timing', 'alert_only'] | None")  [assignment]
+src/crypto_trader/q_t_probability_calibration.py:286: error: Incompatible types in assignment (expression has type "set[date]", variable has type "tuple[date, ...]")  [assignment]
+src/crypto_trader/q_t_probability_calibration.py:290: error: Unsupported left operand type for & ("tuple[date, ...]")  [operator]
+============================= test session starts ==============================
+=================================== FAILURES ===================================
+E       AssertionError: assert ('15m', 'primary_min_h3_15m') == ('30m', 'fixed_5m')
+E         
+E         At index 0 diff: '15m' != '30m'
+E         Use -v to get more diff
+tests/test_q_t_alert_family.py:408: AssertionError
+E       AssertionError: assert 30 == 20
+E        +  where 30 = FamilyCellMetrics(horizon='15m', tau_id='primary_min_h3_15m', row_count=30, forecast_row_count=30, missing_forecast_ro..._event_count=20, false_alert_episode_count=0, false_alerts_per_complete_utc_day=Decimal('0'), availability='AVAILABLE').q_episode_count
+tests/test_q_t_alert_family.py:495: AssertionError
+E       AttributeError: 'QTOnsetStratumMetrics' object has no attribute 'non_target_or_censored_episode_count_by_variant'
+tests/test_q_t_onset_observability.py:380: AttributeError
+E       AssertionError: assert () == (Decimal('0.34'),)
+E         
+E         Right contains one more item: Decimal('0.34')
+E         Use -v to get more diff
+tests/test_q_t_onset_observability.py:399: AssertionError
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+FAILED tests/test_q_t_alert_family.py::test_earlier_actual_availability_wins_before_later_higher_score
+FAILED tests/test_q_t_alert_family.py::test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once
+FAILED tests/test_q_t_onset_observability.py::test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_after_target_or_over_cap_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_incomplete_cohort_day_events_are_excluded_from_each_subtype_denominator
+FAILED tests/test_q_t_probability_calibration.py::test_duplicate_row_ids_across_blocks_are_rejected
+FAILED tests/test_q_t_probability_calibration.py::test_partition_manifest_and_raw_model_attestation_are_enforced
+FAILED tests/test_surge_evaluation.py::test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes
+FAILED tests/test_surge_evaluation.py::test_event_execution_selects_earliest_availability_not_earliest_feature_row
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_late_alert_after_target_availability
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[late_target_only-tau0-late_target_only]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[stop_first-tau1-stop_first]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[no_event-tau2-no_event]
+FAILED tests/test_surge_evaluation.py::test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning
+FAILED tests/test_surge_evaluation.py::test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
+FAILED tests/test_trading_execution.py::test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs
+FAILED tests/test_trading_execution.py::test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[unknown-unknown]
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[complete-fail]
+FAILED tests/test_trading_execution.py::test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection
+FAILED tests/test_trading_execution.py::test_partial_fills_link_distinct_filter_evaluations_across_restart
+FAILED tests/test_trading_execution.py::test_fill_rejects_venue_filter_evaluation_older_than_its_quote
+FAILED tests/test_trading_execution.py::test_venue_filter_fidelity_environment_setting_is_explicit_and_validated
+FAILED tests/test_trading_execution.py::test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder
+FAILED tests/test_trading_execution.py::test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable
+FAILED tests/test_trading_execution.py::test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only
+FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserve_pre_submission_quote
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
