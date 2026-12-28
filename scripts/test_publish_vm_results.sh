@@ -623,6 +623,40 @@ contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=NOT_AVAILABLE
 contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=unknown'
 contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=unknown'
 
+# 5c. A main full-pytest heading without an exit record is incomplete evidence.
+new_fixture incomplete-main new
+ROOT="$TMP_ROOT/incomplete-main"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$MAIN_SHA
+ACTUAL=$MAIN_SHA
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_incomplete_main_baseline - interrupted baseline
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_incomplete_worker_run - worker failure
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $MAIN_SHA (exit 1)
+FAIL: w1/sample-branch at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/incomplete-main.out"
+contains "$ROOT/incomplete-main.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=unknown'
+
 # 6. A W1 failure is recorded independently of invocation-level status.
 new_fixture fail new
 ROOT="$TMP_ROOT/fail"
