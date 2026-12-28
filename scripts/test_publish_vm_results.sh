@@ -97,6 +97,83 @@ ALL_BRANCHES=$([[ "$w1_status" == PASS && "$w2_status" == PASS ]] && echo PASS |
 LOG
 }
 
+write_scoped_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+ALL_STAGES=PASS
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+STAGE_ENV_PREFLIGHT=PASS
+RUN_STAGE=REPOSITORY_RUFF COMMAND=ruff check src tests
+src/crypto_trader/early_warning_threshold.py:10:1: E501 W1 threshold Ruff detail
+scripts/qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruff detail
+src/crypto_trader/q_t_alert_family.py:12:1: E501 W2 alert-family Ruff detail
+src/crypto_trader/q_t_onset_observability.py:13:1: E501 SHARED onset Ruff detail
+STAGE_REPOSITORY_RUFF=FAIL
+RUN_STAGE=MYPY COMMAND=mypy
+src/crypto_trader/trading_execution.py:20: error: W1 execution mypy detail
+src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail
+src/crypto_trader/q_t_probability_calibration.py:22: error: W2 calibration mypy detail
+src/crypto_trader/q_t_scaling.py:23: error: W2 scaling mypy detail
+src/crypto_trader/q_t_onset_observability.py:24: error: SHARED onset mypy detail
+STAGE_MYPY=FAIL
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_early_warning_threshold.py::test_w1_threshold_failure - AssertionError: W1 threshold
+FAILED scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure - AssertionError: W1 scorecard
+FAILED tests/test_trading_execution.py::test_w1_execution_failure - AssertionError: W1 execution
+FAILED tests/test_binance_spot_adapter.py::test_w1_binance_failure - AssertionError: W1 Binance
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family
+FAILED tests/test_q_t_onset_observability.py::test_w2_onset_failure - AssertionError: W2 onset
+FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - AssertionError: W2 calibration
+FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
+ERROR src/crypto_trader/q_t_onset_observability.py::test_shared_onset_source_failure - AssertionError: shared source
+STAGE_FULL_PYTEST=FAIL
+STAGE_FAILURE_COUNT=3
+ALL_STAGES=FAIL
+===== w2/sample-branch =====
+EXPECTED=$w2sha
+ACTUAL=$w2sha
+STAGE_ENV_PREFLIGHT=PASS
+RUN_STAGE=REPOSITORY_RUFF COMMAND=ruff check src tests
+src/crypto_trader/early_warning_threshold.py:10:1: E501 W1 threshold Ruff detail
+scripts/qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruff detail
+src/crypto_trader/q_t_alert_family.py:12:1: E501 W2 alert-family Ruff detail
+src/crypto_trader/q_t_onset_observability.py:13:1: E501 SHARED onset Ruff detail
+STAGE_REPOSITORY_RUFF=FAIL
+RUN_STAGE=MYPY COMMAND=mypy
+src/crypto_trader/trading_execution.py:20: error: W1 execution mypy detail
+src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail
+src/crypto_trader/q_t_probability_calibration.py:22: error: W2 calibration mypy detail
+src/crypto_trader/q_t_scaling.py:23: error: W2 scaling mypy detail
+src/crypto_trader/q_t_onset_observability.py:24: error: SHARED onset mypy detail
+STAGE_MYPY=FAIL
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_early_warning_threshold.py::test_w1_threshold_failure - AssertionError: W1 threshold
+FAILED scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure - AssertionError: W1 scorecard
+FAILED tests/test_trading_execution.py::test_w1_execution_failure - AssertionError: W1 execution
+FAILED tests/test_binance_spot_adapter.py::test_w1_binance_failure - AssertionError: W1 Binance
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family
+FAILED tests/test_q_t_onset_observability.py::test_w2_onset_failure - AssertionError: W2 onset
+FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - AssertionError: W2 calibration
+FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
+ERROR src/crypto_trader/q_t_onset_observability.py::test_shared_onset_source_failure - AssertionError: shared source
+STAGE_FULL_PYTEST=FAIL
+STAGE_FAILURE_COUNT=3
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: w1/sample-branch at $w1sha (exit 1)
+FAIL: w2/sample-branch at $w2sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
@@ -167,7 +244,73 @@ not_contains "$ROOT/owner/VM Result 2.txt" 'SCORECARD_MYPY'
 [[ "$(commit_paths "$ROOT/owner" "$HEAD_W2")" == 'VM Result 2.txt' ]] || fail 'W2 commit pathset changed'
 [[ "$(tree_names "$ROOT/owner" "$HEAD_W2")" == "$(printf '%s\n' 'VM Result 1.txt' 'VM Result 2.txt')" ]] || fail 'numbered report tree contains unexpected files'
 
-# 3. A W1 failure is recorded independently of invocation-level status.
+# 3. Mixed-lane full-suite diagnostics are filtered by worker ownership.
+#    Global stage statuses remain FAIL in both records; shared source diagnostics
+#    are explicitly excluded from both summaries while the full local log remains.
+new_fixture scope-filter new
+ROOT="$TMP_ROOT/scope-filter"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_scoped_log "$ROOT/vm_test.log" "$MAIN_SHA"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-scope.out"
+contains "$ROOT/w1-scope.out" 'RESULTS_PUBLISH=PASS'
+W1_REPORT="$ROOT/owner/VM Result 1.txt"
+W1_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w1-scope.out" | tail -n 1)"
+contains "$W1_REPORT" 'DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist'
+contains "$W1_REPORT" 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py'
+contains "$W1_REPORT" 'DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot'
+contains "$W1_REPORT" 'STAGE_REPOSITORY_RUFF=FAIL'
+contains "$W1_REPORT" 'STAGE_MYPY=FAIL'
+contains "$W1_REPORT" 'STAGE_FULL_PYTEST=FAIL'
+contains "$W1_REPORT" 'early_warning_threshold.py:10:1: E501 W1 threshold Ruff detail'
+contains "$W1_REPORT" 'qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruff detail'
+contains "$W1_REPORT" 'trading_execution.py:20: error: W1 execution mypy detail'
+contains "$W1_REPORT" 'binance/spot.py:21: error: W1 Binance mypy detail'
+contains "$W1_REPORT" 'tests/test_early_warning_threshold.py::test_w1_threshold_failure'
+contains "$W1_REPORT" 'scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure'
+contains "$W1_REPORT" 'tests/test_trading_execution.py::test_w1_execution_failure'
+contains "$W1_REPORT" 'tests/test_binance_spot_adapter.py::test_w1_binance_failure'
+not_contains "$W1_REPORT" 'q_t_alert_family.py'
+not_contains "$W1_REPORT" 'q_t_probability_calibration.py'
+not_contains "$W1_REPORT" 'q_t_scaling.py'
+not_contains "$W1_REPORT" 'surge_evaluation.py'
+not_contains "$W1_REPORT" 'test_q_t_alert_family.py::'
+not_contains "$W1_REPORT" 'test_q_t_onset_observability.py::'
+not_contains "$W1_REPORT" 'test_q_t_probability_calibration.py::'
+not_contains "$W1_REPORT" 'test_surge_evaluation.py::'
+not_contains "$W1_REPORT" 'q_t_onset_observability.py'
+contains "$W1_LOCAL_DIR/vm_test.log" 'SHARED onset Ruff detail'
+contains "$W1_LOCAL_DIR/vm_test.log" 'test_w2_surge_failure'
+W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
+run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-scope.out"
+contains "$ROOT/w2-scope.out" 'RESULTS_PUBLISH=PASS'
+W2_REPORT="$ROOT/owner/VM Result 2.txt"
+W2_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w2-scope.out" | tail -n 1)"
+contains "$W2_REPORT" 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation'
+contains "$W2_REPORT" 'STAGE_REPOSITORY_RUFF=FAIL'
+contains "$W2_REPORT" 'STAGE_MYPY=FAIL'
+contains "$W2_REPORT" 'STAGE_FULL_PYTEST=FAIL'
+contains "$W2_REPORT" 'q_t_alert_family.py:12:1: E501 W2 alert-family Ruff detail'
+contains "$W2_REPORT" 'q_t_probability_calibration.py:22: error: W2 calibration mypy detail'
+contains "$W2_REPORT" 'q_t_scaling.py:23: error: W2 scaling mypy detail'
+contains "$W2_REPORT" 'tests/test_q_t_alert_family.py::test_w2_alert_family_failure'
+contains "$W2_REPORT" 'tests/test_q_t_onset_observability.py::test_w2_onset_failure'
+contains "$W2_REPORT" 'tests/test_q_t_probability_calibration.py::test_w2_calibration_failure'
+contains "$W2_REPORT" 'tests/test_surge_evaluation.py::test_w2_surge_failure'
+not_contains "$W2_REPORT" 'early_warning_threshold.py'
+not_contains "$W2_REPORT" 'qt_actionability_scorecard.py'
+not_contains "$W2_REPORT" 'trading_execution.py'
+not_contains "$W2_REPORT" 'binance/spot.py'
+not_contains "$W2_REPORT" 'test_early_warning_threshold.py::'
+not_contains "$W2_REPORT" 'test_qt_actionability_scorecard.py::'
+not_contains "$W2_REPORT" 'test_trading_execution.py::'
+not_contains "$W2_REPORT" 'test_binance_spot_adapter.py::'
+not_contains "$W2_REPORT" 'q_t_onset_observability.py'
+contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED onset mypy detail'
+contains "$W2_LOCAL_DIR/vm_test.log" 'test_w1_threshold_failure'
+W2_BLOB_AFTER="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
+[[ "$W1_BLOB_BEFORE" == "$W2_BLOB_AFTER" ]] || fail 'W2 scope-filter append changed Result 1 counterpart blob'
+
+# 4. A W1 failure is recorded independently of invocation-level status.
 new_fixture fail new
 ROOT="$TMP_ROOT/fail"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
