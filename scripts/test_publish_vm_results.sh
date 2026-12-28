@@ -247,9 +247,6 @@ STAGE_W2_SCOPED_RUFF=FAIL
 W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py
 W2_SCOPED_RUFF_EXIT_CODE=1
 STAGE_W1_BASELINE_CAPTURE=PASS
-W1_BASELINE_CAPTURE_STATUS=PASS
-W1_BASELINE_FAILURE_COUNT=1
-W1_BASELINE_NEW_FAILURE_COUNT=0
 FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
 FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1
 FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0
@@ -273,9 +270,6 @@ STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS
 STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS
 STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS
 STAGE_W2_BASELINE_CAPTURE=PASS
-W2_BASELINE_CAPTURE_STATUS=PASS
-W2_BASELINE_FAILURE_COUNT=1
-W2_BASELINE_NEW_FAILURE_COUNT=0
 W2_MODULE_ALERT_FAMILY_COMMAND=pytest tests/test_q_t_alert_family.py
 W2_MODULE_ALERT_FAMILY_EXIT_CODE=0
 W2_MODULE_ALERT_FAMILY_COLLECTED=2
@@ -767,6 +761,12 @@ if [[ -f "$AGENTS_FILE" ]]; then
   if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then fail 'owner command contains tmux-terminating directive'; fi
   contains "$TMP_ROOT/owner-command.txt" 'git show "origin/$HARNESS_BRANCH:scripts/publish_vm_results.sh"'
   contains "$TMP_ROOT/owner-command.txt" 'git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh"'
+  contains "$TMP_ROOT/owner-command.txt" 'git show "origin/$HARNESS_BRANCH:scripts/run_tests_w2_scoped.sh"'
+  contains "$TMP_ROOT/owner-command.txt" 'git show "origin/$HARNESS_BRANCH:scripts/test_run_tests_w2_scoped.sh"'
+  contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh"'
+  contains "$TMP_ROOT/owner-command.txt" 'VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH'
+  contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA="$W2_EXPECTED_SHA"'
+  contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
   contains "$TMP_ROOT/owner-command.txt" '--worker W1'
   contains "$TMP_ROOT/owner-command.txt" '--worker W2'
   contains "$TMP_ROOT/owner-command.txt" 'RESULTS_PUBLISH_W1_EXIT=$?'
@@ -776,7 +776,8 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'cat "$PRECHECK_STAGE_LOG"'
   contains "$TMP_ROOT/owner-command.txt" '===== PRECHECK_STAGE=%s EXIT_CODE=%s COMMAND='
   contains "$TMP_ROOT/owner-command.txt" 'Publisher precheck diagnostics retained at %s'
-  [[ "$(grep -Fc 'if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"' "$TMP_ROOT/owner-command.txt")" -eq 1 ]] || fail 'owner command must run vm_test once'
+  contains "$TMP_ROOT/owner-command.txt" 'if "${VM_TEST_ENV[@]}" bash "$VM_TEST_PATH" --no-merge "${VM_BRANCHES[@]}"'
+  [[ "$(grep -Fc 'if "${VM_TEST_ENV[@]}" bash "$VM_TEST_PATH" --no-merge "${VM_BRANCHES[@]}"' "$TMP_ROOT/owner-command.txt")" -eq 1 ]] || fail 'owner command must run candidate vm_test once'
 fi
 if [[ -f "$AGENTS_FILE" ]]; then
   awk '/^S0 SYNC\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
