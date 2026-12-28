@@ -377,7 +377,7 @@ def test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts() -> N
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
     ] == 1
-    assert metrics.non_target_or_censored_episode_count_by_variant.get(
+    assert report.non_target_or_censored_episode_count_by_variant.get(
         ("1h", "fixed_15m"), 0
     ) == 0
 
