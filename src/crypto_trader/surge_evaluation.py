@@ -2550,14 +2550,16 @@ def _surge_target_interval_context(
     definite_rows = [
         row for row in target_rows
         if (
-            row.target_touch_upper_bound_at is not None
+            row.outcome_start_at is not None
+            and row.target_touch_upper_bound_at is not None
             and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
         )
     ]
     ambiguous_rows = [
         row for row in target_rows
         if (
-            row.target_touch_lower_bound_at is not None
+            row.outcome_start_at is not None
+            and row.target_touch_lower_bound_at is not None
             and row.target_touch_upper_bound_at is not None
             and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
             < row.target_touch_upper_bound_at
