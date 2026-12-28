@@ -313,6 +313,60 @@ ALL_BRANCHES=FAIL
 LOG
 }
 
+
+write_w2_scoped_mypy_diagnostics_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited W1 baseline
+FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited W2 baseline
+2 failed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited W1 baseline
+1 failed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w2/sample-branch =====
+EXPECTED=$w2sha
+ACTUAL=$w2sha
+W2_MAIN_SHA=$main_sha
+W2_EXPECTED_SHA=$w2sha
+STAGE_W2_RUNNER_OVERRIDE_PROBE=PASS
+RUN_STAGE=W2_SCOPED_MYPY COMMAND=mypy src/crypto_trader/q_t_alert_family.py src/crypto_trader/q_t_onset_observability.py src/crypto_trader/q_t_probability_calibration.py src/crypto_trader/q_t_scaling.py src/crypto_trader/surge_evaluation.py
+src/crypto_trader/q_t_alert_family.py:41: error: W2 scoped alert-family diagnostic [arg-type]
+src/crypto_trader/q_t_probability_calibration.py:72: error: W2 scoped calibration diagnostic [arg-type]
+src/crypto_trader/q_t_scaling.py:93: error: W2 scoped scaling diagnostic [arg-type]
+src/crypto_trader/q_t_onset_observability.py:24: error: SHARED scoped onset diagnostic [arg-type]
+RUN_STAGE_EXIT=W2_SCOPED_MYPY EXIT_CODE=1
+STAGE_W2_SCOPED_MYPY=FAIL
+STAGE_W2_SCOPED_MYPY_DETAIL=exit_code:1
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited W2 baseline
+1 failed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $main_sha (exit 1)
+FAIL: w1/sample-branch at $w1sha (exit 1)
+FAIL: w2/sample-branch at $w2sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
@@ -458,6 +512,42 @@ contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED onset mypy detail'
 contains "$W2_LOCAL_DIR/vm_test.log" 'test_w1_threshold_failure'
 W2_BLOB_AFTER="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 [[ "$W1_BLOB_BEFORE" == "$W2_BLOB_AFTER" ]] || fail 'W2 scope-filter append changed Result 1 counterpart blob'
+
+# 3b. W2-scoped mypy diagnostics are captured from the exact RUN_STAGE output.
+#     W2-owned diagnostics belong only in Result 2; the shared onset source is
+#     omitted under the explicit SHARED policy and remains in the local log.
+new_fixture w2-scoped-mypy-diagnostics new
+ROOT="$TMP_ROOT/w2-scoped-mypy-diagnostics"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_w2_scoped_mypy_diagnostics_log "$ROOT/vm_test.log" "$MAIN_SHA"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-scoped-mypy.out"
+contains "$ROOT/w1-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W1_REPORT="$ROOT/owner/VM Result 1.txt"
+W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
+contains "$W1_REPORT" 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py'
+not_contains "$W1_REPORT" 'W2_SCOPED_MYPY'
+not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
+not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
+not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
+not_contains "$W1_REPORT" 'SHARED scoped onset diagnostic'
+run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-scoped-mypy.out"
+contains "$ROOT/w2-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W2_REPORT="$ROOT/owner/VM Result 2.txt"
+W2_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w2-scoped-mypy.out" | tail -n 1)"
+contains "$W2_REPORT" 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py'
+contains "$W2_REPORT" 'STAGE_W2_SCOPED_MYPY=FAIL'
+contains "$W2_REPORT" 'STAGE_W2_SCOPED_MYPY_DETAIL=exit_code:1'
+contains "$W2_REPORT" 'RUN_STAGE_COMMAND_W2_SCOPED_MYPY=mypy src/crypto_trader/q_t_alert_family.py'
+contains "$W2_REPORT" 'RUN_STAGE_EXIT_CODE_W2_SCOPED_MYPY=1'
+contains "$W2_REPORT" 'q_t_alert_family.py:41: error: W2 scoped alert-family diagnostic'
+contains "$W2_REPORT" 'q_t_probability_calibration.py:72: error: W2 scoped calibration diagnostic'
+contains "$W2_REPORT" 'q_t_scaling.py:93: error: W2 scoped scaling diagnostic'
+not_contains "$W2_REPORT" 'SHARED scoped onset diagnostic'
+not_contains "$W2_REPORT" 'trading_execution.py'
+[[ "$W1_BLOB_BEFORE" == "$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')" ]] || fail 'W2 scoped mypy append changed Result 1 counterpart blob'
+contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED scoped onset diagnostic'
 
 # 4. A worker's full-suite failures identical to main are a clean comparison.
 new_fixture comparison-pass new
