@@ -203,7 +203,13 @@ SHELL_CHECK_STATUS="PASS"
 PUBLISHER_READY="1"
 PUBLISHER_PATH="scripts/publish_vm_results.sh"
 PUBLISHER_HARNESS_PATH="scripts/test_publish_vm_results.sh"
+VM_TEST_PATH="scripts/vm_test.sh"
+CANDIDATE_W2_RUNNER_PATH="scripts/run_tests_w2_scoped.sh"
+CANDIDATE_W2_RUNNER_HARNESS_PATH="scripts/test_run_tests_w2_scoped.sh"
 CANDIDATE_PUBLISHER_ROOT=""
+W2_MAIN_SHA=""
+W2_EXPECTED_SHA=""
+W2_PIN_STATUS="NOT_RUN"
 RESULTS_PUBLISH_W1_EXIT="NOT_RUN"
 RESULTS_PUBLISH_W2_EXIT="NOT_RUN"
 VM_TEST_EXIT="NOT_RUN"
@@ -247,6 +253,8 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
      git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null &&
      git cat-file -e "origin/$HARNESS_BRANCH:scripts/run_tests.sh" 2>/dev/null &&
      git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_run_tests_fail_closed.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/run_tests_w2_scoped.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_run_tests_w2_scoped.sh" 2>/dev/null &&
      git cat-file -e "origin/$HARNESS_BRANCH:scripts/vm_test.sh" 2>/dev/null; then
     CANDIDATE_PUBLISHER_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/candidate-vm-publisher.XXXXXX")"
     if mkdir -p "$CANDIDATE_PUBLISHER_ROOT/scripts" &&
@@ -254,12 +262,17 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
        git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh" &&
        git show "origin/$HARNESS_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests.sh" &&
        git show "origin/$HARNESS_BRANCH:scripts/test_run_tests_fail_closed.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_fail_closed.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/run_tests_w2_scoped.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests_w2_scoped.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/test_run_tests_w2_scoped.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_w2_scoped.sh" &&
        git show "origin/$HARNESS_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh" &&
        git show "origin/$HARNESS_BRANCH:AGENTS.md" > "$CANDIDATE_PUBLISHER_ROOT/AGENTS.md"; then
       PUBLISHER_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/publish_vm_results.sh"
       PUBLISHER_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh"
       CANDIDATE_RUN_TESTS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests.sh"
       CANDIDATE_FAIL_CLOSED_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_fail_closed.sh"
+      CANDIDATE_W2_RUNNER_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests_w2_scoped.sh"
+      CANDIDATE_W2_RUNNER_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_w2_scoped.sh"
+      VM_TEST_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh"
       printf 'PUBLISHER_SOURCE=active_w1_candidate:%s\n' "$HARNESS_BRANCH"
       printf 'RUNNER_HARNESS_SOURCE=active_w1_candidate:%s\n' "$HARNESS_BRANCH"
     else
@@ -274,7 +287,33 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
 
   : > "$PRECHECK_LOG"
   : > "$PRECHECK_DETAIL_LOG"
-  printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
+  if [[ "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]] &&
+     git fetch --no-tags origin \
+       +refs/heads/main:refs/remotes/origin/main \
+       +refs/heads/w2/qt-evaluator-post-collection-fixes-20261228:refs/remotes/origin/w2/qt-evaluator-post-collection-fixes-20261228; then
+    W2_MAIN_SHA="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null)"
+    W2_EXPECTED_SHA="$(git rev-parse --verify 'refs/remotes/origin/w2/qt-evaluator-post-collection-fixes-20261228^{commit}' 2>/dev/null)"
+    if [[ "$W2_MAIN_SHA" == "$MAIN_SHA" && "$W2_EXPECTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+      W2_PIN_STATUS="PASS"
+      printf 'W2_MAIN_SHA=%s\\nW2_EXPECTED_SHA=%s\\n' "$W2_MAIN_SHA" "$W2_EXPECTED_SHA"
+    else
+      W2_PIN_STATUS="FAIL:ref_sha_mismatch"
+      SHELL_CHECK_STATUS="FAIL"
+    fi
+  elif [[ "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]]; then
+    W2_PIN_STATUS="FAIL:remote_ref_fetch_failed"
+    SHELL_CHECK_STATUS="FAIL"
+  else
+    W2_PIN_STATUS="SKIP:w2_branch_not_selected"
+  fi
+  printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\\n' >> "$PRECHECK_LOG"
+  if [[ "$W2_PIN_STATUS" == PASS ]]; then
+    printf 'PUBLISHER_PRECHECK_STAGE_W2_SHA_PINS=PASS\\n' >> "$PRECHECK_LOG"
+  elif [[ "$W2_PIN_STATUS" == SKIP:* ]]; then
+    printf 'PUBLISHER_PRECHECK_STAGE_W2_SHA_PINS=SKIP:%s\\n' "${W2_PIN_STATUS#SKIP:}" >> "$PRECHECK_LOG"
+  else
+    printf 'PUBLISHER_PRECHECK_STAGE_W2_SHA_PINS=FAIL:%s\\n' "${W2_PIN_STATUS#FAIL:}" >> "$PRECHECK_LOG"
+  fi
   if [[ "$W1_SELECTED_BRANCH_COUNT" -eq 1 && "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]]; then
     printf 'PUBLISHER_PRECHECK_STAGE_VM_BRANCH_ARGUMENTS=PASS:main=1,w1=1,w2=1\n' >> "$PRECHECK_LOG"
   else
@@ -322,6 +361,10 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   run_precheck BASH_N_CANDIDATE_RUN_TESTS bash -n "$CANDIDATE_RUN_TESTS_PATH"
   run_precheck BASH_N_CANDIDATE_FAIL_CLOSED_HARNESS bash -n "$CANDIDATE_FAIL_CLOSED_HARNESS_PATH"
   run_precheck CANDIDATE_FAIL_CLOSED_HARNESS bash "$CANDIDATE_FAIL_CLOSED_HARNESS_PATH"
+  run_precheck BASH_N_CANDIDATE_W2_RUNNER bash -n "$CANDIDATE_W2_RUNNER_PATH"
+  run_precheck BASH_N_CANDIDATE_W2_RUNNER_HARNESS bash -n "$CANDIDATE_W2_RUNNER_HARNESS_PATH"
+  run_precheck CANDIDATE_W2_RUNNER_HARNESS bash "$CANDIDATE_W2_RUNNER_HARNESS_PATH"
+  run_precheck BASH_N_CANDIDATE_VM_TEST bash -n "$VM_TEST_PATH"
   run_precheck BASH_N_PUBLISHER bash -n "$PUBLISHER_PATH"
   run_precheck BASH_N_PUBLISHER_HARNESS bash -n "$PUBLISHER_HARNESS_PATH"
   run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
@@ -329,10 +372,14 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
 
   # Never let test-only runner overrides from an earlier tmux command
   # replace the exact branch-local runner in this owner validation.
-  unset VM_MAIN_RUNNER_OVERRIDE VM_BRANCH_RUNNER_OVERRIDE
-  VM_COMMAND="bash scripts/vm_test.sh --no-merge ${VM_BRANCHES[*]}"
+  unset VM_MAIN_RUNNER_OVERRIDE VM_BRANCH_RUNNER_OVERRIDE VM_W2_RUNNER_OVERRIDE
+  VM_COMMAND="bash $VM_TEST_PATH --no-merge ${VM_BRANCHES[*]}"
+  VM_TEST_ENV=()
+  if [[ "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]]; then
+    VM_TEST_ENV=(env "W2_MAIN_SHA=$W2_MAIN_SHA" "W2_EXPECTED_SHA=$W2_EXPECTED_SHA" "VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH")
+  fi
   if [[ "$SHELL_CHECK_STATUS" == "PASS" && "$PUBLISHER_READY" == "1" ]]; then
-    if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
+    if "${VM_TEST_ENV[@]}" bash "$VM_TEST_PATH" --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
       VM_TEST_EXIT=0
     else
       VM_TEST_EXIT=$?
