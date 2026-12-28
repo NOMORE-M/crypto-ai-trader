@@ -253,6 +253,7 @@ MAIN_SHA="$(cat "$ROOT/main.sha")"
 write_scoped_log "$ROOT/vm_test.log" "$MAIN_SHA"
 run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-scope.out"
 contains "$ROOT/w1-scope.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
 W1_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w1-scope.out" | tail -n 1)"
 contains "$W1_REPORT" 'DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist'
@@ -283,6 +284,7 @@ contains "$W1_LOCAL_DIR/vm_test.log" 'test_w2_surge_failure'
 W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-scope.out"
 contains "$ROOT/w2-scope.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
 W2_REPORT="$ROOT/owner/VM Result 2.txt"
 W2_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w2-scope.out" | tail -n 1)"
 contains "$W2_REPORT" 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation'
