@@ -147,12 +147,15 @@ S0 SYNC. `git fetch`, then fetch `origin/vm-results`. Read this file,
    `docs/coordination/CONTINUE.md` (the current cross-worker queue and
    resume point), the README status blocks, your coordination file, the
    other worker's coordination file, and handoffs addressed to you. Read
-   only your own VM report: Worker 1 reads
-   `origin/vm-results:"VM Results W1.txt"`; Worker 2 reads
-   `origin/vm-results:"VM Results W2.txt"`. Never inspect,
-   consume, copy or depend on the other worker's report. If the report
-   branch/file cannot be fetched, evidence is UNAVAILABLE; do not invent or
-   infer a PASS. Accept a branch result only when its exact branch name
+   only your own VM report. Worker 1 runs
+   `git fetch origin vm-results && git show origin/vm-results:'VM Result 1.txt'`;
+   Worker 2 runs
+   `git fetch origin vm-results && git show origin/vm-results:'VM Result 2.txt'`.
+   These singular numbered filenames are the active published paths. The
+   old plural `VM Results W1.txt` / `VM Results W2.txt` names are legacy
+   migration sources only. Never inspect, consume, copy or depend on the
+   other worker's report. If your report branch/file cannot be fetched,
+   evidence is UNAVAILABLE; do not invent or infer a PASS. Accept a branch result only when its exact branch name
    matches your active branch, EXPECTED_SHA equals ACTUAL_SHA and the
    current remote branch head, FINAL_BRANCH_RESULT=PASS,
    ALL_STAGES=PASS and the relevant run's precheck/VM command succeeded.
