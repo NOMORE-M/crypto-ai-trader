@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_CEILING
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal
@@ -135,7 +135,7 @@ class CompleteFillIntentEvidence:
         def utc(value: datetime, name: str) -> datetime:
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ScorecardError(f"{name}_must_be_timezone_aware")
-            return value.astimezone(timezone.utc)
+            return value.astimezone(UTC)
 
         lower = utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
         upper = utc(self.target_touch_upper_bound_at, "target_touch_upper_bound_at")
@@ -749,6 +749,10 @@ def build_candidate_quality_frontier(
         family_false_alert,
         after_cost_outcomes,
         complete_fill_intent_evidence,
+    )
+    required_onsets = (
+        QTTargetOnsetType.OPEN_THROUGH_TARGET,
+        QTTargetOnsetType.INTRABAR_TARGET_TOUCH,
     )
 
     definite_events = sum(

@@ -6,15 +6,16 @@ fit a model, fit calibration, change forecasts, or expose a production decision.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from math import ceil, sqrt
 from random import Random
 from statistics import median
 from types import MappingProxyType
-from typing import Literal, Mapping, Sequence
+from typing import Literal
 
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
@@ -167,9 +168,18 @@ class EarlyWarningScoreRow:
             None,
         ):
             raise ValueError("Unsupported four-state outcome.")
-        if self.outcome_state is None and self.outcome_exclusion_reason != "target_touch_time_overlaps_tau_boundary":
-            raise ValueError("A missing four-state value requires an explicit tau-boundary exclusion.")
-        if self.outcome_state is not None and self.outcome_exclusion_reason is not None:
+        if (
+            self.outcome_state is None
+            and self.outcome_exclusion_reason
+            != "target_touch_time_overlaps_tau_boundary"
+        ):
+            raise ValueError(
+                "A missing four-state value requires an explicit tau-boundary exclusion."
+            )
+        if (
+            self.outcome_state is not None
+            and self.outcome_exclusion_reason is not None
+        ):
             raise ValueError("Labelled four-state rows cannot carry an outcome exclusion reason.")
         feature_as_of = _aware_utc(self.feature_as_of, "feature_as_of")
         feature_available_at = _aware_utc(
@@ -191,16 +201,27 @@ class EarlyWarningScoreRow:
         upper_value = self.target_touch_upper_bound_at
         if lower_value is None:
             if self.target_touch_at is not None:
-                raise ValueError("target_touch_at cannot stand in for a missing interval lower bound.")
+                raise ValueError(
+                    "target_touch_at cannot stand in for a missing interval lower bound."
+                )
         else:
             if upper_value is None:
-                raise ValueError("Both target-touch interval bounds must be supplied together.")
+                raise ValueError(
+                    "Both target-touch interval bounds must be supplied together."
+                )
             lower = _aware_utc(lower_value, "target_touch_lower_bound_at")
             upper = _aware_utc(upper_value, "target_touch_upper_bound_at")
             if lower < self.outcome_start_at or lower > upper:
-                raise ValueError("Target-touch interval must be ordered and after outcome_start_at.")
-            if self.target_touch_at is not None and _aware_utc(self.target_touch_at, "target_touch_at") != upper:
-                raise ValueError("target_touch_at is the backward-compatible upper-bound alias.")
+                raise ValueError(
+                    "Target-touch interval must be ordered and after outcome_start_at."
+                )
+            if (
+                self.target_touch_at is not None
+                and _aware_utc(self.target_touch_at, "target_touch_at") != upper
+            ):
+                raise ValueError(
+                    "target_touch_at is the backward-compatible upper-bound alias."
+                )
             object.__setattr__(self, "target_touch_lower_bound_at", lower)
             object.__setattr__(self, "target_touch_upper_bound_at", upper)
             object.__setattr__(self, "target_touch_at", upper)
@@ -234,7 +255,9 @@ class EarlyWarningScoreRow:
                 < self.target_touch_upper_bound_at
             )
         ):
-            raise ValueError("Tau-boundary exclusions must contain a straddling target-touch interval.")
+            raise ValueError(
+                "Tau-boundary exclusions must contain a straddling target-touch interval."
+            )
         if self.forecast_available_at is not None:
             forecast_available_at = _aware_utc(
                 self.forecast_available_at, "forecast_available_at"
@@ -426,7 +449,7 @@ def _aware_utc(value: datetime, name: str) -> datetime:
         or value.utcoffset() is None
     ):
         raise ValueError(f"{name} must be timezone-aware.")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 def _validate_rows(
@@ -672,7 +695,11 @@ def _score_one_episode(
         and evidence.entry_fill_available_at < target_lower
         and evidence.entry_unit_value <= evidence.maximum_entry_unit_cost
     )
-    entry_eq = evidence.entry_low_quality if entry_evidence_complete and evidence is not None else None
+    entry_eq = (
+        evidence.entry_low_quality
+        if entry_evidence_complete and evidence is not None
+        else None
+    )
     actionable = bool(entry_eq is not None and entry_eq < ACTIONABLE_ENTRY_EQ_LIMIT)
     cost_complete = bool(first_warning is not None and first_warning.cost_complete)
     net_return = (
@@ -1100,7 +1127,11 @@ def _select_tied_operating_point(
     if len(tied) == 1:
         return tied[0]
     if all(item.actionable_entry_recall is not None for item in tied):
-        best_actionable_recall = max(item.actionable_entry_recall for item in tied if item.actionable_entry_recall is not None)
+        best_actionable_recall = max(
+            item.actionable_entry_recall
+            for item in tied
+            if item.actionable_entry_recall is not None
+        )
         tied = [item for item in tied if item.actionable_entry_recall == best_actionable_recall]
     if len(tied) == 1:
         return tied[0]
@@ -1188,8 +1219,16 @@ def _rows_fingerprint(rows: Sequence[EarlyWarningScoreRow]) -> str:
             row.feature_as_of.isoformat(), row.feature_available_at.isoformat(),
             row.outcome_start_at.isoformat(), row.outcome_state,
             row.target_touch_at.isoformat() if row.target_touch_at else None,
-            row.target_touch_lower_bound_at.isoformat() if row.target_touch_lower_bound_at else None,
-            row.target_touch_upper_bound_at.isoformat() if row.target_touch_upper_bound_at else None,
+            (
+                row.target_touch_lower_bound_at.isoformat()
+                if row.target_touch_lower_bound_at
+                else None
+            ),
+            (
+                row.target_touch_upper_bound_at.isoformat()
+                if row.target_touch_upper_bound_at
+                else None
+            ),
             row.outcome_exclusion_reason,
             row.forecast_available_at.isoformat() if row.forecast_available_at else None,
             probability_values, evidence_values,

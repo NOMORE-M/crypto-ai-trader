@@ -71,6 +71,9 @@ case "$name" in
             *"qt_actionability_scorecard.py"*)
                 exit_code="${STUB_SCORECARD_RUFF_EXIT:-0}"
                 ;;
+            *"early_warning_threshold.py"*)
+                exit_code="${STUB_THRESHOLD_RUFF_EXIT:-0}"
+                ;;
             *"quote_pilot_report.py"*)
                 exit_code="${STUB_QUOTE_RUFF_EXIT:-0}"
                 ;;
@@ -129,6 +132,7 @@ run_case() {
         STUB_REPO_RUFF_EXIT="$repo_ruff" \
         STUB_MYPY_EXIT="$mypy_status" \
         STUB_SCORECARD_MYPY_EXIT="${7:-0}" \
+        STUB_THRESHOLD_RUFF_EXIT="${8:-0}" \
         STUB_FULL_PYTEST_EXIT="$full_pytest" \
         STUB_QUOTE_RUFF_EXIT="$quote_ruff" \
         STUB_QUOTE_PYTEST_EXIT="$quote_pytest" \
@@ -252,4 +256,16 @@ assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
 assert_log_contains "$CASE_LOG" "mypy scripts/qt_actionability_scorecard.py"
 assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.py"
 
-printf 'PASS: run_tests.sh fail-closed regression harness (8 status scenarios + branch-runner wrapper contract)\n'
+
+# 9. The threshold source and its synthetic fixtures receive a dedicated
+#    changed-file Ruff gate independent of unrelated repository lint debt.
+make_case "threshold-ruff-fails" "absent" "present"
+run_case 0 0 0 0 0 no 0 9
+[[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_ruff_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py"
+printf 'PASS: run_tests.sh fail-closed regression harness (9 status scenarios + branch-runner wrapper contract)\n'

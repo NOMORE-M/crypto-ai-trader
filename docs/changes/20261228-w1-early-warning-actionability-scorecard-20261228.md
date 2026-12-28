@@ -11,3 +11,8 @@
 - Repair synthetic threshold fixtures and Decimal duration/metrics typing without weakening production interval, evidence or censoring guards.
 - Add synthetic contract regressions for warning/actionability separation, R(m), frozen-baseline no-loss policy, missing/expired intent and late residual slices.
 - VMware owner validation pending; no market results, candidate selection or empirical performance claim.
+
+- Add a per-test root-cause inventory for all 41 pre-repair early-warning threshold failures.
+- Add targeted `THRESHOLD_RUFF`; preserve independent `SCORECARD_RUFF`, `SCORECARD_MYPY` and `SCORECARD_PYTEST` stages, with fail-closed synthetic harness coverage.
+- Correct the scorecard onset dependency's undefined Decimal `_ONE` constant and normalize its imports.
+- Add PR #521's required pending entry to `docs/CHANGE_HISTORY.md`; GitHub will populate merge metadata only after merge.

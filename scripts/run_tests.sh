@@ -56,6 +56,7 @@ if ! cd -- "$REPO_ROOT"; then
     for stage in REPOSITORY_RUFF MYPY FULL_PYTEST RUNNER_FAIL_CLOSED_REGRESSION; do
         record_stage "$stage" "FAIL" "repository_root_unavailable"
     done
+    record_stage "THRESHOLD_RUFF" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_RUFF" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_MYPY" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_PYTEST" "SKIP" "repository_root_unavailable"
@@ -128,6 +129,8 @@ if [[ -f "$REPO_ROOT/scripts/test_run_tests_fail_closed.sh" ]]; then
 else
     record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_on_this_ref"
 fi
+
+run_stage "THRESHOLD_RUFF" "ruff" ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py
 
 if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
     run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
