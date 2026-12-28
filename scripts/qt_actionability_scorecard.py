@@ -1107,6 +1107,13 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
     point_false_rate = item.family_false_alert.point_false_episodes_per_day
     if point_false_rate is None:
         raise ScorecardError("family_point_false_rate_not_evaluable")
+    lead_curve = tuple(
+        -_required_metric(
+            metrics.warning_recall_by_minimum_lead[f"{minutes}m"],
+            f"warning_recall_{minutes}m",
+        )
+        for minutes in MINIMUM_LEAD_MINUTES
+    )
     return (
         -actionable,
         eq_p50,
@@ -1115,6 +1122,7 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
         -lead_p50,
         -lead_p75,
         -lead_p90,
+        *lead_curve,
         -cost_coverage,
         -after_cost_coverage,
         -median_after_cost,
