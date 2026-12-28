@@ -312,6 +312,20 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
         "$run_stage_name" "${RUN_COLLECTED[$run_key]:-unknown}" "${RUN_PASSED[$run_key]:-unknown}" \
         "${RUN_FAILED[$run_key]:-unknown}" "${RUN_SKIPPED[$run_key]:-unknown}" "${RUN_ERRORS[$run_key]:-unknown}"
     fi
+    if [[ "$WORKER" == "W2" ]]; then
+      case "$run_stage_name" in
+        W2_FOCUSED_ALERT_FAMILY) module_key="ALERT_FAMILY" ;;
+        W2_FOCUSED_ONSET_OBSERVABILITY) module_key="ONSET_OBSERVABILITY" ;;
+        W2_FOCUSED_PROBABILITY_CALIBRATION) module_key="PROBABILITY_CALIBRATION" ;;
+        W2_FOCUSED_SURGE_EVALUATION) module_key="SURGE_EVALUATION" ;;
+        *) module_key="" ;;
+      esac
+      if [[ -n "$module_key" ]]; then
+        printf 'W2_MODULE_%s_COLLECTED=%s\n' "$module_key" "${RUN_COLLECTED[$run_key]:-unknown}"
+        printf 'W2_MODULE_%s_PASSED=%s\n' "$module_key" "${RUN_PASSED[$run_key]:-unknown}"
+        printf 'W2_MODULE_%s_FAILED=%s\n' "$module_key" "${RUN_FAILED[$run_key]:-unknown}"
+      fi
+    fi
   done
   printf 'STAGE_EXECUTION_EVIDENCE_END\n'
   if [[ -n "${DIAG[$SELECTED]:-}" ]]; then printf 'DIAGNOSTICS_BEGIN\n%sDIAGNOSTICS_END\n' "${DIAG[$SELECTED]}"; else printf 'DIAGNOSTICS=none_selected_from_log\n'; fi
