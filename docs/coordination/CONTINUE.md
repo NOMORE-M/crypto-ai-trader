@@ -108,19 +108,19 @@ One active W1 implementation branch at a time. Do not start the next item before
 
 ### ACTIVE: #514 / draft PR #519 — Q_t evaluator regressions
 
-- Live refs refreshed 29 Dec 2026: main `2c2230995f707df90265e956bc8b474a294054f2`; W1 PR #521 `7bc467c8933031b9e641325aaa9aacb21d7b5ff8` (137 ahead / 0 behind); refresh W2 PR #519's exact head from Git; `vm-results` `63712d01a602e238f4623224c2e6e2d1e8716307`. W2 source/test blobs are unchanged since code-tested head `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`.
-- Latest W2-only Result 2 is run `20261228T143253Z-1205952`: publisher integration harness precheck FAIL (exit 1), VM invocation exit 126, `BRANCH=RUN_NOT_STARTED`; no W2 branch tests ran and no SHA was tested. The report does not expose the harness diagnostic or candidate W1 SHA.
-- `docs/coordination/W2.md` now contains a fail-closed exact-ref preflight that fetches and exports `W2_MAIN_SHA` and `W2_EXPECTED_SHA` from remote-tracking refs. The 13:51 retry failure was a missing `W2_EXPECTED_SHA` export. This pin block does not invoke the wrapper.
-- W1 runner integration is still needed: its Section 5 clears generic runner overrides, while `vm_test.sh` applies `VM_BRANCH_RUNNER_OVERRIDE` to every non-main worker branch. A W2-only wrapper cannot be safely applied to a combined W1+W2 batch through that generic override. W1 must add a W2-specific hook or a separate main+W2 invocation before scoped evidence can be published.
-- Last started W2 branch run is `20261228T135217Z-1188690` on exact W2 SHA `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`: 21 W2 baseline failures / 0 new W2 failure names, but repository Ruff/mypy/full pytest FAIL. No W2 scoped Ruff/mypy or individually counted focused pytest stages were published.
-- W1 #521's current candidate `ff094352ed32c0a41453983c2aed3c022db62e41` contains the numbered-report publisher and a one-time archive/import path for the old plural report filenames; its AGENTS S0 paths now use the actual numbered files. These candidate changes remain unvalidated at that exact head. The 14:32 W2 report does not prove that it tested current W1 head. The live report tree already contains exactly `VM Result 1.txt` and `VM Result 2.txt`; no manual rename is required.
-- H-W2-to-W1-024 remains the coordination record for the report-path problem; its original manual-migration suggestion is superseded by W1's candidate built-in migration. Do not mutate `vm-results` or edit W1-owned scripts.
-- Once W1 has a passing current-head candidate publisher/fail-closed precheck, run the fresh exact-head owner command from W1 AGENTS. W2 acceptance requires changed-path Ruff on all nine W2 Python paths, mypy on five W2 source modules, four individually counted focused pytest modules, repository full pytest and same-run worker-filtered baseline comparison. Require zero new W2 failure names, all W2 scoped gates PASS, and preserve global FAIL statuses.
-- Code/test scope remains five W2 evaluator/scaling source files and four W2 focused tests. Preserve forecast availability, tau-boundary interval censoring, STOP_FIRST precedence, physical `q_episode_id` identity and calibration partition separation. Do not edit W1-owned paths or `scripts/**`.
-- PR #519 remains OPEN / DRAFT; #514 is not accepted. Do not start #495/#507/#510/#484, merge, clean branches, fit models, select thresholds, add indicators or touch testnet/live paths.
+- Live refs checked 29 Dec 2026: main `2c2230995f707df90265e956bc8b474a294054f2`; W2 PR #519 branch `ab18371f27486922134753369cc98a512b4135a0`; W1 PR #521 branch `dcf171446a6d3855f7e2e83358b91e312b124c1c`; `vm-results` `c1c5b699516940147bc7323ab5dfc63a0ca994ea`. W2 implementation/test blobs remain unchanged from source-tested head `10c30fced4b8c4ed4b48b712f07329c9ae7d0440); run below tested exact W2 head `ab18371f27486922134753369cc98a512b4135a0`.
+- Latest W2-only report (consume Result 2 only): `20261228T170611Z-1238493`, UTC 17:06:11. Prechecks PASS; W2 exact SHA pins PASS; branch args PASS (`main=1,w1=1,w2=1)); scoped runner pin probe PASS; publisher, candidate fail-closed and W2 runner harnesses PASS. Branch EXPECTED=ACTUAL=current W2 head.
+- Scoped Ruff PASS (exit 0) on all nine changed W2 Python paths. Scoped mypy on the five source modules FAIL (exit 1, four errors); Result 2 records `ERRORS=4` but omits diagnostic lines. W1 PR #521 comment #8158048642 requests stage-local W2 diagnostic retention without cross-worker leakage. No W2 fix will be guessed without those messages.
+- Four separate focused tests PASS / exit 0: alert family 20/20, onset observability 26/26, probability calibration 21/21, surge evaluation 103/103 (170/170 total; 0 failed/skipped/errors).
+- Same-run worker-filtered full-pytest baseline comparison PASS: 21 W2 baseline failure names / 0 new. Full repo pytest 1,174 collected, 1,120 passed, 53 failed, 1 skipped, 0 errors (exit 1). Repository Ruff and mypy also FAIL; `FINAL_BRANCH_RESULT=FAIL`, `ALL_STAGES=FAIL`. No repository-green claim.
+- Read-only verification of W1 branch-specific invocation at `dcf171...`: W1 AGENTS Section 5 fetches exact refs and sets W2-specific `VM_W2_RUNNER_OVERRIDE`; `vm_test.sh` selects it only for `w2/*`, not W1; generic override is unset; W2 runner rechecks both SHA pins in its worktree. The 17:06 owner report confirms pin and dispatch probes PASS.
+- Contract audit found no missing invariant established from source/test review: coherent mutually exclusive early/late/stop/no-event states, stop-first collision handling, actual forecast availability timestamps, conservative interval lower-bound lead and tau-boundary censoring, and incomplete horizons excluded rather than classified no-event. Synthetic tests cover the simplex, delayed availability, incomplete horizons and censored boundary cases.
+- Shared onset-observability source remains byte-identical on W1 and W2 (blob `e45049e6125f5a4fd01ea909696c4c63b41e8414`). W2 did not edit W1-owned scripts or AGENTS.
+- Next #514 action: recover scoped mypy diagnostics through W1 publisher path, fix only demonstrated W2-owned errors, then repeat scoped Ruff/mypy/four tests and same-run full-pytest comparison at the exact current W2 head. Keep #519 OPEN/DRAFT, #514 NOT ACCEPTED; do not start downstream work until the gate is met.
+
 ### NEXT: #495 — exact statistical-grid closeout
 
-After #519. PR #502's simulation artifact is merged, but #495 remains OPEN / NOT ACCEPTED. Verify exact source/test hashes, RNG seed, DGPs, 220 scenarios × 250 replications, report digest and paired 2k/10k sensitivities. Preserve every under-covered scenario (37/220) and the adverse symbol/cohort clustering result (50.4% coverage / 48.8% false-pass in that reported case). Explain unsupported dependence plainly. EWT/Fano stays PROVISIONAL, arbitrary dependence NOT_EVALUABLE and B=0.1/day unchanged. Do not tune the grid to hide adverse scenarios.
+After #519 is accepted. PR #502's simulation artifact is merged, but #495 remains OPEN / NOT ACCEPTED. Verify exact source/test hashes, RNG seed, DGPs, 220 scenarios × 250 replications, report digest and paired 2k/10k sensitivities. Preserve every under-covered scenario (37/220) and the adverse symbol/cohort clustering result (50.4% coverage / 48.8% false-pass in that reported case). Explain unsupported dependence plainly. EWT/Fano stays PROVISIONAL, arbitrary dependence NOT_EVALUABLE and B=0.1/day unchanged. Do not tune the grid to hide adverse scenarios.
 
 ### NEXT: #507 / existing PR #510 — partial LONG BUY protection recovery
 
@@ -133,16 +133,6 @@ After #495 and #507/#510. Ledger every attempt/disposition, including NULL/REJEC
 ### REMAINING W2 ORDER
 
 After #484: `#465 -> #467 -> #476 -> #462 -> #470 -> #477 -> #478 -> #481 -> #516 -> #515`.
-- #465 train-partition provenance; unblocks W1 #455.
-- #467 immutable point-in-time BBO quote snapshot/capacity identity.
-- #476 persistent BBO queue imbalance/liquidity context after #467; use a state-first diagnostic order, test QI only for incremental gain, and reject it if redundant. BBO is not full L2/OFI.
-- #462 structural support/resistance event candidates.
-- #470 relative-flow / feature-range candidates.
-- #477 time-of-week activity normalization.
-- #478 strictly lagged same-venue BTC/peer context.
-- #481 downside-shock competing-risk context.
-- #516 training-prevalence Brier Skill Score and fixed forecast-age landmark diagnostics; no flexible calibration or validation tuning without support.
-- #515 prequential calibration-drift monitoring using frozen metrics.
 
 One active W2 implementation branch at a time. Continue the queue automatically after each item meets full acceptance; do not start parallel branches or add indicators by default.
 
