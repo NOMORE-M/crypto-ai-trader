@@ -9,6 +9,18 @@ This file replaces every earlier version and every conflicting statement
 in the README or docs. Sections 1 to 7 are the operating rules. Sections 8
 onward are the work.
 
+## 0. PERSISTENT CONTINUATION — NO REPEATED PROMPTS
+
+`docs/coordination/CONTINUE.md` is the canonical cross-worker resume point and current W1/W2 queue. Read it at the start of every task and every continuation. It records active issues/branches, exact known refs, task order, dependencies, acceptance gates and the latest VMware evidence. Keep it updated whenever work changes state.
+
+When the owner says “continue”, “continue working” or equivalent, resume from current Git state. Do not ask the owner to restate the objective, paste an earlier task prompt, repeat a completed task, or manually forward instructions to either worker. Read the relevant issue body and latest research-lead comments, then continue the next unblocked item already recorded in Git.
+
+All new task requests, research decisions, scope changes and acceptance clarifications must be recorded in the relevant GitHub issue/PR and reflected in `docs/coordination/CONTINUE.md`. Do not make workers depend on chat-only instructions. The issue body holds the full technical task; the newest research-lead comment resolves task-specific changes; `CONTINUE.md` controls cross-worker sequencing. Historical snapshots in `docs/coordination/W1.md` and `W2.md` do not override newer GitHub evidence or the current ledger. The mission, safety and live-trading restrictions in this file always remain in force.
+
+The owner is not the task-prompt courier. The only recurring owner-side action is to run the VMware validation command when an exact code head is ready and local VM validation is required. The publisher records that run on the `vm-results` branch; each worker fetches and reads only its own report. Never ask the owner to paste the same VMware output into both worker chats. If publication fails, use the publisher's retained log/report and request only the missing evidence needed to restore publication.
+
+The research lead must refresh main, the ledger, active issues/PRs, branch comparisons, latest comments and `vm-results` reports before acting. Do not reuse stale SHAs or mark a task complete from a merged PR alone. Keep one active implementation branch per worker and move to the next queued task only when the current task's full acceptance gate is satisfied.
+
 ## 1. MISSION AND SCOPE
 
 MISSION: predict, while price is still LOW, that a sudden upward surge is
@@ -66,20 +78,22 @@ Until its stage lands, leave it alone and do not extend it.
 
 ## 2. WHO DOES WHAT
 
-THE OWNER DOES ONE THING: run the test command you give them (section 5)
-and paste the output into both worker chats. That is all.
+THE OWNER'S ONLY RECURRING LOCAL ACTION: run the exact VMware test
+command (section 5) when a new code head is ready for owner-VM validation.
+The publisher records the results on `origin/vm-results`; workers fetch
+their own reports. Do not ask the owner to paste results into worker chats
+or to repeat task instructions already recorded in Git.
 
 THE WORKERS DO EVERYTHING ELSE: code, tests, docs, PRs, labels, rebases,
 merges, branch deletion, issue comments, cleanup. The owner has confirmed
 that the workers can merge on their own. The owner never runs a merge or
-cleanup command. Never ask the owner to
-merge, click, change a GitHub setting, tag, approve, review, run a
-diagnostic, run a script other than the test command, or make a decision
-you can make yourself. Where you need an owner decision, choose the
-option most consistent with this file, record it under "Owner notes" in
-your coordination file, and keep going. Only the owner's words
-"enable live trading" can unlock live trading, and nothing here asks for
-them.
+cleanup command. Never ask the owner to merge, click, change a GitHub
+setting, tag, approve, review, run a diagnostic, run a script other than
+the exact VMware test command when needed, or make a decision you can make
+yourself. Where an owner decision is genuinely required, choose the option
+most consistent with this file, record it under "Owner notes" in your
+coordination file, and keep going. Only the owner's words "enable live
+trading" can unlock live trading, and nothing here asks for them.
 
 Hosted GitHub Actions are unusable (free-plan quota). They prove nothing.
 Tests run in the owner's VMware VM through `scripts/vm_test.sh`.
@@ -110,8 +124,10 @@ Rules that keep the lanes independent:
    may import their code that is already on main.
 2. No cross-worker approval gates a merge. Review is non-blocking (section
    9).
-3. Information crosses lanes through exactly three channels: code on main,
-   handoff files (fire and forget), and the VM results paste.
+3. Information crosses lanes through code on main, handoff files
+   (fire and forget), and the append-only `vm-results` Git branch. The
+   owner-pasted VM log is a fallback only when report publication is
+   unavailable; it is not the normal worker handoff.
 4. If you need something from the other lane, write a handoff
    (`docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md` with
    file:line, cause, impact, repro) and CONTINUE. Do not implement their
@@ -128,10 +144,12 @@ Rules that keep the lanes independent:
 ## 4. THE TASK LOOP (every task, in this order)
 
 S0 SYNC. `git fetch`, then fetch `origin/vm-results`. Read this file,
-   the README status blocks, your coordination file, the other worker's
-   coordination file, and handoffs addressed to you. Read only your own
-   VM report: Worker 1 reads `origin/vm-results:"VM Results W1.txt"`;
-   Worker 2 reads `origin/vm-results:"VM Results W2.txt"`. Never inspect,
+   `docs/coordination/CONTINUE.md` (the current cross-worker queue and
+   resume point), the README status blocks, your coordination file, the
+   other worker's coordination file, and handoffs addressed to you. Read
+   only your own VM report: Worker 1 reads
+   `origin/vm-results:"VM Results W1.txt"`; Worker 2 reads
+   `origin/vm-results:"VM Results W2.txt"`. Never inspect,
    consume, copy or depend on the other worker's report. If the report
    branch/file cannot be fetched, evidence is UNAVAILABLE; do not invent or
    infer a PASS. Accept a branch result only when its exact branch name
