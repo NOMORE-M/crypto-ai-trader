@@ -245,8 +245,10 @@ not_contains "$ROOT/owner/VM Result 2.txt" 'SCORECARD_MYPY'
 [[ "$(tree_names "$ROOT/owner" "$HEAD_W2")" == "$(printf '%s\n' 'VM Result 1.txt' 'VM Result 2.txt')" ]] || fail 'numbered report tree contains unexpected files'
 
 # 3. Mixed-lane full-suite diagnostics are filtered by worker ownership.
-#    Global stage statuses remain FAIL in both records; shared source diagnostics
-#    are explicitly excluded from both summaries while the full local log remains.
+#    src/crypto_trader/q_t_onset_observability.py is byte-identical on W1/W2
+#    and is classified SHARED; diagnostics for that source are omitted from
+#    both worker reports. tests/test_q_t_onset_observability.py remains a W2
+#    test path. Global stage statuses remain FAIL; the full log stays local.
 new_fixture scope-filter new
 ROOT="$TMP_ROOT/scope-filter"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
