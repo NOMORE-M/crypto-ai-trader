@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 28 December 2026 (UTC)
+Last reconciled: 28 December 2026, 02:36 UTC
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -49,33 +49,33 @@ The current EWT/Fano family uncertainty procedure remains PROVISIONAL. Its synth
 Data gate: issue #347 still admits zero exact historical ordinary-crypto Q_t rows. Therefore empirical recall, calibration, EQ/actionability and profitability are NOT EVALUABLE. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS hard-locked.
 
 
-## 4. Current shared checkpoint — refreshed 28 Dec 2026, 02:32 UTC
+## 4. Current shared checkpoint — refreshed 28 Dec 2026, 02:36 UTC
 
 ### Main, continuation control and reports publisher
 
-- Current main: `1be77042f187a71d39e69ce698eeb75b4273270c`.
+- Current main: `151f08ce5978b205a853c943301e7158371eb900`.
 - PR #518 / issue #513 is merged/closed; PR #520 is merged. `AGENTS.md` section 5 now uses the publisher from freshly pulled main and validates the current W1 #487 / W2 #519 branches. It no longer extracts the retired `w1/vm-results-publisher-20261228` branch.
-- Current vm-results head: `ec87dee47a071ae2e7f7abf064af642f18ffbb01`. It is an orphan/root commit whose complete tree contains **exactly** `VM Results W1.txt` and `VM Results W2.txt`; both complete report histories were preserved. Current sizes are 99,264 and 95,823 bytes. No repository `src/`, `tests/`, `scripts/` or other project files remain in this branch.
+- Current vm-results head: `117cba98ea97cdf51768edc5a77a992b7f2dbf52`. It remains an orphan/root commit whose complete tree contains **exactly** `VM Results W1.txt` (156,346 bytes) and `VM Results W2.txt` (150,946 bytes); both report histories are preserved. No repository `src/`, `tests/`, `scripts/` or other project files remain in this branch.
 - Main publisher now fetches the remote report ref directly (one less `ls-remote` round trip), allows the one-time ref rewrite in its remote-tracking refspec, checks the report branch contains exactly the two expected paths, and verifies the staged path set is exactly those two .txt files. Normal subsequent pushes remain non-force and retry on a concurrent non-fast-forward race.
-- The publisher regression harness was extended to assert the report-only tree and exercise an intentional branch-root rewrite from a clone with a stale remote-tracking ref. **The new shell harness has not yet been proven PASS on VMware or another executed runner.** Do not claim the publisher change is validated merely because its source is merged or because the vm-results tree was inspected.
+- The publisher regression harness now asserts the report-only tree and exercises an intentional branch-root rewrite from a clone with a stale remote-tracking ref. Owner run `20261228T023102Z-1001626` reports `PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS` and `PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS`; the shell regression harness was therefore actually executed and passed on that owner environment.
 - Workers read only their own report file. The full VM log stays under /tmp; only the two text reports are published. `RESULTS_PUBLISH=PASS` remains separate from test success.
 
 ### Latest VMware and Actions evidence
 
-- Latest published VMware run is `20261228T004527Z-986665`. It reports `VM_TEST_EXIT=1`, `ALL_BRANCHES=FAIL`, and `RESULTS_PUBLISH=PASS`. Publication passed; tests failed. It tested main `85225f5c329b9e60bb18c034e93dafe89ce1bc88`, old W1 publisher branch `e15ae26f90278119d2819adf33386b1f53d40c75`, and old W2 #519 head `d9a3db0f1f48bec33038019fc740bf78bb303099`. It is not validation for current W1/W2.
-- The W1 PR Actions run `52209749477` tested current W1 head `d6c9d9cf21863d3aa26dde030e46309379d8bd43`. Change-history gate PASS; repository Ruff FAIL with 15 findings outside W1 #487 changed paths; mypy and pytest were SKIPPED by the workflow after lint failure. It is not W1 focused-test or owner-VM evidence.
-- Main Actions run `52209596124` also failed at Ruff (15 findings); mypy and pytest were skipped. The W2-owned findings include import order / line length in `q_t_alert_family.py`, `q_t_probability_calibration.py`, `q_t_scaling.py`, `surge_evaluation.py` and their tests, plus F541 in `tests/test_surge_evaluation.py`. One separate long-line finding in `tests/test_binance_spot_adapter.py` belongs to W1's later #517 lane. The full diagnostics were posted to #519. Do not relabel the workflow as a test pass.
-- Neither active W1 nor current W2 branch has a new published owner-VM result. The reports on vm-results are stale for those branch heads.
+- Latest published VMware run is `20261228T023102Z-1001626` (02:31:02 UTC). All publisher/fail-closed prechecks PASS, including `PUBLISHER_HARNESS=PASS`; the report records `VM_TEST_EXIT_STATUS=1` and `VM_ALL_BRANCHES_STATUS=FAIL`. Publication succeeded, tests did not. Invocation main was the older `829a066ee9b7b8cd95b899ea559d402faef575fc`; W1 was tested at old head `79cd257c3aa9cfb6b45729f827b7315348e0230c`; W2 was tested at exact head `1a468f3bcfe06b8183e24b6b5cb12c6fea88c216`. It is not an acceptance run for current W1, and its main base is behind current main.
+- W1 PR Actions run `52210020510` tested head `84fdef0f2272c364ef44272be85ccd5308a62c2d`; the change-history gate passed, but repository Ruff failed and mypy/pytest were skipped. It is not W1 focused-test or owner-VM acceptance evidence.
+- Main Actions run `52210105253` for current main `151f08ce5978b205a853c943301e7158371eb900` fails at repository Ruff; mypy and pytest are skipped. The 15 known lint findings are detailed in the research-lead #519 comments; W2-owned findings must be fixed in #519, while the Binance adapter finding remains W1 #517-owned.
+- Current W1 branch is newer than the W1 SHA in run `023102`; current W2 SHA was exactly tested. The report branch is still report-only and now contains both new worker records. Always compare expected/actual SHA and invocation main to live refs before using any result.
 
 ## 5. Worker 1 queue — NOMORE-M
 
 ### ACTIVE: #487 / draft PR #521 — warning/actionability scorecard and all 41 threshold repairs
 
 - Branch: `w1/early-warning-actionability-scorecard-20261228`.
-- Current exact head: `d6c9d9cf21863d3aa26dde030e46309379d8bd43`.
-- Live compare to main `1be77042f187a71d39e69ce698eeb75b4273270c`: **38 ahead / 0 behind**. The branch is synchronized to current main. PR #521 remains DRAFT.
+- Current exact head: `84fdef0f2272c364ef44272be85ccd5308a62c2d`.
+- Live compare to main `151f08ce5978b205a853c943301e7158371eb900`: **39 ahead / 1 behind**; merge base is `1be77042f187a71d39e69ce698eeb75b4273270c`. It must safely sync the newest shared-ledger commit before acceptance. PR #521 remains DRAFT.
 - The code/docs add the synthetic warning/actionability scorecard, repair the required fill-evidence fixtures and target interval fixtures, add the threshold-failure root-cause inventory and retain the fail-closed runner additions. No market-origin data is used.
-- Current Actions run `52209749477` passes the change-history gate but repository Ruff fails with 15 findings outside W1 #487 changed paths; mypy and pytest were skipped. This does not validate W1's own changed files.
+- Owner VM run `20261228T023102Z-1001626` tested a stale W1 head (`79cd257...`), not current `84fdef...`. On that old W1 head, threshold Ruff and scorecard Ruff passed, but scorecard mypy failed and scorecard pytest failed (exit 2); full suite had 34 failing test names. The current W1 head has no exact-head test or VM result. Hosted Actions run `52210020510` stopped at repository Ruff, so mypy/pytest were skipped.
 - Required before acceptance: all 41 `tests/test_early_warning_threshold.py` cases pass; all 25 scorecard tests pass; explicit Ruff and mypy on every changed W1 Python file pass (including scorecard script); full pytest shows no threshold failure names and no new test failure names versus current main; exact-head owner VMware report is published. Update the PR body/status with the current head and exact evidence. Keep PR draft until every gate is met.
 - The W1 branch contains an outdated one-line edit to this shared `CONTINUE.md`; preserve the newer current-main ledger when syncing. Keep W1 implementation history in `docs/coordination/W1.md` and issue/PR, not as an old cross-worker SHA snapshot here.
 
@@ -103,11 +103,11 @@ One active W1 implementation branch at a time. Do not start the next item before
 
 - Branch: `w2/qt-evaluator-post-collection-fixes-20261228`.
 - Current exact head: `1a468f3bcfe06b8183e24b6b5cb12c6fea88c216`.
-- Live compare to current main `1be77042f187a71d39e69ce698eeb75b4273270c`: **31 ahead / 6 behind**; merge base `829a066ee9b7b8cd95b899ea559d402faef575fc`. It still needs a safe main sync without force-push.
-- The worker diagnosed the last old W2-owned late-target-only failure as a synthetic cohort fixture that incorrectly extended the Q episode through candle 17. The fixture now ends the Q episode before the target without weakening source interval-censoring or availability rules. **No tests or static checks are claimed for this new head yet.**
-- The latest exact report is still for old head `d9a3db0f1f48bec33038019fc740bf78bb303099`; it is stale and cannot validate `1a468f...`.
+- Live compare to current main `151f08ce5978b205a853c943301e7158371eb900`: **31 ahead / 7 behind**; merge base `829a066ee9b7b8cd95b899ea559d402faef575fc`. It still needs a safe main sync without force-push.
+- The worker diagnosed the last old W2-owned late-target-only failure as a synthetic cohort fixture that incorrectly extended the Q episode through candle 17. The fixture now ends the Q episode before the target without weakening source interval-censoring or availability rules. Owner run `20261228T023102Z-1001626` tested this exact W2 head (`EXPECTED_SHA=ACTUAL_SHA=1a468f...`) and found no W2-owned failing test names in the full-suite report; all 53 remaining pytest failures were W1-owned (41 threshold + 12 execution).
+- The W2 report's 31 mypy diagnostics are all in W1-owned files (`binance/spot.py`, `trading_execution.py`, `early_warning_threshold.py`); no changed-W2 mypy diagnostic appears. However repository Ruff still fails and this report has no scoped W2 Ruff proof. The four W2-focused modules were not reported as a separate targeted stage. Full-repository failures remain FAIL, not a green repository.
 - Current Actions lint diagnostics include findings in W2-owned changed source/tests (`q_t_alert_family.py`, `q_t_probability_calibration.py`, `q_t_scaling.py`, `surge_evaluation.py`, and their focused tests). Fix all W2-owned Ruff findings, not only the import-order examples. One separate finding in `tests/test_binance_spot_adapter.py` is W1 #517-owned and must not be edited in this W2 branch.
-- Required: sync current main; inspect final diff; all four W2-focused modules pass (`test_q_t_alert_family.py`, `test_q_t_onset_observability.py`, `test_q_t_probability_calibration.py`, `test_surge_evaluation.py`); zero changed-file Ruff/mypy findings; full pytest has no new failure names vs the pinned post-#512/current-main comparison (W1-owned failures stay visible FAIL); publish exact-current-head owner VMware evidence. Keep PR draft until the W2 gate is met.
+- Required next: sync current main safely; inspect the final diff; run all four W2-focused modules (`test_q_t_alert_family.py`, `test_q_t_onset_observability.py`, `test_q_t_probability_calibration.py`, `test_surge_evaluation.py`); prove zero Ruff and mypy findings on every changed W2 file; full pytest must have no new names versus current main/post-#512 (W1-owned failures remain visible FAIL); publish exact-current-head owner VMware evidence. Keep PR draft until scoped Ruff, focused tests and exact-head validation meet the W2 gate.
 
 ### NEXT: #495 — exact statistical-grid closeout
 
