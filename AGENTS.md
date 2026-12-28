@@ -182,10 +182,13 @@ pipeline. Capture test and publication exit codes separately; a successful
 publisher must never relabel failed tests as green.
 
 PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate
-`main` plus the current W1 #487 and W2 #514/#519 implementation branches
-only when their exact remote refs exist. Always use `--no-merge`.
+the retired `w1/vm-results-publisher-20261228` branch. Use the publisher
+directly from freshly pulled `main`. While the active W1 #487 branch exists,
+run its corrected publisher regression harness against that main publisher;
+after the W1 harness fix merges and the task branch is deleted, automatically
+fall back to main's harness. Validate `main` plus the current W1 #487 and W2
+#514/#519 implementation branches only when their exact remote refs exist.
+Always use `--no-merge`.
 
 ```
 clear
@@ -227,13 +230,31 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
       SHELL_CHECK_STATUS="FAIL"
     fi
   }
+  PUBLISHER_HARNESS_PATH="scripts/test_publish_vm_results.sh"
+  CANDIDATE_HARNESS_ROOT=""
+  HARNESS_BRANCH="w1/early-warning-actionability-scorecard-20261228"
+  if git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null; then
+    CANDIDATE_HARNESS_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vm-publisher-harness.XXXXXX")"
+    if mkdir -p "$CANDIDATE_HARNESS_ROOT/scripts" &&
+       git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_HARNESS_ROOT/scripts/test_publish_vm_results.sh" &&
+       cp scripts/publish_vm_results.sh "$CANDIDATE_HARNESS_ROOT/scripts/publish_vm_results.sh" &&
+       cp AGENTS.md "$CANDIDATE_HARNESS_ROOT/AGENTS.md"; then
+      PUBLISHER_HARNESS_PATH="$CANDIDATE_HARNESS_ROOT/scripts/test_publish_vm_results.sh"
+      printf 'PUBLISHER_HARNESS_SOURCE=active_w1_branch:%s\n' "$HARNESS_BRANCH" >> "$PRECHECK_LOG"
+    else
+      printf 'PUBLISHER_PRECHECK_STAGE_HARNESS_EXTRACTION=FAIL\n' >> "$PRECHECK_LOG"
+      SHELL_CHECK_STATUS="FAIL"
+    fi
+  else
+    printf 'PUBLISHER_HARNESS_SOURCE=main\n' >> "$PRECHECK_LOG"
+  fi
   run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
   run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
   run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
   run_precheck BASH_N_PUBLISHER bash -n scripts/publish_vm_results.sh
-  run_precheck BASH_N_PUBLISHER_HARNESS bash -n scripts/test_publish_vm_results.sh
+  run_precheck BASH_N_PUBLISHER_HARNESS bash -n "$PUBLISHER_HARNESS_PATH"
   run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
-  run_precheck PUBLISHER_HARNESS bash scripts/test_publish_vm_results.sh
+  run_precheck PUBLISHER_HARNESS bash "$PUBLISHER_HARNESS_PATH"
   printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
   VM_COMMAND="${VM_COMMAND% }"
 
