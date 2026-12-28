@@ -198,6 +198,7 @@ clear
 VM_LOG="/tmp/vm_test.log"
 VM_RAW_LOG="/tmp/vm_test.raw.log"
 PRECHECK_LOG="/tmp/vm_publisher_precheck.log"
+PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"
 SHELL_CHECK_STATUS="PASS"
 PUBLISHER_READY="1"
 PUBLISHER_PATH="scripts/publish_vm_results.sh"
@@ -272,6 +273,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   fi
 
   : > "$PRECHECK_LOG"
+  : > "$PRECHECK_DETAIL_LOG"
   printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
   if [[ "$W1_SELECTED_BRANCH_COUNT" -eq 1 && "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]]; then
     printf 'PUBLISHER_PRECHECK_STAGE_VM_BRANCH_ARGUMENTS=PASS:main=1,w1=1,w2=1\n' >> "$PRECHECK_LOG"
@@ -280,12 +282,27 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     SHELL_CHECK_STATUS="FAIL"
   fi
   run_precheck() {
-    PRECHECK_STAGE="$1"
+    local PRECHECK_STAGE="$1"
     shift
-    if "$@"; then
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$PRECHECK_STAGE" >> "$PRECHECK_LOG"
+    local PRECHECK_EXIT="0"
+    local PRECHECK_STAGE_LOG="/tmp/vm_publisher_precheck_${PRECHECK_STAGE}.log"
+    if "$@" > "$PRECHECK_STAGE_LOG" 2>&1; then
+      PRECHECK_EXIT=0
     else
       PRECHECK_EXIT=$?
+    fi
+    {
+      printf '===== PRECHECK_STAGE=%s EXIT_CODE=%s COMMAND=' "$PRECHECK_STAGE" "$PRECHECK_EXIT"
+      printf '%q ' "$@"
+      printf '\n'
+      cat "$PRECHECK_STAGE_LOG"
+      printf '\n'
+    } >> "$PRECHECK_DETAIL_LOG"
+    cat "$PRECHECK_STAGE_LOG"
+    rm -f "$PRECHECK_STAGE_LOG"
+    if [[ "$PRECHECK_EXIT" -eq 0 ]]; then
+      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$PRECHECK_STAGE" >> "$PRECHECK_LOG"
+    else
       printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$PRECHECK_STAGE" "$PRECHECK_EXIT" >> "$PRECHECK_LOG"
       SHELL_CHECK_STATUS="FAIL"
     fi
@@ -354,6 +371,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
   printf 'Full VM log retained at %s\n' "$VM_LOG"
   printf 'Publisher prechecks retained at %s\n' "$PRECHECK_LOG"
+  printf 'Publisher precheck diagnostics retained at %s\n' "$PRECHECK_DETAIL_LOG"
 else
   printf 'GIT_SYNC_FAILED=1; VMware and report publication were not started.\n'
 fi
