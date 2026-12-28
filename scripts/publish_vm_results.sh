@@ -52,7 +52,7 @@ fi
 
 declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
-declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=()
+declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
 safe_line() {
@@ -156,7 +156,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$ACTIVE" == FULL_PYTEST && "$line" =~ ^(FAILED|ERROR)[[:space:]] ]]; then
     failure_path="$(diagnostic_path_from_line "$line")"
     if worker_owns_diagnostic_line "$failure_path"; then
-      n="${PYCOUNT[$CURRENT]:-0}"
+      failure_name="\${line#* }"
+      failure_name="\${failure_name%% *}"
+      if [[ -n "$failure_name" ]]; then
+        PYFAIL_SET["$CURRENT::$failure_name"]=1
+      fi
+      n="\${PYCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 160 ]]; then PYFAIL["$CURRENT"]+="$(safe_line "$line")"$'\n'; PYCOUNT["$CURRENT"]=$((n+1)); fi
     fi
   fi
@@ -177,6 +182,34 @@ if [[ "$COUNT" -ne 1 ]]; then
   else DIAG["RUN_NOT_STARTED"]="Multiple branch sections for this worker were found; attribution is ambiguous."$'\n'; fi
 fi
 
+WORKER_BASELINE_COMPARISON="NOT_AVAILABLE"
+WORKER_BASELINE_FAILURE_COUNT="unknown"
+WORKER_NEW_FAILURE_COUNT="unknown"
+if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "\${SEEN[main]:-}" && -n "\${SEEN[$SELECTED]:-}" ]]; then
+  declare -A MAIN_WORKER_FAILURES=()
+  for failure_key in "\${!PYFAIL_SET[@]}"; do
+    if [[ "$failure_key" == main::* ]]; then
+      failure_name="\${failure_key#main::}"
+      MAIN_WORKER_FAILURES["$failure_name"]=1
+    fi
+  done
+  WORKER_BASELINE_FAILURE_COUNT="\${#MAIN_WORKER_FAILURES[@]}"
+  WORKER_NEW_FAILURE_COUNT=0
+  for failure_key in "\${!PYFAIL_SET[@]}"; do
+    if [[ "$failure_key" == "$SELECTED"::* ]]; then
+      failure_name="\${failure_key#"$SELECTED"::}"
+      if [[ -z "\${MAIN_WORKER_FAILURES[$failure_name]:-}" ]]; then
+        WORKER_NEW_FAILURE_COUNT=$((WORKER_NEW_FAILURE_COUNT + 1))
+      fi
+    fi
+  done
+  if [[ "$WORKER_NEW_FAILURE_COUNT" -eq 0 ]]; then
+    WORKER_BASELINE_COMPARISON="PASS"
+  else
+    WORKER_BASELINE_COMPARISON="FAIL"
+  fi
+fi
+
 RECORD="$LOCAL_DIR/new-worker-record.txt"
 {
   printf '============================================================\n'
@@ -187,6 +220,9 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   printf 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation\n'
   printf 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py\n'
   printf 'DIAGNOSTIC_UNKNOWN_PATH_POLICY=omit_from_worker_summaries; full_log_retained_locally\n'
+  printf 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=%s\n' "$WORKER_BASELINE_COMPARISON"
+  printf 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=%s\n' "$WORKER_BASELINE_FAILURE_COUNT"
+  printf 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=%s\n' "$WORKER_NEW_FAILURE_COUNT"
   printf '%s' "$PRECHECK"
   printf 'BRANCH=%s\nEXPECTED_SHA=%s\nACTUAL_SHA=%s\n' "$SELECTED" "${EXPECTED[$SELECTED]:-not-reported}" "${ACTUAL[$SELECTED]:-not-reported}"
   result="${STATUS[$SELECTED]:-FAIL}" final_sha="${FINALSHA[$SELECTED]:-not-tested}" stages="${STAGES[$SELECTED]:-NOT_REPORTED}"
