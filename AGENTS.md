@@ -223,6 +223,19 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     fi
   done
 
+  W1_SELECTED_BRANCH_COUNT=0
+  W2_SELECTED_BRANCH_COUNT=0
+  for SELECTED_BRANCH in "${VM_BRANCHES[@]}"; do
+    case "$SELECTED_BRANCH" in
+      w1/early-warning-actionability-scorecard-20261228)
+        W1_SELECTED_BRANCH_COUNT=$((W1_SELECTED_BRANCH_COUNT + 1))
+        ;;
+      w2/qt-evaluator-post-collection-fixes-20261228)
+        W2_SELECTED_BRANCH_COUNT=$((W2_SELECTED_BRANCH_COUNT + 1))
+        ;;
+    esac
+  done
+
   HARNESS_BRANCH="w1/early-warning-actionability-scorecard-20261228"
   CANDIDATE_RUN_TESTS_PATH="scripts/run_tests.sh"
   CANDIDATE_FAIL_CLOSED_HARNESS_PATH="scripts/test_run_tests_fail_closed.sh"
@@ -257,6 +270,12 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
 
   : > "$PRECHECK_LOG"
   printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
+  if [[ "$W1_SELECTED_BRANCH_COUNT" -eq 1 && "$W2_SELECTED_BRANCH_COUNT" -eq 1 ]]; then
+    printf 'PUBLISHER_PRECHECK_STAGE_VM_BRANCH_ARGUMENTS=PASS:main=1,w1=1,w2=1\n' >> "$PRECHECK_LOG"
+  else
+    printf 'PUBLISHER_PRECHECK_STAGE_VM_BRANCH_ARGUMENTS=FAIL:expected_main=1_w1=1_w2=1_actual_w1=%s_w2=%s\n' "$W1_SELECTED_BRANCH_COUNT" "$W2_SELECTED_BRANCH_COUNT" >> "$PRECHECK_LOG"
+    SHELL_CHECK_STATUS="FAIL"
+  fi
   run_precheck() {
     PRECHECK_STAGE="$1"
     shift
@@ -268,6 +287,15 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
       SHELL_CHECK_STATUS="FAIL"
     fi
   }
+  check_vm_worktree_clean() {
+    if git diff --quiet && git diff --cached --quiet; then
+      return 0
+    fi
+    printf 'Tracked working-tree changes block vm_test.sh before its branch loop:\n'
+    git status --short --untracked-files=no
+    return 1
+  }
+  run_precheck VM_WORKTREE_CLEAN check_vm_worktree_clean
   run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
   run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
   run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
