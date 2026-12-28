@@ -2,7 +2,7 @@
 
 Last reconciled: 28 December 2026 (UTC)
 Repository: `NOMORE-M/crypto-ai-trader`
-Current main at reconciliation: `9ca1dd2ffb84e9d3b12dce161fa557509c869d33`
+Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
 This is the single cross-worker resume point. It prevents chat-only task instructions, duplicate work and repeated owner prompting. Update this file whenever an issue changes state, a branch/PR is created or merged, a validation result is published, or the research lead changes task order.
 
@@ -78,7 +78,7 @@ This is the latest published report checked at this checkpoint; later reports su
 ### ACTIVE: #487 — warning/actionability scorecard plus all 41 threshold failures
 
 Branch: `w1/early-warning-actionability-scorecard-20261228`.
-Latest compare against current main: **25 commits ahead / 1 behind**. It was synced to main at merge base `9ac0f2c3f314c842327363155ef5c66b23969a31`; main has since gained the documentation-only #520 merge. Incorporate that one docs commit in the normal safe sync before exact-head acceptance; the earlier #518 sync is already complete.
+Last checked after PR #520, the branch was 25 commits ahead / 1 behind with merge base `9ac0f2c3f314c842327363155ef5c66b23969a31`. Main has since gained a ledger-maintenance commit, so that offset is historical. Recompute the live comparison and safely sync all current main changes before exact-head acceptance; the earlier #518 sync is already complete.
 
 Scope: synthetic scorecard Stage 1 and repair all 41 failures in `tests/test_early_warning_threshold.py`, plus W1-owned changed-file Ruff/mypy defects. Keep one active W1 branch. The branch changes are confined to the scorecard research/script/tests and `early_warning_threshold.py`/its tests plus W1 documentation.
 
@@ -115,7 +115,7 @@ Start after #486. Own the 12 W1 execution failures and the Binance/trading Ruff/
 
 Issue/PR: #519 / [draft PR #519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519).
 Branch: `w2/qt-evaluator-post-collection-fixes-20261228`.
-Current compare against main: **19 commits ahead / 2 behind**; merge base is pre-#518 main `85225f5c329b9e60bb18c034e93dafe89ce1bc88`. Sync the #518 merge and the documentation-only #520 merge safely without force-push before final exact-head validation; do not open a second W2 branch.
+Last checked after PR #520, the branch was 19 commits ahead / 2 behind; merge base is pre-#518 main `85225f5c329b9e60bb18c034e93dafe89ce1bc88`. Main has since gained a ledger-maintenance commit, so recompute the live offset. Sync all current main changes safely without force-push before final exact-head validation; do not open a second W2 branch.
 
 Immediate next action:
 1. Trace the remaining `late_target_only` test through the cohort/outcome rows, actual target interval lower/upper bounds, `outcome_start_at + tau`, exact tau cell, first alert and false-alert class. Correct the fixture only if the fixture is wrong; otherwise repair the source. Do not weaken interval-censor semantics.
@@ -131,7 +131,7 @@ The synthetic grid was merged through PR #502, but issue #495 remains OPEN / NOT
 
 ### NEXT: #507 / existing PR #510 — partial LONG BUY protection recovery
 
-Keep existing branch `w2/partial-entry-protection-recovery-order-20261228` and draft PR #510 parked until #495 closeout is complete. Its latest compare after #520 is 52 commits ahead / 5 behind (merge base `a2b03830d55adaad991b62d9af828cda41c10fc0`). Then rebase/sync it to current main without force-push and rerun the full `tests/test_learning_application.py` module on the new exact head (the old 178-test PASS was on an earlier head). Require zero changed-file Ruff/mypy findings, crash/restart regressions, exact intent/order/fill/position/protection identity, protection restored before any residual BUY refresh/expiry/advance, and UNKNOWN fail-closed behaviour. Zero fill must not create a position plan; partial and complete fill remain distinct; existing trusted protective SELLs remain intact. Full pytest must introduce no new test names versus current main. Publish exact-head VMware evidence before merge.
+Keep existing branch `w2/partial-entry-protection-recovery-order-20261228` and draft PR #510 parked until #495 closeout is complete. Its latest compare after #520, before the subsequent ledger-maintenance commit, was 52 commits ahead / 5 behind (merge base `a2b03830d55adaad991b62d9af828cda41c10fc0`). Recompute the live offset when this task becomes active, then rebase/sync it to current main without force-push and rerun the full `tests/test_learning_application.py` module on the new exact head (the old 178-test PASS was on an earlier head). Require zero changed-file Ruff/mypy findings, crash/restart regressions, exact intent/order/fill/position/protection identity, protection restored before any residual BUY refresh/expiry/advance, and UNKNOWN fail-closed behaviour. Zero fill must not create a position plan; partial and complete fill remain distinct; existing trusted protective SELLs remain intact. Full pytest must introduce no new test names versus current main. Publish exact-head VMware evidence before merge.
 
 ### NEXT: #484 — immutable trial ledger / validation firewall
 
