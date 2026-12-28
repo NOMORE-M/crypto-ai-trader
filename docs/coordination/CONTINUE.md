@@ -77,8 +77,7 @@ This is the latest published report checked at this checkpoint; later reports su
 
 ### ACTIVE: #487 — warning/actionability scorecard plus all 41 threshold failures
 
-Branch: `w1/early-warning-actionability-scorecard-20261228`, PR [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521), current head `99312287794967fd52f5d9146bfd40d519fd61bd`.
-The branch is synced to main `829a066ee9b7b8cd95b899ea559d402faef575fc`: 29 commits ahead / 0 behind. #518 publisher integration is complete; no W1 code branch other than #487 is active. Section-5 owner command now targets this branch. A separate `SCORECARD_MYPY` runner stage is being added because the repository's configured mypy file list otherwise excludes `scripts/qt_actionability_scorecard.py`.
+Branch: `w1/early-warning-actionability-scorecard-20261228`, PR [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521). The implementation and owner-target work is synchronized to main `829a066ee9b7b8cd95b899ea559d402faef575fc`; the last source/harness compare was 30 commits ahead / 0 behind. The latest runner addition is an explicit `SCORECARD_MYPY` stage (`mypy scripts/qt_actionability_scorecard.py`) because the repository's configured mypy file list otherwise excludes this new script. The current section-5 owner command targets #487; #518 publisher integration is complete; no other W1 code branch is active. PR remains draft and validation is pending.
 
 Scope: synthetic scorecard Stage 1 and repair all 41 failures in `tests/test_early_warning_threshold.py`, plus W1-owned changed-file Ruff/mypy defects. Keep one active W1 branch. The branch changes are confined to the scorecard research/script/tests and `early_warning_threshold.py`/its tests plus W1 documentation.
 
@@ -90,7 +89,7 @@ Required repairs:
 - Scorecard primary ordering: false-alert feasibility first under B=0.1/day; preserve definitely-early warning recall with zero non-inferiority margin; then maximize actionable-entry recall; then EQ quantiles/conservative lead; after-cost only on complete-cost support. Also report reverse ordering as sensitivity.
 - Synthetic-only. No market rows, threshold tuning, candidate selection or validation audit use before #484 firewall.
 
-Acceptance: all 41 threshold tests and all 25 scorecard synthetic tests pass; changed W1 files have zero Ruff/mypy findings, including the explicit scorecard-source mypy stage; full pytest has no W1 threshold failure names and no new failures versus current main; exact final-head VMware evidence is published; update the issue/PR and this ledger. No tests have yet been executed on this candidate head. Do not mark DONE just because an aggregate count improves.
+Acceptance: all 41 threshold tests and all 25 scorecard synthetic tests pass; changed W1 files have zero Ruff/mypy findings, including the explicit scorecard-source mypy stage; full pytest has no W1 threshold failure names and no new failures versus current main; exact final-head VMware evidence is published; update the issue/PR and this ledger. The new scorecard-mypy runner stage, threshold fixtures, scorecard tests and the current PR head have not yet been executed in the owner VM or locally. Do not mark DONE just because an aggregate count improves.
 
 ### NEXT: #486 — buy-pressure / price-response diagnostic
 
