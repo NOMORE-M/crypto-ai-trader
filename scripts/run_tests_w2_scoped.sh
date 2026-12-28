@@ -57,8 +57,8 @@ ACTUAL_SHA="$(git rev-parse --verify HEAD 2>/dev/null)"
 REMOTE_MAIN_SHA="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null)"
 if [[ ! "${W2_MAIN_SHA:-}" =~ ^[0-9a-fA-F]{40}$ ||
       ! "${W2_EXPECTED_SHA:-}" =~ ^[0-9a-fA-F]{40}$ ||
-      "$REMOTE_MAIN_SHA" != "$W2_MAIN_SHA" ||
-      "$ACTUAL_SHA" != "$W2_EXPECTED_SHA" ]]; then
+      "$REMOTE_MAIN_SHA" != "${W2_MAIN_SHA:-}" ||
+      "$ACTUAL_SHA" != "${W2_EXPECTED_SHA:-}" ]]; then
     printf 'W2_MAIN_SHA=%s\n' "${W2_MAIN_SHA:-not-set}"
     printf 'W2_EXPECTED_SHA=%s\n' "${W2_EXPECTED_SHA:-not-set}"
     printf 'W2_ACTUAL_MAIN_SHA=%s\n' "${REMOTE_MAIN_SHA:-not-found}"
@@ -127,13 +127,15 @@ else
 
     if [[ "$RUNNER_FAILURES" =~ ^[0-9]+$ ]]; then
         FAILURE_COUNT=$((FAILURE_COUNT + RUNNER_FAILURES))
+        if [[ "$RUNNER_FAILURES" -eq 0 &&
+              ( "$FULL_RUN_EXIT" -ne 0 || "$RUNNER_AGGREGATE" != "ALL_STAGES=PASS" ) ]]; then
+            FAILURE_COUNT=$((FAILURE_COUNT + 1))
+        fi
     else
         FAILURE_COUNT=$((FAILURE_COUNT + 1))
     fi
-    if [[ "$FULL_RUN_EXIT" -ne 0 || "$RUNNER_AGGREGATE" != "ALL_STAGES=PASS" ]]; then
-        if [[ "$RUNNER_AGGREGATE" == "ALL_STAGES=PASS" && "$FULL_RUN_EXIT" -ne 0 ]]; then
-            FAILURE_COUNT=$((FAILURE_COUNT + 1))
-        fi
+    if [[ "$FULL_RUN_EXIT" -ne 0 && "$RUNNER_AGGREGATE" == "ALL_STAGES=PASS" ]]; then
+        FAILURE_COUNT=$((FAILURE_COUNT + 1))
     fi
 fi
 
