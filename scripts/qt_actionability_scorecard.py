@@ -772,12 +772,12 @@ def _validate_frontier_inputs(
         if len(target_rows) != stratum.target_episode_count:
             raise ScorecardError("onset_episode_target_count_does_not_match_report")
         early_rows = [
-            episode for episode in target_rows
-            if source_episode.outcome_state is QTOutcomeState.EARLY_TARGET
+            row for row in target_rows
+            if row.outcome_state is QTOutcomeState.EARLY_TARGET
         ]
         late_rows = [
-            episode for episode in target_rows
-            if source_episode.outcome_state is QTOutcomeState.LATE_TARGET
+            row for row in target_rows
+            if row.outcome_state is QTOutcomeState.LATE_TARGET
         ]
         if (
             len(early_rows) != stratum.definite_early_event_count
@@ -785,19 +785,19 @@ def _validate_frontier_inputs(
         ):
             raise ScorecardError("onset_episode_outcome_counts_do_not_match_report")
         if sum(
-            source_episode.first_definitely_early_warning_available_at is not None
-            for episode in early_rows
+            row.first_definitely_early_warning_available_at is not None
+            for row in early_rows
         ) != stratum.definitely_early_warning_count:
             raise ScorecardError("onset_episode_warning_count_does_not_match_report")
         complete_rows = [
-            episode for episode in early_rows
-            if source_episode.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
+            row for row in early_rows
+            if row.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
         ]
         if len(complete_rows) != stratum.complete_fill_count:
             raise ScorecardError("onset_episode_fill_count_does_not_match_report")
         expected_complete_fill_keys.update(
-            (source_episode.q_episode_id, source_episode.horizon_name, source_episode.tau_id)
-            for episode in complete_rows
+            (row.q_episode_id, row.horizon_name, row.tau_id)
+            for row in complete_rows
         )
 
     intent_ids = [item.q_episode_id for item in complete_fill_intent_evidence]
