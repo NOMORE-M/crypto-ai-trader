@@ -19,3 +19,5 @@
 
 - Repair the publisher regression harness's orphan-reset, clean-race run-count and owner-command audit assumptions; the owner command exercises this exact W1-branch harness against the publisher from main until the fix merges.
 - Exact-head owner VMware validation remains pending; the prior exit-126 report did not start any branch tests.
+- Owner precheck rerun `20261228T031035Z-1005707` advanced past the orphan-reset defect but exposed an incorrect race-fixture count: each worker report legitimately contains the shared main record plus its own worker record. The initial expectation of one run ID was wrong.
+- Corrected the race assertions to exactly two run IDs, one `BRANCH=main`, one worker-specific branch, and explicit cross-worker/concurrent-marker isolation in commit `948326e7b77e76e014764e8d4fa49c8c6f15d550`. Exact-head VMware and full publisher-harness rerun remain pending.
