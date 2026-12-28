@@ -299,8 +299,8 @@ W2_MODULE_SURGE_EVALUATION_FAILED=0
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited baseline
 1 failed in 2.20s
-RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
 ALL_STAGES=FAIL
 ===== Summary =====
 FAIL: main at $main_sha (exit 1)
