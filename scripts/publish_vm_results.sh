@@ -73,7 +73,7 @@ diagnostic_path_owner() {
     src/crypto_trader/q_t_onset_observability.py)
       printf 'SHARED'
       ;;
-    src/crypto_trader/early_warning_threshold.py|tests/test_early_warning_threshold.py|scripts/qt_actionability_scorecard.py|scripts/test_qt_actionability_scorecard.py|src/crypto_trader/trading_execution.py|tests/test_trading_execution.py|src/crypto_trader/exchanges/*|tests/test_binance_spot_adapter.py|tests/test_exchange_*.py|tests/test_spot_accumulation.py|tests/test_cleanup_branches.py)
+    src/crypto_trader/early_warning_threshold.py|tests/test_early_warning_threshold.py|scripts/*|src/crypto_trader/trading_execution.py|tests/test_trading_execution.py|src/crypto_trader/exchanges/*|tests/test_binance_spot_adapter.py|tests/test_exchange_*.py|tests/test_spot_accumulation.py|tests/test_cleanup_branches.py)
       printf 'W1'
       ;;
     src/crypto_trader/q_t_alert_family.py|tests/test_q_t_alert_family.py|tests/test_q_t_onset_observability.py|src/crypto_trader/q_t_probability_calibration.py|tests/test_q_t_probability_calibration.py|src/crypto_trader/q_t_scaling.py|tests/test_q_t_scaling.py|src/crypto_trader/surge_evaluation.py|tests/test_surge_evaluation.py)
