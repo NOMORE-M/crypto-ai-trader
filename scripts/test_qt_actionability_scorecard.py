@@ -473,6 +473,43 @@ def test_mission_policy_maximizes_actionability_without_losing_baseline_warning_
 
 
 
+def test_mission_policy_uses_minimum_lead_curve_after_equal_primary_metrics() -> None:
+    worse_curve = _frontier("a-worse-lead-curve")
+    better_curve = _frontier("z-better-lead-curve")
+    worse_metrics = replace(
+        worse_curve.metrics,
+        warning_recall_by_minimum_lead={
+            "0m": Decimal("1.00"),
+            "5m": Decimal("0.80"),
+            "10m": Decimal("0.70"),
+            "15m": Decimal("0.60"),
+            "30m": Decimal("0.50"),
+        },
+    )
+    better_metrics = replace(
+        better_curve.metrics,
+        warning_recall_by_minimum_lead={
+            "0m": Decimal("1.00"),
+            "5m": Decimal("0.90"),
+            "10m": Decimal("0.80"),
+            "15m": Decimal("0.70"),
+            "30m": Decimal("0.60"),
+        },
+    )
+    candidates = (
+        replace(worse_curve, metrics=worse_metrics),
+        replace(better_curve, metrics=better_metrics),
+    )
+
+    result = select_mission_constrained_candidate(
+        candidates,
+        provenance=_provenance("a-worse-lead-curve", "z-better-lead-curve"),
+    )
+
+    assert result.status is SelectionStatus.SELECTED
+    assert result.selected_candidate_id == "z-better-lead-curve"
+
+
 def test_warning_first_sensitivity_prefers_warning_recall_over_actionability() -> None:
     lower_recall_baseline = _frontier(
         "frozen-baseline", dropped_warnings=1
