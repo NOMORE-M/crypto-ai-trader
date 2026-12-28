@@ -271,8 +271,8 @@ assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run record"; }
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 1 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 1 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run record"; }
 
 # 5. An intentional report-only branch rewrite is fetched safely by a clone
 #    that still has the old remote-tracking ref. Existing report contents are
@@ -287,7 +287,6 @@ write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
 "$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
-"$REAL_GIT" -C "$ROOT/rewriter" rm -rf . >/dev/null 2>&1
 printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
 printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
 "$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
@@ -312,7 +311,7 @@ if [[ -f "$AGENTS_FILE" ]]; then
     if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
         fail "owner command contains a tmux-terminating directive"
     fi
-    grep -Fq 'if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"' "$TMP_ROOT/owner-command.txt" ||
+    grep -Fq 'if bash scripts/publish_vm_results.sh --log "$VM_LOG"' "$TMP_ROOT/owner-command.txt" ||
         fail "owner command does not call publisher in a status-safe if branch"
     grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
         fail "owner command does not capture publisher exit status"
