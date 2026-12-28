@@ -148,3 +148,36 @@ One active W2 implementation branch at a time. Continue the queue automatically 
 - Update this document and the corresponding issue/PR on every material transition. When a task merges, record the merge SHA and acceptance evidence, move it out of ACTIVE, and promote the next unblocked task.
 - Do not manufacture VMware logs, synthetic success claims, CI green status, market outcomes or current branch SHAs. If evidence cannot be refreshed, record it as unverified.
 
+## 7. Research-lead live reconciliation — 29 December 2026, 21:45 UTC
+
+This section supersedes stale SHA, run and queue snapshots above. Refresh live refs again before any worker action.
+
+### Main and open PR register
+- Main: `2c2230995f707df90265e956bc8b474a294054f2`; latest visible commit message: `docs(coordination): add latest owner VM evidence and live refs`. Previous main checkpoints: `151f08ce5978b205a853c943301e7158371eb900`, `1be77042f187a71d39e69ce698eeb75b4273270c`.
+- #521 W1: head `a1a52bf583067ec1a50624902f2e6397a3f39004`, base `2c2230995f707df90265e956bc8b474a294054f2`, 181 ahead / 0 behind, OPEN / DRAFT / mergeable. Nineteen changed files: AGENTS, README, change history/note, scorecard contract, W1 coordination, threshold inventory, publisher/runner scripts and harnesses, scorecard implementation/tests, early-warning threshold and its tests, plus the shared onset-observability module.
+- #519 W2: head `30c8ccf175bd1bfccb8fa402bfdad3a3894288b7`, base `2c2230995f707df90265e956bc8b474a294054f2`, 91 ahead / 0 behind, OPEN / DRAFT / mergeable. Fifteen changed files: README, change history/note, CONTINUE/W1/W2 coordination and handoff, five Q_t/evaluation source modules and four focused test modules.
+- #510 W2 recovery: head `b2b781582f35fe9b7a58f0579834d49f030ea0d0`, base `2c2230995f707df90265e956bc8b474a294054f2`, 52 ahead / 15 behind, diverged / unmergeable. Five files: README, one change note, W2 coordination, learning application and its tests. QUEUED; not an active W2 branch.
+- #359: head `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`, base `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`, unmergeable, P2 deferred.
+- #335: head `06d2489000532b677e3f8c803d298bd9d4ebfc3f`, base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`, unmergeable, P2 parked.
+- #327: head `0d9f73f566f4a14231ad960ad7479484e058e088`, base `4ebc5ac27b74ea0c4fa53ed46291bdbda13d575f`, mergeable but stale, P2 deferred.
+- No PR is merged or closed by this reconciliation.
+
+### Validation evidence and limitations
+- #521 Actions run `52346031780`: Python 3.11/3.12 lint failed; mypy and tests skipped; change-history gate passed. Latest W1 owner report `20261228T170535Z-1224188` tested older head `dcf171446a6d3855f7e2e83358b91e312b124c1c`, not current `a1a52bf...`. On that older head: threshold 42/42, scorecard 35/35, scorecard Ruff/mypy and W1 baseline comparison 53 baseline / 0 new passed; repository Ruff, mypy and full pytest failed (1,145 passed / 28 failed / 1 skipped). Current W1 head adds scorecard source/test changes and has no exact-head owner validation.
+- #519 Actions run `52345263362`: Python 3.11/3.12 lint failed; mypy/tests skipped; change-history gate passed. Latest W2 owner report `20261228T170611Z-1238493` tested older head `ab18371f27486922134753369cc98a512b4135a0`: scoped Ruff passed; focused modules passed 20/20, 26/26, 21/21, 103/103 (170 total); W2 baseline comparison 21 / 0 passed; scoped mypy failed with four errors whose diagnostic lines were omitted from Result 2. Global Ruff/mypy/full pytest failed (1,120 passed / 53 failed / 1 skipped). The 13 commits from that tested W2 head to current `30c8ccf...` are documentation/coordination only; source/test paths are unchanged, but exact final-head acceptance is not recorded.
+- #510 Actions run `52178221079` failed. Earlier owner run at main `a2b03830...` and head `b2b78158...` failed collection because that main tree lacked `build_qt_outcome_labels`; a #512 overlay still had 74 failures and is not #510 acceptance.
+- Hosted Actions are not acceptance under AGENTS. Combined commit status returned no status records for these heads. Exact-head VMware reports remain the required acceptance source.
+
+### Active worker assignments and handoffs
+- W1 active: #487 / PR #521, branch `w1/early-warning-actionability-scorecard-20261228`. Finish W1-owned publisher fidelity so Result 2 retains W2-scoped mypy diagnostics without leaking W1 diagnostics; label shared diagnostics SHARED. Then validate exact current #521 head: 42 threshold tests, 35 scorecard tests, changed-file Ruff/mypy, same-run W1 failure-name comparison, exact expected=actual SHA and owner report. Do not start #486 until #487 is accepted.
+- #521 and #519 contain the same patch in `src/crypto_trader/q_t_onset_observability.py` (Mapping import and `_ONE`). This is W2-owned shared source; W1 must make no further edits to it and reconcile the duplicate delta when #519 reaches main.
+- W2 active: #514 / PR #519, branch `w2/qt-evaluator-post-collection-fixes-20261228`. Obtain the four scoped mypy diagnostics via W1's publisher fidelity fix; repair only demonstrated W2-owned errors; rerun nine-path scoped Ruff, five-source mypy, all four focused modules and same-run baseline comparison at exact current head. Do not start #495 until #514 is accepted.
+- W2 next: #495 exact statistical-grid post-merge audit; preserve 37/220 under-covered scenarios and the adverse symbol/cohort case (50.4% coverage / 48.8% false pass). EWT/Fano remains PROVISIONAL; arbitrary dependence NOT_EVALUABLE; B=0.1/day unchanged.
+- W2 after #495: #507 / existing PR #510 partial-LONG-BUY protection recovery. Safely sync the 15-commit divergence, rerun the full learning-application module, changed-file Ruff/mypy, restart/identity tests and full failure-name comparison, then exact-head owner validation. #507's latest lead sequencing comment is `8135939154`: do not work #510 in parallel with #519 or #495.
+- W2 after #507: #484 immutable trial ledger / validation firewall. W1 #486/#517 remain after #487 and the trial-governance gate as previously specified. Keep one active implementation branch per worker.
+- Handoff references: W1→W2 #507 source audit H-W1-to-W2-021; W2→W1 #519 report-filename/diagnostic handoff H-W2-to-W1-024. W1 owns publisher/scripts; W2 owns Q_t source and tests.
+
+### Data gate and safety
+- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. #347 admitted zero exact historical ordinary-crypto Q_t rows under its proposal; this is a coverage limitation, not evidence of no market events.
+- No owner-data diagnostics, quote capture, archive scan, backfill, training, replay, OOS/economic evaluation or promotion is requested or performed while #94 remains open.
+- Preserve paper-only, live-disabled, training-disabled, blank-credential and TOWNS hard-lock safeguards. No market-performance, calibration, recall or profitability claim is supported by the current evidence.
