@@ -102,12 +102,13 @@ One active W1 implementation branch at a time. Do not start the next item before
 ### ACTIVE: #514 / draft PR #519 — Q_t evaluator regressions
 
 - Branch: `w2/qt-evaluator-post-collection-fixes-20261228`.
-- Current exact head: `1a468f3bcfe06b8183e24b6b5cb12c6fea88c216`.
-- Live compare to current main `151f08ce5978b205a853c943301e7158371eb900`: **31 ahead / 7 behind**; merge base `829a066ee9b7b8cd95b899ea559d402faef575fc`. It still needs a safe main sync without force-push.
-- The worker diagnosed the last old W2-owned late-target-only failure as a synthetic cohort fixture that incorrectly extended the Q episode through candle 17. The fixture now ends the Q episode before the target without weakening source interval-censoring or availability rules. Owner run `20261228T023102Z-1001626` tested this exact W2 head (`EXPECTED_SHA=ACTUAL_SHA=1a468f...`) and found no W2-owned failing test names in the full-suite report; all 53 remaining pytest failures were W1-owned (41 threshold + 12 execution).
-- The W2 report's 31 mypy diagnostics are all in W1-owned files (`binance/spot.py`, `trading_execution.py`, `early_warning_threshold.py`); no changed-W2 mypy diagnostic appears. However repository Ruff still fails and this report has no scoped W2 Ruff proof. The four W2-focused modules were not reported as a separate targeted stage. Full-repository failures remain FAIL, not a green repository.
-- Current Actions lint diagnostics include findings in W2-owned changed source/tests (`q_t_alert_family.py`, `q_t_probability_calibration.py`, `q_t_scaling.py`, `surge_evaluation.py`, and their focused tests). Fix all W2-owned Ruff findings, not only the import-order examples. One separate finding in `tests/test_binance_spot_adapter.py` is W1 #517-owned and must not be edited in this W2 branch.
-- Required next: sync current main safely; inspect the final diff; run all four W2-focused modules (`test_q_t_alert_family.py`, `test_q_t_onset_observability.py`, `test_q_t_probability_calibration.py`, `test_surge_evaluation.py`); prove zero Ruff and mypy findings on every changed W2 file; full pytest must have no new names versus current main/post-#512 (W1-owned failures remain visible FAIL); publish exact-current-head owner VMware evidence. Keep PR draft until scoped Ruff, focused tests and exact-head validation meet the W2 gate.
+- Latest reviewed owner VM report: `20261228T135217Z-1188690` (UTC 2026-12-28 13:52:17); consumed only `vm-results:VM Result 2.txt`.
+- Exact invocation pins: main `2c2230995f707df90265e956bc8b474a294054f2`; W2 expected=actual `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`. At review, live compare was 56 ahead / 0 behind main.
+- Publisher and branch prechecks PASS. The worker-filtered full-pytest comparison PASSed with 21 W2 baseline failure names and 0 new W2 failure names. This is same-run ownership evidence, not a green full repository.
+- Repository Ruff, mypy and full pytest remain FAIL; `FINAL_BRANCH_RESULT=FAIL` and `ALL_STAGES=FAIL`. The report does not contain `STAGE_W2_SCOPED_RUFF`, `STAGE_W2_SCOPED_MYPY`, or separate focused pytest count/exit markers. Module progress lines in the full-suite stream are not standalone focused-test evidence.
+- Code/test changes remain limited to the five W2 evaluator/scaling source files and four W2 focused tests. The patch review confirms the fixes preserve forecast-availability checks, tau-boundary interval censoring, STOP_FIRST precedence, physical `q_episode_id` identity and calibration partition separation. Do not edit W1-owned paths or `scripts/**`.
+- Required next: use a Worker-2 runner override that explicitly runs Ruff on all nine changed W2 Python paths, mypy on the five changed W2 source modules, and the four focused pytest modules separately with collected/passed/failed counts and exit codes. Then invoke the normal repository runner so the same-main worker-filtered full-pytest comparison is captured in the same run. Require zero new W2 failure names; keep the repository-wide FAIL visible while W1-owned failures remain.
+- PR #519 remains OPEN / DRAFT; #514 is not accepted. Do not start #495/#507/#510/#484, merge, clean branches, fit models, select thresholds, add indicators or touch testnet/live paths.
 
 ### NEXT: #495 — exact statistical-grid closeout
 
@@ -136,7 +137,6 @@ After #484: `#465 -> #467 -> #476 -> #462 -> #470 -> #477 -> #478 -> #481 -> #51
 - #515 prequential calibration-drift monitoring using frozen metrics.
 
 One active W2 implementation branch at a time. Continue the queue automatically after each item meets full acceptance; do not start parallel branches or add indicators by default.
-
 
 ## 7. Operating rules for the research lead
 
