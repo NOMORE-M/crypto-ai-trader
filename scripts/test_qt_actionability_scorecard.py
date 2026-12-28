@@ -589,7 +589,7 @@ def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement(
         weaker, stronger, provenance=provenance
     )
     assert not dominates_quality_frontier(
-        stronger, stronger, provenance=provenance
+        stronger, stronger, provenance=_provenance("stronger")
     )
 
 
@@ -813,7 +813,10 @@ def test_candidate_frontiers_must_share_the_exact_population_fingerprint() -> No
         _frontier("second"),
         population_fingerprint="different-population",
     )
-    with pytest.raises(SelectionBlocked, match="same_exact_population"):
+    with pytest.raises(
+        SelectionBlocked,
+        match="candidates_must_share_one_exact_population_and_h_tau",
+    ):
         select_mission_constrained_candidate(
             (first, second),
             provenance=_provenance("first", "second"),
@@ -836,7 +839,11 @@ def test_trial_ids_must_be_distinct_across_candidates() -> None:
 
 
 def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() -> None:
-    episodes = _candidate_episodes("under-supported")[:10]
+    all_episodes = _candidate_episodes("under-supported")
+    # Retain both required onset types, but keep each stratum below its
+    # independent support floor. A single-stratum report is invalid input,
+    # not evidence of insufficient support across the onset decomposition.
+    episodes = all_episodes[:5] + all_episodes[50:55]
     report = summarize_qt_onset_observability(
         episodes,
         complete_eligible_utc_days=COMPLETE_DAYS,
