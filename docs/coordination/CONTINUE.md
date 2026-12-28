@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 28 December 2026, 02:36 UTC
+Last reconciled: 29 December 2026
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
