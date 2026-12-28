@@ -132,7 +132,7 @@ fi
 if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
     run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
     run_stage "SCORECARD_MYPY" "mypy" mypy scripts/qt_actionability_scorecard.py
-    run_stage "SCORECARD_PYTEST" "pytest" pytest scripts/test_qt_actionability_scorecard.py
+    run_stage "SCORECARD_PYTEST" "pytest" env "PYTHONPATH=$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}" pytest scripts/test_qt_actionability_scorecard.py
 elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
     record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
     record_stage "SCORECARD_MYPY" "SKIP" "scorecard_files_not_present_on_this_ref"
