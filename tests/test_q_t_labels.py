@@ -12,11 +12,11 @@ from crypto_trader.market_intelligence import Candle
 from crypto_trader.q_t_features import QTFeatureRow, build_qt_feature_row
 from crypto_trader.q_t_labels import (
     DEFAULT_QT_HORIZONS,
+    QT_FOUR_STATE_LABEL_CONTRACT_ID,
+    QT_FOUR_STATE_LABEL_CONTRACT_VERSION,
     QTLabelBuildResult,
     QTLabelStatus,
     QTLabelValidationError,
-    QT_FOUR_STATE_LABEL_CONTRACT_ID,
-    QT_FOUR_STATE_LABEL_CONTRACT_VERSION,
     QTOutcomeLabel,
     QTOutcomeState,
     _classify_outcome_state,
@@ -403,7 +403,7 @@ def test_label_availability_cannot_precede_feature_row_availability() -> None:
         build_labels(
             delayed_feature_row,
             future,
-            available_at=future[-1].close_time,
+            available_at=delayed_feature_row.available_at - timedelta(milliseconds=1),
         )
 
 
