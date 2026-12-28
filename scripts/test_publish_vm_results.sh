@@ -365,7 +365,38 @@ contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=main'
 
-# 5. A W1 failure is recorded independently of invocation-level status.
+# 5. A baseline comparison is NOT_AVAILABLE when main's full pytest never ran.
+new_fixture comparison-unavailable new
+ROOT="$TMP_ROOT/comparison-unavailable"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$MAIN_SHA
+ACTUAL=$MAIN_SHA
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=missing_required_executable:pytest
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_baseline_w1_failure - W1 test failure
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $MAIN_SHA (exit 1)
+FAIL: w1/sample-branch at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/comparison-unavailable.out"
+contains "$ROOT/comparison-unavailable.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=unknown'
+
+# 6. A W1 failure is recorded independently of invocation-level status.
 new_fixture fail new
 ROOT="$TMP_ROOT/fail"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
