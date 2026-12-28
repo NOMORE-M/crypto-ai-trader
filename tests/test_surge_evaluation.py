@@ -1880,7 +1880,7 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
 ) -> None:
     series = make_q_event_series(
         target=outcome == "late_target_only",
-        target_index=16 if outcome == "late_target_only" else 14,
+        target_index=18 if outcome == "late_target_only" else 14,
     )
     if outcome == "stop_first":
         candles = list(series.candles)
