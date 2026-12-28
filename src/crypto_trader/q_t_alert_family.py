@@ -18,12 +18,12 @@ from typing import Literal
 from .early_warning_threshold import (
     ACTIONABLE_ENTRY_EQ_LIMIT,
     DEFAULT_EARLY_THRESHOLD_GRID,
+    EarlyWarningScoreRow,
     FALSE_ALERT_BUDGET,
     MIN_COMPLETE_CALENDAR_WEEKS,
     MIN_COMPLETE_UTC_DAYS,
     MIN_EARLY_EVENT_EPISODES,
     MIN_EARLY_EVENT_WEEKS,
-    EarlyWarningScoreRow,
     _WeekCluster,
     _bootstrap_intervals,
     _poisson_upper_rate,
