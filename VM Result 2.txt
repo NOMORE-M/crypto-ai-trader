@@ -2709,3 +2709,90 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20261228T131539Z-1142582
+UTC_TIMESTAMP=2026-12-28T13:15:39Z
+REPORT_WORKER=W2
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main [worker-isolated-branch]
+INVOCATION_MAIN_SHA=2c2230995f707df90265e956bc8b474a294054f2
+VM_INVOCATION_EXIT_STATUS=1
+PRECHECK_STATUS=PASS
+DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist
+DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot
+DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation
+DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py
+DIAGNOSTIC_UNKNOWN_PATH_POLICY=omit_from_worker_summaries; full_log_retained_locally
+FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE
+FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=unknown
+FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=unknown
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_W2_RUNNER_WRAPPER=PASS
+PUBLISHER_PRECHECK_STAGE_CANDIDATE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS
+BRANCH=w2/qt-evaluator-post-collection-fixes-20261228
+EXPECTED_SHA=1f5e0a24bedb1be3afb47264d1ef182ed840e23e
+ACTUAL_SHA=1f5e0a24bedb1be3afb47264d1ef182ed840e23e
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=unknown
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=2
+STAGE_W2_RUNNER_OVERRIDE_PROBE=PASS
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_SCORECARD_RUFF=SKIP
+STAGE_SCORECARD_RUFF_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_SCORECARD_PYTEST=SKIP
+STAGE_SCORECARD_PYTEST_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+STAGE_W2_SCOPED_RUFF=FAIL
+STAGE_W2_SCOPED_RUFF_DETAIL=exit_code:1
+STAGE_W2_SCOPED_MYPY=PASS
+STAGE_W2_SCOPED_PYTEST_QT_ALERT_FAMILY=PASS
+STAGE_W2_SCOPED_PYTEST_ONSET_OBSERVABILITY=PASS
+STAGE_W2_SCOPED_PYTEST_PROBABILITY_CALIBRATION=PASS
+STAGE_W2_SCOPED_PYTEST_SURGE_EVALUATION=PASS
+STAGE_FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
+STAGE_W2_SCOPED_PYTEST_PROBABILITY_CALIBRATION=PASS
+STAGE_W2_SCOPED_PYTEST_SURGE_EVALUATION=PASS
+STAGE_FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
+DIAGNOSTICS_BEGIN
+  --> tests/test_q_t_alert_family.py:1:1
+  --> tests/test_q_t_probability_calibration.py:1:1
+tests/test_q_t_alert_family.py ....................                      [ 57%]
+tests/test_q_t_onset_observability.py ..........................         [ 68%]
+tests/test_q_t_probability_calibration.py .....................          [ 69%]
+tests/test_q_t_scaling.py ..........................                     [ 72%]
+tests/test_surge_evaluation.py ......................................... [ 80%]
+src/crypto_trader/q_t_alert_family.py                562     43    92%   54, 237, 239, 241, 251, 257, 259, 263, 295, 297, 307, 309, 324, 327, 331, 339, 345, 414, 480, 511, 517-519, 532, 534, 677, 682, 775, 875, 963, 976, 997, 1006, 1015, 1024, 1103, 1187, 1204, 1209, 1215, 1219, 1221, 1224
+src/crypto_trader/q_t_probability_calibration.py     418     45    89%   58, 60, 65, 69, 72, 105, 112, 115, 117, 120, 122, 124, 127, 130, 232, 236, 239, 241, 244, 254, 256, 259, 262, 266, 278, 282, 284, 308, 348, 399, 404, 423, 426, 439, 591, 602, 710, 712, 715, 719, 731, 737, 743, 746, 761
+src/crypto_trader/q_t_scaling.py                     201     25    88%   71, 123, 149, 164, 166, 192, 209, 216, 237, 247, 254, 263, 266, 273-274, 288, 290, 295, 312, 321, 331, 353, 385, 391, 397
+src/crypto_trader/surge_evaluation.py               1819    143    92%   82, 97, 99, 101, 108, 110, 112, 127, 129, 131, 136, 141, 153, 155, 157, 159, 172, 192, 194, 196, 201, 207, 214, 218, 352, 354, 410, 412, 414, 419, 423, 428, 432, 444, 448, 452, 456, 481, 485, 506, 517, 531, 535, 539, 544, 565, 573, 966, 971, 1005, 1011, 1016, 1020, 1041, 1043, 1049, 1052, 1068, 1070, 1072, 1077, 1271, 1287, 1547, 1550, 1557, 1559, 1576, 1581, 1586, 1648-1649, 1655-1656, 1660, 1668-1669, 1675-1676, 1733, 173
+--- tests/test_q_t_probability_calibration.py
++++ tests/test_q_t_probability_calibration.py
+--- tests/test_q_t_alert_family.py
++++ tests/test_q_t_alert_family.py
+tests/test_q_t_alert_family.py ....................                      [100%]
+tests/test_q_t_onset_observability.py ..........................         [100%]
+tests/test_q_t_probability_calibration.py .....................          [100%]
+tests/test_surge_evaluation.py ......................................... [ 39%]
+tests/test_surge_evaluation.py ......................................... [ 39%]
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
