@@ -534,6 +534,18 @@ def _validate_stratum(
         or stratum.warning_lead_p90_seconds is not None
     ):
         raise ScorecardError("not_evaluable_onset_must_hide_warning_lead_distribution")
+    if stratum.support_status is QTOnsetSupportStatus.NOT_EVALUABLE and (
+        stratum.definitely_early_warning_recall is not None
+        or stratum.actionable_entry_recall is not None
+    ):
+        raise ScorecardError("not_evaluable_onset_must_hide_recall_metrics")
+    if stratum.support_status is QTOnsetSupportStatus.NOT_EVALUABLE and (
+        stratum.complete_fill_eq_p50 is not None
+        or stratum.complete_fill_eq_p75 is not None
+        or stratum.complete_fill_eq_p90 is not None
+        or stratum.cost_complete_coverage_among_warnings is not None
+    ):
+        raise ScorecardError("not_evaluable_onset_must_hide_eq_and_fill_coverage")
     if any(
         not isinstance(value, Decimal)
         or not value.is_finite()
