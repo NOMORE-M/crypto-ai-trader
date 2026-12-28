@@ -263,6 +263,9 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
   run_precheck PUBLISHER_HARNESS bash "$PUBLISHER_HARNESS_PATH"
 
+  # Never let test-only runner overrides from an earlier tmux command
+  # replace the exact branch-local runner in this owner validation.
+  unset VM_MAIN_RUNNER_OVERRIDE VM_BRANCH_RUNNER_OVERRIDE
   VM_COMMAND="bash scripts/vm_test.sh --no-merge ${VM_BRANCHES[*]}"
   if [[ "$SHELL_CHECK_STATUS" == "PASS" && "$PUBLISHER_READY" == "1" ]]; then
     if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
