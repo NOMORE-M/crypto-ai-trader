@@ -16,3 +16,6 @@
 - Add targeted `THRESHOLD_RUFF`; preserve independent `SCORECARD_RUFF`, `SCORECARD_MYPY` and `SCORECARD_PYTEST` stages, with fail-closed synthetic harness coverage.
 - Correct the scorecard onset dependency's undefined Decimal `_ONE` constant and normalize its imports.
 - Add PR #521's required pending entry to `docs/CHANGE_HISTORY.md`; GitHub will populate merge metadata only after merge.
+
+- Repair the publisher regression harness's orphan-reset, clean-race run-count and owner-command audit assumptions; the owner command exercises this exact W1-branch harness against the publisher from main until the fix merges.
+- Exact-head owner VMware validation remains pending; the prior exit-126 report did not start any branch tests.
