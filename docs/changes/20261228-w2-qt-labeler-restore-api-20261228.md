@@ -1,0 +1,14 @@
+# W2 Q_t labeler API restoration — 28 Dec 2026
+- Why: full pytest collection lost the public label-builder API after PR #471.
+- Restore `build_qt_outcome_labels` with evaluator-supplied episode identity.
+- Restore `default_qt_tau_variants` as a tau mapping; delegate each horizon.
+- Add Decimal `_ONE` for target/stop barrier arithmetic.
+- Preserve target-touch intervals, tau-overlap censoring and stop-first handling.
+- Files: `q_t_labels.py`, `test_q_t_labels.py`, this change record.
+- Targeted VM: Ruff/mypy pass; all 35 Q_t labeler tests pass at code/test head `2d5668116a7220549dfa2e047841874afe4378be`.
+- Full VM on #512: 74 failed / 1,099 passed / 1 skipped; Ruff 35 findings; mypy 39 errors in six files. Q_t collection and Q_t module typing errors are fixed.
+- Compatibility VM on exact #510 worktree plus exact #512 Q_t source/test overlay: 74 failed / 1,114 passed / 1 skipped, same 74 failing test names and 15 extra passes. No additional #510 failure surfaced.
+- Trace triage: #512-only and combined runs have identical 74 failing test names; three traceback timestamp differences are regenerated `audited_at` values. #510 adds 15 passing tests and no new failing names.
+- W2 follow-up #514 records the W2-owned Q_t test/source fixes; W1 #487 and #490 received separate handoffs for the threshold fixture and paper execution failures.
+- Full-suite failures remain unresolved; repository Ruff/mypy are still failing. Keep PRs #510/#512 draft pending resolution of full checks.
+- Scope: synthetic research only; no production inference/training/execution.
