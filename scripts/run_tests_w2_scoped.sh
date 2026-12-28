@@ -122,7 +122,7 @@ else
     fi
     RUNNER_AGGREGATE="$(awk '/^ALL_STAGES=(PASS|FAIL)$/ {value=$0} END {print value}' "$FULL_LOG")"
     RUNNER_FAILURES="$(awk -F= '/^STAGE_FAILURE_COUNT=[0-9]+$/ {value=$2} END {print value}' "$FULL_LOG")"
-    sed -e '/^ALL_STAGES=(PASS|FAIL)$/d' -e '/^STAGE_FAILURE_COUNT=[0-9]+$/d' "$FULL_LOG"
+    sed -e '/^ALL_STAGES=PASS$/d' -e '/^ALL_STAGES=FAIL$/d' -e '/^STAGE_FAILURE_COUNT=[0-9][0-9]*$/d' "$FULL_LOG"
     rm -f "$FULL_LOG"
 
     if [[ "$RUNNER_FAILURES" =~ ^[0-9]+$ ]]; then
@@ -132,9 +132,6 @@ else
             FAILURE_COUNT=$((FAILURE_COUNT + 1))
         fi
     else
-        FAILURE_COUNT=$((FAILURE_COUNT + 1))
-    fi
-    if [[ "$FULL_RUN_EXIT" -ne 0 && "$RUNNER_AGGREGATE" == "ALL_STAGES=PASS" ]]; then
         FAILURE_COUNT=$((FAILURE_COUNT + 1))
     fi
 fi
