@@ -185,13 +185,19 @@ pipeline. Capture the VM invocation and each worker publication status
 independently.
 
 The active W1 branch is the candidate source for the isolated publisher,
-its publisher regression harness, the W1 branch runner and its fail-closed
-regression harness. Extract these from the same exact remote branch. Run the
-candidate fail-closed harness and publisher harness before VMware. After W1
-merges and its branch is removed, use the freshly pulled `main` copies. The
-publisher must be invoked twice after the single shared `vm_test.sh` run:
-once with `--worker W1`, then once with `--worker W2`. Each invocation writes
-only its own numbered report file.
+its publisher regression harness, the W1 branch runner and fail-closed
+harness, the W2-only scoped runner and its regression harness, and the
+branch-aware `vm_test.sh` wrapper. Extract these from the same exact remote
+branch and execute that candidate `vm_test.sh`. Run the candidate fail-closed,
+W2-scoped and publisher harnesses before VMware. The W2-specific runner hook
+must only select `VM_W2_RUNNER_OVERRIDE` for a `w2/*` branch; never set the
+generic `VM_BRANCH_RUNNER_OVERRIDE` for a combined W1/W2 batch. Pin
+`W2_MAIN_SHA` and `W2_EXPECTED_SHA` from the exact fetched remote-tracking
+refs and re-check both inside the detached W2 worktree. After W1 merges and
+its branch is removed, use the freshly pulled `main` copies. The publisher
+must be invoked twice after the single shared `vm_test.sh` run: once with
+`--worker W1`, then once with `--worker W2`. Each invocation writes only
+its own numbered report file.
 
 ```bash
 clear
