@@ -580,6 +580,44 @@ def test_missing_intent_provenance_remains_execution_unknown() -> None:
     ] == 1
 
 
+def test_partial_intent_timestamps_remain_execution_unknown() -> None:
+    candidate_id = "partial-intent"
+    episode_id = f"{candidate_id}-open_through_target-000"
+    episodes = _candidate_episodes(candidate_id)
+    report = summarize_qt_onset_observability(
+        episodes,
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
+    evidence = list(
+        _intent_evidence(
+            episodes,
+            unknown_episode_ids=frozenset({episode_id}),
+        )
+    )
+    unknown_index = next(
+        index for index, item in enumerate(evidence)
+        if item.q_episode_id == episode_id
+    )
+    unknown_record = evidence[unknown_index]
+    assert unknown_record.warning_available_at is not None
+    evidence[unknown_index] = replace(
+        unknown_record,
+        intent_created_at=unknown_record.warning_available_at + timedelta(seconds=1),
+    )
+
+    candidate = build_candidate_quality_frontier(
+        candidate_id=candidate_id,
+        population_fingerprint=POPULATION,
+        onset_report=report,
+        family_false_alert=_family_evidence(),
+        complete_fill_intent_evidence=tuple(evidence),
+    )
+
+    assert candidate.metrics.intent_unknown_fill_count == 1
+    assert candidate.metrics.execution_unknown_episode_count == 1
+    assert candidate.metrics.actionable_entry_count == 99
+
+
 def test_expired_intent_and_late_residual_fill_are_not_actionable() -> None:
     expired_id = "expired-intent-open_through_target-000"
     late_slice_id = "expired-intent-intrabar_target_touch-000"
