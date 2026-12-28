@@ -1891,19 +1891,20 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
+    tau_id = "five" if tau == timedelta(minutes=5) else "outside"
     report = evaluate_surge_event_execution(
         (series,),
         cohort,
         {},
         {},
         early_probability_threshold=Decimal("0.40"),
-        tau_variants={"15m": (("five", tau),)},
+        tau_variants={"15m": ((tau_id, tau),)},
     )
 
     event = report.events[0]
-    metrics = report.by_horizon_window["15m|five"]
+    metrics = report.by_horizon_window[f"15m|{tau_id}"]
     class_metrics = report.by_horizon_window_and_false_alert_class[
-        f"15m|five|{expected_class}"
+        f"15m|{tau_id}|{expected_class}"
     ]
     assert event.is_early_event is False
     assert event.is_censored is False
