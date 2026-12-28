@@ -31,7 +31,7 @@ The owner does not need to keep pasting task prompts or worker commands. The onl
 
 ### Current live refs and validation state — 29 December 2026
 
-- main `2c2230995f707df90265e956bc8b474a294054f2`; W1 #521 `ff094352ed32c0a41453983c2aed3c022db62e41`; W2 #519 `2610ff218a428d92990ca36b0e9f0ab476474560`; vm-results `63712d01a602e238f4623224c2e6e2d1e8716307`.
+- main `2c2230995f707df90265e956bc8b474a294054f2`; W1 #521 `ff094352ed32c0a41453983c2aed3c022db62e41`; refresh W2 #519's exact head from Git on each continuation; vm-results `63712d01a602e238f4623224c2e6e2d1e8716307`.
 - W1 report-fidelity/publisher changes are on its unmerged candidate branch and have not passed exact-current-head harness validation. The numbered report tree is already present; W1's candidate implements the one-time legacy archive/import. Do not manually rename the report branch.
 - Latest W2 report run `20261228T143253Z-1205952` failed publisher harness precheck (exit 1) and stopped with invocation exit 126 / `RUN_NOT_STARTED`; no W2 branch tests ran. Previous started W2 run `20261228T135217Z-1188690` had a 21/0 worker-filter comparison but global stages remained FAIL and scoped W2 gates were absent.
 
@@ -108,7 +108,7 @@ One active W1 implementation branch at a time. Do not start the next item before
 
 ### ACTIVE: #514 / draft PR #519 — Q_t evaluator regressions
 
-- Live refs refreshed 29 Dec 2026: main `2c2230995f707df90265e956bc8b474a294054f2`; W1 PR #521 `ff094352ed32c0a41453983c2aed3c022db62e41` (136 ahead / 0 behind); W2 PR #519 `2610ff218a428d92990ca36b0e9f0ab476474560` (66 ahead / 0 behind); `vm-results` `63712d01a602e238f4623224c2e6e2d1e8716307`. W2 source/test blobs are unchanged since code-tested head `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`.
+- Live refs refreshed 29 Dec 2026: main `2c2230995f707df90265e956bc8b474a294054f2`; W1 PR #521 `ff094352ed32c0a41453983c2aed3c022db62e41` (136 ahead / 0 behind); refresh W2 PR #519's exact head from Git; `vm-results` `63712d01a602e238f4623224c2e6e2d1e8716307`. W2 source/test blobs are unchanged since code-tested head `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`.
 - Latest W2-only Result 2 is run `20261228T143253Z-1205952`: publisher integration harness precheck FAIL (exit 1), VM invocation exit 126, `BRANCH=RUN_NOT_STARTED`; no W2 branch tests ran and no SHA was tested. The report does not expose the harness diagnostic or candidate W1 SHA.
 - Last started W2 branch run is `20261228T135217Z-1188690` on exact W2 SHA `10c30fced4b8c4ed4b48b712f07329c9ae7d0440`: 21 W2 baseline failures / 0 new W2 failure names, but repository Ruff/mypy/full pytest FAIL. No W2 scoped Ruff/mypy or individually counted focused pytest stages were published.
 - W1 #521's current candidate `ff094352ed32c0a41453983c2aed3c022db62e41` contains the numbered-report publisher and a one-time archive/import path for the old plural report filenames; its AGENTS S0 paths now use the actual numbered files. These candidate changes remain unvalidated at that exact head. The 14:32 W2 report does not prove that it tested current W1 head. The live report tree already contains exactly `VM Result 1.txt` and `VM Result 2.txt`; no manual rename is required.
