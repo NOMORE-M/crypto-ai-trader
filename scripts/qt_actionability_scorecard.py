@@ -10,18 +10,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal
 
+from crypto_trader.q_t_labels import QTOutcomeState
 from crypto_trader.q_t_onset_observability import (
     QTOnsetDisposition,
+    QTOnsetEpisode,
+    QTOnsetExecutionStatus,
     QTOnsetObservabilityReport,
     QTOnsetStratumMetrics,
     QTOnsetSupportStatus,
     QTTargetOnsetType,
+    classify_qt_target_onset,
 )
 
 SCORECARD_ID = "q_t_warning_actionability_scorecard_v1"
@@ -649,6 +653,8 @@ def _validate_frontier_inputs(
     candidate_id: str,
     population_fingerprint: str,
     onset_report: QTOnsetObservabilityReport,
+    onset_episodes: Sequence[QTOnsetEpisode],
+    complete_eligible_utc_days: Sequence[date],
     family_false_alert: FamilyFalseAlertEvidence,
     after_cost_outcomes: Sequence[AfterCostOutcome],
     complete_fill_intent_evidence: Sequence[CompleteFillIntentEvidence],
@@ -662,6 +668,20 @@ def _validate_frontier_inputs(
         raise ScorecardError("population_fingerprint_required")
     if not isinstance(onset_report, QTOnsetObservabilityReport):
         raise ScorecardError("onset_report_must_use_qt_onset_observability_contract")
+    if not isinstance(onset_episodes, Sequence) or any(
+        not isinstance(value, QTOnsetEpisode) for value in onset_episodes
+    ):
+        raise ScorecardError("onset_episodes_must_use_qt_onset_episode_records")
+    if not isinstance(complete_eligible_utc_days, Sequence) or any(
+        not isinstance(day, date) or isinstance(day, datetime)
+        for day in complete_eligible_utc_days
+    ):
+        raise ScorecardError("complete_eligible_utc_days_invalid")
+    eligible_days = frozenset(complete_eligible_utc_days)
+    if len(eligible_days) != len(complete_eligible_utc_days):
+        raise ScorecardError("complete_eligible_utc_days_must_be_unique")
+    if len(onset_episodes) != onset_report.input_episode_count:
+        raise ScorecardError("onset_episode_input_count_must_match_report")
     if not isinstance(family_false_alert, FamilyFalseAlertEvidence):
         raise ScorecardError("family_false_alert_evidence_required")
     if any(not isinstance(value, AfterCostOutcome) for value in after_cost_outcomes):
@@ -695,8 +715,84 @@ def _validate_frontier_inputs(
         raise ScorecardError("onset_strata_must_share_complete_day_and_week_support")
     if family_false_alert.complete_eligible_utc_day_count != next(iter(day_counts)):
         raise ScorecardError("family_false_alert_days_must_match_onset_cohort_days")
+    if len(eligible_days) != next(iter(day_counts)):
+        raise ScorecardError("complete_eligible_utc_days_must_match_onset_report")
     for item in onset_report.strata:
         _validate_stratum(item, horizon_name, tau_id)
+
+    # Bind the aggregate #489 report and every intent sidecar to the same
+    # immutable row-level episode inputs. Aggregate counts alone cannot prove
+    # that source-row/replay identities or fill timestamps belong to an episode.
+    source_by_key: dict[tuple[str, str, str], QTOnsetEpisode] = {}
+    for episode in onset_episodes:
+        key = (episode.q_episode_id, episode.horizon_name, episode.tau_id)
+        if key in source_by_key:
+            raise ScorecardError("onset_episode_records_must_be_unique")
+        source_by_key[key] = episode
+
+    expected_variants = {(horizon_name, tau_id)}
+    if {(item.horizon_name, item.tau_id) for item in onset_episodes} != expected_variants:
+        raise ScorecardError("onset_episode_source_must_match_one_exact_h_tau")
+
+    source_targets: dict[QTTargetOnsetType, list[QTOnsetEpisode]] = {
+        onset: [] for onset in (
+            QTTargetOnsetType.OPEN_THROUGH_TARGET,
+            QTTargetOnsetType.INTRABAR_TARGET_TOUCH,
+        )
+    }
+    for episode in onset_episodes:
+        if (
+            episode.episode_start_feature_as_of.date() not in eligible_days
+            or episode.horizon_name != horizon_name
+            or episode.tau_id != tau_id
+            or episode.outcome_state not in (
+                QTOutcomeState.EARLY_TARGET,
+                QTOutcomeState.LATE_TARGET,
+            )
+        ):
+            continue
+        onset = classify_qt_target_onset(
+            episode.outcome_state,
+            episode.target_touch_lower_bound_at,
+            episode.target_touch_upper_bound_at,
+        )
+        if onset is not None:
+            source_targets[onset].append(episode)
+
+    expected_complete_fill_keys: set[tuple[str, str, str]] = set()
+    for onset, stratum in by_onset.items():
+        target_rows = source_targets[onset]
+        if len(target_rows) != stratum.target_episode_count:
+            raise ScorecardError("onset_episode_target_count_does_not_match_report")
+        early_rows = [
+            episode for episode in target_rows
+            if episode.outcome_state is QTOutcomeState.EARLY_TARGET
+        ]
+        late_rows = [
+            episode for episode in target_rows
+            if episode.outcome_state is QTOutcomeState.LATE_TARGET
+        ]
+        if (
+            len(early_rows) != stratum.definite_early_event_count
+            or len(late_rows) != stratum.late_target_event_count
+        ):
+            raise ScorecardError("onset_episode_outcome_counts_do_not_match_report")
+        if sum(
+            episode.first_definitely_early_warning_available_at is not None
+            for episode in early_rows
+        ) != stratum.definitely_early_warning_count:
+            raise ScorecardError("onset_episode_warning_count_does_not_match_report")
+        complete_rows = [
+            episode for episode in early_rows
+            if episode.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
+        ]
+        if len(complete_rows) != stratum.complete_fill_count:
+            raise ScorecardError("onset_episode_fill_count_does_not_match_report")
+        expected_complete_fill_keys.update(
+            (episode.q_episode_id, episode.horizon_name, episode.tau_id)
+            for episode in complete_rows
+        )
+
     intent_ids = [item.q_episode_id for item in complete_fill_intent_evidence]
     warning_ids = [
         item.warning_id for item in complete_fill_intent_evidence
@@ -711,6 +807,42 @@ def _validate_frontier_inputs(
         or len(set(row_identity_ids)) != len(row_identity_ids)
     ):
         raise ScorecardError("complete_fill_intent_ids_must_be_unique")
+    sidecar_keys = {
+        (item.q_episode_id, item.horizon_name, item.tau_id)
+        for item in complete_fill_intent_evidence
+    }
+    if sidecar_keys != expected_complete_fill_keys:
+        raise ScorecardError("complete_fill_intent_episode_set_must_match_onset_rows")
+    for item in complete_fill_intent_evidence:
+        key = (item.q_episode_id, item.horizon_name, item.tau_id)
+        episode = source_by_key.get(key)
+        if episode is None or episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
+            raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
+        expected_onset = classify_qt_target_onset(
+            episode.outcome_state,
+            episode.target_touch_lower_bound_at,
+            episode.target_touch_upper_bound_at,
+        )
+        if (
+            expected_onset is not item.onset_type
+            or item.source_row_id != episode.entry_source_row_id
+            or item.replay_id != episode.entry_replay_id
+            or item.forecast_available_at != episode.first_forecast_available_at
+            or item.warning_available_at != episode.first_definitely_early_warning_available_at
+            or item.target_touch_lower_bound_at != episode.target_touch_lower_bound_at
+            or item.target_touch_upper_bound_at != episode.target_touch_upper_bound_at
+            or item.fill_slice_available_at[0] != episode.entry_fill_available_at
+            or item.entry_low_quality != episode.entry_low_quality
+            or item.entry_unit_value != episode.entry_unit_value
+            or item.maximum_entry_unit_cost != episode.maximum_entry_unit_cost
+            or item.filled_quantity != episode.filled_quantity
+            or item.rounded_quantity != episode.rounded_quantity
+            or item.entry_fill_complete is not episode.entry_fill_complete
+            or item.entry_fee_complete is not episode.entry_fee_complete
+            or item.entry_order_side != episode.entry_order_side
+            or item.fee_rounding_provenance_id != episode.fee_rounding_provenance_id
+        ):
+            raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
     for onset, stratum in by_onset.items():
         evidence = tuple(
             item for item in complete_fill_intent_evidence if item.onset_type is onset
@@ -753,15 +885,19 @@ def build_candidate_quality_frontier(
     candidate_id: str,
     population_fingerprint: str,
     onset_report: QTOnsetObservabilityReport,
+    onset_episodes: Sequence[QTOnsetEpisode],
+    complete_eligible_utc_days: Sequence[date],
     family_false_alert: FamilyFalseAlertEvidence,
     complete_fill_intent_evidence: Sequence[CompleteFillIntentEvidence] = (),
     after_cost_outcomes: Sequence[AfterCostOutcome] = (),
 ) -> CandidateQualityFrontier:
-    """Build one exact-H/tau frontier from the authoritative #489 sidecar output."""
+    """Build one exact-H/tau frontier bound to the authoritative #489 episode rows."""
     horizon_name, tau_id, by_onset = _validate_frontier_inputs(
         candidate_id,
         population_fingerprint,
         onset_report,
+        onset_episodes,
+        complete_eligible_utc_days,
         family_false_alert,
         after_cost_outcomes,
         complete_fill_intent_evidence,
