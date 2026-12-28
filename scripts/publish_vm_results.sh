@@ -111,6 +111,8 @@ declare -A BRANCH_EXIT=()
 declare -A STAGE_LINES=()
 declare -A DIAGNOSTICS=()
 declare -A DIAGNOSTIC_COUNTS=()
+declare -A FAILURE_SUMMARIES=()
+declare -A FAILURE_SUMMARY_COUNTS=()
 CURRENT_BRANCH=""
 ACTIVE_STAGE=""
 VM_ALL_BRANCHES_STATUS="NOT_REPORTED"
@@ -219,6 +221,38 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 
 done < "$LOG_FILE"
 
+# Capture pytest's concise FAILED/ERROR summary separately from the bounded
+# traceback diagnostics so earlier mypy output cannot crowd it out.
+declare -A SUMMARY_FAILURE_COUNT=()
+SUMMARY_CURRENT_BRANCH=""
+SUMMARY_ACTIVE_STAGE=""
+while IFS= read -r summary_source_line || [[ -n "$summary_source_line" ]]; do
+    if [[ "$summary_source_line" =~ ^=====[[:space:]](.+)[[:space:]]=====$ ]]; then
+        SUMMARY_CURRENT_BRANCH="${BASH_REMATCH[1]}"
+        SUMMARY_ACTIVE_STAGE=""
+        case "$SUMMARY_CURRENT_BRANCH" in
+            Summary|Branch\ cleanup|Branch\ cleanup\ summary) SUMMARY_CURRENT_BRANCH="" ;;
+        esac
+        continue
+    fi
+    [[ -n "$SUMMARY_CURRENT_BRANCH" ]] || continue
+    if [[ "$summary_source_line" =~ ^RUN_STAGE=FULL_PYTEST[[:space:]]COMMAND= ]]; then
+        SUMMARY_ACTIVE_STAGE="FULL_PYTEST"
+        continue
+    fi
+    if [[ "$summary_source_line" =~ ^RUN_STAGE= ]]; then
+        SUMMARY_ACTIVE_STAGE=""
+        continue
+    fi
+    if [[ "$SUMMARY_ACTIVE_STAGE" == "FULL_PYTEST" && "$summary_source_line" =~ ^(FAILED|ERROR)[[:space:]] ]]; then
+        summary_count="${SUMMARY_FAILURE_COUNT[$SUMMARY_CURRENT_BRANCH]:-0}"
+        if [[ "$summary_count" -lt 160 ]]; then
+            FAILURE_SUMMARIES["$SUMMARY_CURRENT_BRANCH"]+="$(safe_diagnostic "$summary_source_line")"$'\n'
+            SUMMARY_FAILURE_COUNT["$SUMMARY_CURRENT_BRANCH"]=$((summary_count + 1))
+        fi
+    fi
+done < "$LOG_FILE"
+
 # A log that failed before any branch began still needs a durable record in
 # both files. It is marked NOT_RUN/FAIL, never fabricated as a branch result.
 if [[ "${#BRANCHES[@]}" -eq 0 ]]; then
@@ -290,6 +324,13 @@ write_record() {
             printf '%s\n' 'DIAGNOSTICS_END'
         else
             printf '%s\n' 'DIAGNOSTICS=none_selected_from_log'
+        fi
+        if [[ -n "${FAILURE_SUMMARIES[$branch]:-}" ]]; then
+            printf '%s\n' 'PYTEST_FAILURE_SUMMARY_BEGIN'
+            printf '%s' "${FAILURE_SUMMARIES[$branch]}"
+            printf '%s\n' 'PYTEST_FAILURE_SUMMARY_END'
+        else
+            printf '%s\n' 'PYTEST_FAILURE_SUMMARY=none_selected_from_log'
         fi
         printf '%s\n' '============================================================'
         printf '\n'
