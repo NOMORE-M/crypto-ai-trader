@@ -1777,3 +1777,264 @@ PYTEST_FAILURE_SUMMARY=none_selected_from_log
 
 
 LEGACY_HISTORICAL_ARCHIVE_END source=VM Results W1.txt
+============================================================
+RUN_ID=20261228T034140Z-1014783
+UTC_TIMESTAMP=2026-12-28T03:41:40Z
+REPORT_WORKER=W1
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main [worker-isolated-branch]
+INVOCATION_MAIN_SHA=2c2230995f707df90265e956bc8b474a294054f2
+VM_INVOCATION_EXIT_STATUS=1
+PRECHECK_STATUS=PASS
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS
+BRANCH=w1/early-warning-actionability-scorecard-20261228
+EXPECTED_SHA=df31a9b207ee3fed12d4f8ea385bd66ede45391e
+ACTUAL_SHA=df31a9b207ee3fed12d4f8ea385bd66ede45391e
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=unknown
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=6
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_THRESHOLD_RUFF=PASS
+STAGE_THRESHOLD_PYTEST=FAIL
+STAGE_THRESHOLD_PYTEST_DETAIL=exit_code:1
+STAGE_SCORECARD_RUFF=PASS
+STAGE_SCORECARD_MYPY=FAIL
+STAGE_SCORECARD_MYPY_DETAIL=exit_code:1
+STAGE_SCORECARD_PYTEST=FAIL
+STAGE_SCORECARD_PYTEST_DETAIL=exit_code:2
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+DIAGNOSTICS_BEGIN
+============================= test session starts ==============================
+=================================== FAILURES ===================================
+tests/test_early_warning_threshold.py:1168: 
+tests/test_early_warning_threshold.py:255: in select
+E                   ValueError: A complete UTC day manifest cannot overlap another partition's rows.
+src/crypto_trader/early_warning_threshold.py:1322: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_early_warning_threshold.py::test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator
+========================= 1 failed, 41 passed in 0.81s =========================
+scripts/qt_actionability_scorecard.py:727: error: Incompatible types in assignment (expression has type "CompleteFillIntentEvidence | None", variable has type "tuple[CompleteFillIntentEvidence, ...]")  [assignment]
+scripts/qt_actionability_scorecard.py:730: error: "tuple[CompleteFillIntentEvidence, ...]" has no attribute "intent_is_valid"  [attr-defined]
+scripts/qt_actionability_scorecard.py:730: error: "tuple[CompleteFillIntentEvidence, ...]" has no attribute "replay_id"  [attr-defined]
+============================= test session starts ==============================
+==================================== ERRORS ====================================
+scripts/test_qt_actionability_scorecard.py:8: in <module>
+E   ModuleNotFoundError: No module named 'scripts'
+=========================== short test summary info ============================
+ERROR scripts/test_qt_actionability_scorecard.py
+=============================== 1 error in 0.12s ===============================
+src/crypto_trader/exchanges/binance/spot.py:630: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:634: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:638: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:642: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:646: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:650: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:654: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:659: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:665: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:670: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:678: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:683: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:688: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1144: error: Item "None" of "SymbolRules | None" has no attribute "maximum_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1145: error: Item "None" of "SymbolRules | None" has no attribute "maximum_exchange_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1146: error: Item "None" of "SymbolRules | None" has no attribute "maximum_position"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1165: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1166: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_bid_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1169: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1170: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1172: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1173: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1179: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1187: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1232: error: Item "None" of "SymbolRules | None" has no attribute "validate_order"  [union-attr]
+src/crypto_trader/trading_execution.py:2257: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/trading_execution.py:2283: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/surge_evaluation.py:2545: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2545: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for < ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Right operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:3200: error: Item "None" of "SurgeOrderExecution | None" has no attribute "average_unit_value"  [union-attr]
+src/crypto_trader/surge_evaluation.py:3270: error: Incompatible types in assignment (expression has type "str", variable has type "Literal['early_warning', 'ambiguous_timing', 'late_timing', 'alert_only'] | None")  [assignment]
+src/crypto_trader/q_t_probability_calibration.py:286: error: Incompatible types in assignment (expression has type "set[date]", variable has type "tuple[date, ...]")  [assignment]
+src/crypto_trader/q_t_probability_calibration.py:290: error: Unsupported left operand type for & ("tuple[date, ...]")  [operator]
+============================= test session starts ==============================
+=================================== FAILURES ===================================
+tests/test_early_warning_threshold.py:1168: 
+tests/test_early_warning_threshold.py:255: in select
+E                   ValueError: A complete UTC day manifest cannot overlap another partition's rows.
+src/crypto_trader/early_warning_threshold.py:1322: ValueError
+E       AssertionError: assert ('15m', 'primary_min_h3_15m') == ('30m', 'fixed_5m')
+E         
+E         At index 0 diff: '15m' != '30m'
+E         Use -v to get more diff
+tests/test_q_t_alert_family.py:408: AssertionError
+E       AssertionError: assert 30 == 20
+E        +  where 30 = FamilyCellMetrics(horizon='15m', tau_id='primary_min_h3_15m', row_count=30, forecast_row_count=30, missing_forecast_ro..._event_count=20, false_alert_episode_count=0, false_alerts_per_complete_utc_day=Decimal('0'), availability='AVAILABLE').q_episode_count
+tests/test_q_t_alert_family.py:495: AssertionError
+E       AttributeError: 'QTOnsetStratumMetrics' object has no attribute 'non_target_or_censored_episode_count_by_variant'
+tests/test_q_t_onset_observability.py:380: AttributeError
+E       AssertionError: assert () == (Decimal('0.34'),)
+E         
+E         Right contains one more item: Decimal('0.34')
+E         Use -v to get more diff
+tests/test_q_t_onset_observability.py:399: AssertionError
+E       AssertionError: assert () == (Decimal('0.2...cimal('0.20'))
+E         
+E         Right contains 2 more items, first extra item: Decimal('0.20')
+E         Use -v to get more diff
+tests/test_q_t_onset_observability.py:425: AssertionError
+tests/test_q_t_onset_observability.py:551: 
+tests/test_q_t_onset_observability.py:63: in make_episode
+src/crypto_trader/q_t_onset_observability.py:101: in __post_init__
+E           crypto_trader.q_t_onset_observability.QTOnsetValidationError: target_window_deadline_not_after_episode_start
+src/crypto_trader/q_t_onset_observability.py:299: QTOnsetValidationError
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'globally unique'
+E         Actual message: 'Duplicate row_id within validation_audit.'
+tests/test_q_t_probability_calibration.py:288: AssertionError
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'raw logits do not match'
+E         Actual message: 'Raw logits do not match the frozen model-output attestation.'
+tests/test_q_t_probability_calibration.py:406: AssertionError
+E       AssertionError: assert {'EARLY/USDT'... 'stop_first'} == {'EARLY/USDT'...': 'no_event'}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Differing items:
+E         {'LATE/USDT': None} != {'LATE/USDT': 'late_target'}
+E         Use -v to get more diff
+tests/test_surge_evaluation.py:526: AssertionError
+E       AssertionError: assert None == datetime.datetime(2026, 1, 1, 1, 10, 1, 299000, tzinfo=datetime.timezone.utc)
+E        +  where None = SurgeEventExecutionResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|te...ture_ratio=None, exit_giveback=None, maximum_adverse_excursion=None, entry_cost_fraction_of_move=None, net_return=None).first_warning_available_at
+E        +  and   datetime.datetime(2026, 1, 1, 1, 10, 1, 299000, tzinfo=datetime.timezone.utc) = QTEarlyForecastObservation(observation=SurgeForecastObservation(features=PredictionFeatures(instrument=Instrument(exch...0.45'), stop_first=Decimal('0'), no_event=Decimal('0.10')), schema_id='q_t_early_forecast_schema_v1', schema_version=1).forecast_available_at
+tests/test_surge_evaluation.py:1809: AssertionError
+E       AssertionError: assert datetime.datetime(2026, 1, 1, 1, 9, 59, 999000, tzinfo=datetime.timezone.utc) == datetime.datetime(2026, 1, 1, 1, 4, 59, 999000, tzinfo=datetime.timezone.utc)
+E        +  where datetime.datetime(2026, 1, 1, 1, 9, 59, 999000, tzinfo=datetime.timezone.utc) = SurgeEventExecutionResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|te...ture_ratio=None, exit_giveback=None, maximum_adverse_excursion=None, entry_cost_fraction_of_move=None, net_return=None).selected_feature_as_of
+E        +  and   datetime.datetime(2026, 1, 1, 1, 4, 59, 999000, tzinfo=datetime.timezone.utc) = Candle(instrument=Instrument(exchange_id='binance', symbol='QEVENT/USDT', base_asset='QEVENT', quote_asset='USDT', mar...se_volume=Decimal('100'), quote_volume=None, trade_count=None, taker_buy_base_volume=None, taker_buy_quote_volume=None).close_time
+tests/test_surge_evaluation.py:1856: AssertionError
+E       AssertionError: assert True is False
+E        +  where True = SurgeEventExecutionResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|ca...ture_ratio=None, exit_giveback=None, maximum_adverse_excursion=None, entry_cost_fraction_of_move=None, net_return=None).is_censored
+tests/test_surge_evaluation.py:1907: AssertionError
+E       AssertionError: assert None == 'stop_first'
+E        +  where None = SurgeEventExecutionResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|ca...ture_ratio=None, exit_giveback=None, maximum_adverse_excursion=None, entry_cost_fraction_of_move=None, net_return=None).false_alert_class
+tests/test_surge_evaluation.py:1908: AssertionError
+E       AssertionError: assert None == 'no_event'
+E        +  where None = SurgeEventExecutionResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|ca...ture_ratio=None, exit_giveback=None, maximum_adverse_excursion=None, entry_cost_fraction_of_move=None, net_return=None).false_alert_class
+tests/test_surge_evaluation.py:1908: AssertionError
+E       AssertionError: assert 0 == 1
+E        +  where 0 = SurgeEventVariantMetrics(horizon='15m', tau_id='five', tau=datetime.timedelta(seconds=300), eligible_early_event_count...ount=1, legacy_full_horizon_0_70_detected_early_event_count=0, legacy_full_horizon_0_70_false_alert_episode_count=None).detected_event_count
+tests/test_surge_evaluation.py:2200: AssertionError
+E       AssertionError: assert Decimal('255.001') == Decimal('555')
+E        +  where Decimal('255.001') = SurgeEventEpisodeResult(event_evaluation_id='a7fd572ad2ab1ecfca8793256bb111a57e287b92eab6b726e042b35e218dda1a|15m|ten'...0, tzinfo=datetime.timezone.utc), legacy_full_horizon_detected_early_event=True, legacy_full_horizon_false_alert=False).warning_lead_seconds
+tests/test_surge_evaluation.py:2293: AssertionError
+tests/test_trading_execution.py:3424: 
+E       TypeError: conversion from NoneType to Decimal is not supported
+tests/test_trading_execution.py:141: TypeError
+E       assert 3 == 2
+E        +  where 3 = <test_trading_execution.FakeMarketDataSource object at 0x7c90c3b62240>.ticker_request_count
+tests/test_trading_execution.py:4617: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 512531, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 512531, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3b61a90>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3b61a90> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c3b63f80>.store
+tests/test_trading_execution.py:5675: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 706579, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 706579, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c4ba6ff0>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c4ba6ff0> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c4ba5010>.store
+tests/test_trading_execution.py:5675: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 869442, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 21, 869442, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3d7cd40>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3d7cd40> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c3d7e570>.store
+tests/test_trading_execution.py:5714: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_snapshot_invalid:...protective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 31416, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_snapshot_invalid:...protective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 31416, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3d7f290>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c3d7f290> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c3d7eed0>.store
+tests/test_trading_execution.py:5761: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 178438, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_evaluation_invali...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 178438, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c5345610>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c5345610> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c5347ad0>.store
+tests/test_trading_execution.py:5832: AssertionError
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY'
+E         Actual message: 'Paper trading environment contains an invalid numeric setting.'
+tests/test_trading_execution.py:5925: AssertionError
+E       AssertionError: assert False
+E        +  where False = PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_snapshot_invalid:...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 471188, tzinfo=datetime.timezone.utc)).consistent
+E        +    where PaperReconciliationReport(consistent=False, issues=('venue_filter_snapshot_invalid:1', 'venue_filter_snapshot_invalid:...rotective_plans_audited=0, audited_at=datetime.datetime(2026, 12, 28, 3, 36, 22, 471188, tzinfo=datetime.timezone.utc)) = reconcile('USDT')
+E        +      where reconcile = <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c5344c50>.reconcile
+E        +        where <crypto_trader.trading_execution.SQLitePaperTradingStore object at 0x7c90c5344c50> = <crypto_trader.trading_execution.TradingExecutionModule object at 0x7c90c5346e70>.store
+tests/test_trading_execution.py:5978: AssertionError
+E       AssertionError: assert 1 is None
+E        +  where 1 = PaperFill(fill_id=1, client_order_id='legacy-no-filter-evaluation', instrument=Instrument(exchange_id='fixture', symbo...eference_price=Decimal('101'), fee_rate=Decimal('0'), slippage_basis_points=Decimal('0'), venue_filter_evaluation_id=1).venue_filter_evaluation_id
+tests/test_trading_execution.py:6016: AssertionError
+E       AssertionError: assert PaperReconcil...timezone.utc)) == PaperReconcil...timezone.utc))
+E         
+E         Omitting 7 identical items, use -vv to show
+E         Differing attributes:
+E         ['audited_at']
+E         
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+FAILED tests/test_early_warning_threshold.py::test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator
+FAILED tests/test_q_t_alert_family.py::test_earlier_actual_availability_wins_before_later_higher_score
+FAILED tests/test_q_t_alert_family.py::test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once
+FAILED tests/test_q_t_onset_observability.py::test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_after_target_or_over_cap_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_incomplete_cohort_day_events_are_excluded_from_each_subtype_denominator
+FAILED tests/test_q_t_probability_calibration.py::test_duplicate_row_ids_across_blocks_are_rejected
+FAILED tests/test_q_t_probability_calibration.py::test_partition_manifest_and_raw_model_attestation_are_enforced
+FAILED tests/test_surge_evaluation.py::test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes
+FAILED tests/test_surge_evaluation.py::test_event_execution_selects_earliest_availability_not_earliest_feature_row
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_late_alert_after_target_availability
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[late_target_only-tau0-late_target_only]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[stop_first-tau1-stop_first]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[no_event-tau2-no_event]
+FAILED tests/test_surge_evaluation.py::test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning
+FAILED tests/test_surge_evaluation.py::test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
+FAILED tests/test_trading_execution.py::test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs
+FAILED tests/test_trading_execution.py::test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[unknown-unknown]
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[complete-fail]
+FAILED tests/test_trading_execution.py::test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection
+FAILED tests/test_trading_execution.py::test_partial_fills_link_distinct_filter_evaluations_across_restart
+FAILED tests/test_trading_execution.py::test_fill_rejects_venue_filter_evaluation_older_than_its_quote
+FAILED tests/test_trading_execution.py::test_venue_filter_fidelity_environment_setting_is_explicit_and_validated
+FAILED tests/test_trading_execution.py::test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder
+FAILED tests/test_trading_execution.py::test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable
+FAILED tests/test_trading_execution.py::test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only
+FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserve_pre_submission_quote
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
