@@ -64,3 +64,17 @@ Source: owner-published VMware report run `20261228T004527Z-986665`, shared-main
 ## Acceptance
 
 All names above are the pre-repair baseline. The final PR head still requires focused pytest, targeted Ruff, mypy, full test comparison and owner VMware publication. No validation/audit/test partition or market row was opened for candidate or threshold selection.
+## Six remaining threshold failures on the stale owner-tested head 79cd257
+
+Owner VM run `20261228T023102Z-1001626` tested `79cd257c3aa9cfb6b45729f827b7315348e0230c`, not the current PR head. Its six threshold failures were diagnosed and the following fixture/policy corrections are now staged on the active branch:
+
+| Test | Root cause and correction |
+|---|---|
+| `test_forecast_available_at_or_after_target_never_receives_early_credit` | Mutating forecast availability while retaining an older entry-fill time violates the row contract. The test now removes entry evidence when moving the forecast to target. |
+| `test_warning_inside_or_at_target_interval_is_not_definitely_early` | The test used a zero-width open-through interval. It now uses a non-zero synthetic intrabar interval to exercise lower-bound, inside-interval, upper-bound and post-interval availability. |
+| `test_tau_boundary_censored_episode_is_not_counted_as_miss_or_false_alert` | Its ten control false episodes had early probability 0.40 under a 0.50 cutoff and therefore were not false alerts. The fixture now uses 0.60 so the censored episode's incremental effect is tested against ten actual alerts. |
+| `test_horizon_and_tau_variants_are_never_pooled` | Changing a row's horizon while retaining H-bound `EntryQualityEvidence` caused the evidence identity guard to fire before the intended partition guard. The mixed-H fixture now clears entry evidence. |
+| `test_actionability_breaks_warning_recall_tie_before_entry_eq_quality` | The stale test expected the lower threshold although warning recall tied and actionable-entry recall was higher at 0.80. It now asserts the frozen ordering: warning recall first, then actionable-entry recall, then entry-EQ quality. |
+| `test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator` | The copied incomplete-day row moved `target_touch_at` but retained old lower/upper interval timestamps. Both paired bounds now move with the row. |
+
+The production evidence/interval guards were not relaxed. These are synthetic test corrections only. The final branch still requires exact-head focused pytest and owner VM results.

@@ -50,6 +50,11 @@ make_case() {
         : > "$CASE_REPO/scripts/qt_actionability_scorecard.py"
         : > "$CASE_REPO/scripts/test_qt_actionability_scorecard.py"
     fi
+    if [[ "${4:-absent}" == "present" ]]; then
+        mkdir -p "$CASE_REPO/src/crypto_trader" "$CASE_REPO/tests"
+        : > "$CASE_REPO/src/crypto_trader/early_warning_threshold.py"
+        : > "$CASE_REPO/tests/test_early_warning_threshold.py"
+    fi
 
     STUB="$CASE_BIN/stub-command"
     cat > "$STUB" <<'STUB'
@@ -94,6 +99,9 @@ case "$name" in
             *"--cov=crypto_trader"*)
                 exit_code="${STUB_FULL_PYTEST_EXIT:-0}"
                 ;;
+            *"test_early_warning_threshold.py"*)
+                exit_code="${STUB_THRESHOLD_PYTEST_EXIT:-0}"
+                ;;
             *"test_qt_actionability_scorecard.py"*)
                 exit_code="${STUB_SCORECARD_PYTEST_EXIT:-0}"
                 ;;
@@ -133,6 +141,7 @@ run_case() {
         STUB_MYPY_EXIT="$mypy_status" \
         STUB_SCORECARD_MYPY_EXIT="${7:-0}" \
         STUB_THRESHOLD_RUFF_EXIT="${8:-0}" \
+        STUB_THRESHOLD_PYTEST_EXIT="${9:-0}" \
         STUB_FULL_PYTEST_EXIT="$full_pytest" \
         STUB_QUOTE_RUFF_EXIT="$quote_ruff" \
         STUB_QUOTE_PYTEST_EXIT="$quote_pytest" \
@@ -259,13 +268,26 @@ assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.
 
 # 9. The threshold source and its synthetic fixtures receive a dedicated
 #    changed-file Ruff gate independent of unrelated repository lint debt.
-make_case "threshold-ruff-fails" "absent" "present"
-run_case 0 0 0 0 0 no 0 9
+make_case "threshold-ruff-fails" "absent" "present" "present"
+run_case 0 0 0 0 0 no 0 9 0
 [[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_ruff_failure_was_masked"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
 assert_log_contains "$CASE_LOG" "ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py"
-printf 'PASS: run_tests.sh fail-closed regression harness (9 status scenarios + branch-runner wrapper contract)\n'
+
+# 10. The focused threshold pytest suite has its own independent failure gate.
+make_case "threshold-pytest-fails" "absent" "present" "present"
+run_case 0 0 0 0 0 no 0 0 9
+[[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_pytest_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "pytest tests/test_early_warning_threshold.py"
+printf 'PASS: run_tests.sh fail-closed regression harness (10 status scenarios + branch-runner wrapper contract)\n'

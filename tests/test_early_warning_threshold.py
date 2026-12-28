@@ -605,7 +605,11 @@ def test_forecast_available_at_or_after_target_never_receives_early_credit() -> 
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
     fit_rows = tuple(
-        replace(row, forecast_available_at=row.target_touch_at)
+        replace(
+            row,
+            forecast_available_at=row.target_touch_at,
+            entry_quality_evidence=None,
+        )
         if row.target_touch_at is not None
         else row
         for row in fit_rows
@@ -630,9 +634,22 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     first_event = [row for row in fit_rows if row.q_episode_id == "fit-early-000"]
-    lower = first_event[0].target_touch_lower_bound_at
+    original_lower = first_event[0].target_touch_lower_bound_at
     upper = first_event[0].target_touch_upper_bound_at
-    assert lower is not None and upper is not None
+    assert original_lower is not None and upper is not None
+    # Use a non-zero intrabar interval so availability can be inside it.
+    lower = original_lower - timedelta(minutes=1)
+    fit_rows = tuple(
+        replace(
+            row,
+            target_touch_at=upper,
+            target_touch_lower_bound_at=lower,
+            target_touch_upper_bound_at=upper,
+        )
+        if row.q_episode_id == "fit-early-000"
+        else row
+        for row in fit_rows
+    )
     for available_at, expected in (
         (lower, "AMBIGUOUS"),
         (lower + timedelta(seconds=10), "AMBIGUOUS"),
@@ -717,7 +734,11 @@ def test_actionable_entry_requires_complete_fill_before_target_and_eq_below_one_
 
 def test_tau_boundary_censored_episode_is_not_counted_as_miss_or_false_alert() -> None:
     days = complete_days()
-    fit_rows = list(make_partition_rows("calibration_fit", "fit", days))
+    fit_rows = list(
+        make_partition_rows(
+            "calibration_fit", "fit", days, false_score="0.60"
+        )
+    )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     episode_rows = [
         row for row in fit_rows if row.q_episode_id == "fit-early-000"
@@ -791,7 +812,12 @@ def test_horizon_and_tau_variants_are_never_pooled() -> None:
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     mixed = (
         *fit_rows,
-        replace(fit_rows[0], row_id="other-horizon-row", horizon="30m"),
+        replace(
+            fit_rows[0],
+            row_id="other-horizon-row",
+            horizon="30m",
+            entry_quality_evidence=None,
+        ),
     )
     with pytest.raises(ValueError, match="one exact"):
         select(
@@ -1021,7 +1047,7 @@ def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence(
         replace(row, entry_quality_evidence=wrong)
 
 
-def test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates() -> None:
+def test_actionability_breaks_warning_recall_tie_before_entry_eq_quality() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, early_scores=("0.60", "0.90"),
@@ -1032,7 +1058,11 @@ def test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates() -> None
     low, high = result.candidate_metrics
     assert low.median_entry_low_quality is None
     assert high.median_entry_low_quality == Decimal("0.10")
-    assert result.selected_threshold == Decimal("0.50")
+    assert low.actionable_entry_recall == Decimal("0")
+    assert high.actionable_entry_recall == Decimal("1")
+    # Warning recall ties, so the higher actionable-entry recall is preferred.
+    # Entry EQ remains a later quality tie-break and does not override that order.
+    assert result.selected_threshold == Decimal("0.80")
 
 
 def test_naive_breakout_before_feature_availability_is_rejected() -> None:
@@ -1117,6 +1147,12 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(milliseconds=1),
         target_touch_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(minutes=8),
+        target_touch_lower_bound_at=datetime.combine(
+            incomplete_day, time(10, 0), tzinfo=UTC
+        ) + timedelta(minutes=8),
+        target_touch_upper_bound_at=datetime.combine(
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(minutes=8),
         forecast_available_at=datetime.combine(

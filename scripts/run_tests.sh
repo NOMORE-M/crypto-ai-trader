@@ -57,6 +57,7 @@ if ! cd -- "$REPO_ROOT"; then
         record_stage "$stage" "FAIL" "repository_root_unavailable"
     done
     record_stage "THRESHOLD_RUFF" "SKIP" "repository_root_unavailable"
+    record_stage "THRESHOLD_PYTEST" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_RUFF" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_MYPY" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_PYTEST" "SKIP" "repository_root_unavailable"
@@ -113,7 +114,36 @@ else
     record_stage "ENV_PREFLIGHT" "FAIL" "missing_or_unusable_tooling:${MISSING_COMMANDS[*]:-environment}"
 fi
 
-# Required stages are independent: none is skipped because another failed.
+# W1 focused gates run first so their independent diagnostics are preserved
+# before repository-wide lint/type/test output. Main also runs threshold tests.
+if [[ -f "$REPO_ROOT/src/crypto_trader/early_warning_threshold.py" && -f "$REPO_ROOT/tests/test_early_warning_threshold.py" ]]; then
+    run_stage "THRESHOLD_RUFF" "ruff" \
+        ruff check src/crypto_trader/early_warning_threshold.py \
+        tests/test_early_warning_threshold.py
+    run_stage "THRESHOLD_PYTEST" "pytest" pytest tests/test_early_warning_threshold.py
+elif [[ ! -e "$REPO_ROOT/src/crypto_trader/early_warning_threshold.py" && ! -e "$REPO_ROOT/tests/test_early_warning_threshold.py" ]]; then
+    record_stage "THRESHOLD_RUFF" "SKIP" "threshold_files_not_present_on_this_ref"
+    record_stage "THRESHOLD_PYTEST" "SKIP" "threshold_files_not_present_on_this_ref"
+else
+    record_stage "THRESHOLD_RUFF" "FAIL" "threshold_source_and_test_must_be_present_together"
+    record_stage "THRESHOLD_PYTEST" "FAIL" "threshold_source_and_test_must_be_present_together"
+fi
+
+if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
+    run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
+    run_stage "SCORECARD_MYPY" "mypy" mypy scripts/qt_actionability_scorecard.py
+    run_stage "SCORECARD_PYTEST" "pytest" pytest scripts/test_qt_actionability_scorecard.py
+elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
+    record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
+    record_stage "SCORECARD_MYPY" "SKIP" "scorecard_files_not_present_on_this_ref"
+    record_stage "SCORECARD_PYTEST" "SKIP" "scorecard_files_not_present_on_this_ref"
+else
+    record_stage "SCORECARD_RUFF" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "SCORECARD_MYPY" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "SCORECARD_PYTEST" "FAIL" "scorecard_source_and_test_must_be_present_together"
+fi
+
+# Required repository-wide stages remain independent of the focused W1 gates.
 run_stage "REPOSITORY_RUFF" "ruff" ruff check src tests
 run_stage "MYPY" "mypy" mypy
 run_stage "FULL_PYTEST" "pytest" pytest --cov=crypto_trader --cov-report=term-missing
@@ -128,22 +158,6 @@ if [[ -f "$REPO_ROOT/scripts/test_run_tests_fail_closed.sh" ]]; then
     fi
 else
     record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_on_this_ref"
-fi
-
-run_stage "THRESHOLD_RUFF" "ruff" ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py
-
-if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
-    run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
-    run_stage "SCORECARD_MYPY" "mypy" mypy scripts/qt_actionability_scorecard.py
-    run_stage "SCORECARD_PYTEST" "pytest" pytest scripts/test_qt_actionability_scorecard.py
-elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
-    record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
-    record_stage "SCORECARD_MYPY" "SKIP" "scorecard_files_not_present_on_this_ref"
-    record_stage "SCORECARD_PYTEST" "SKIP" "scorecard_files_not_present_on_this_ref"
-else
-    record_stage "SCORECARD_RUFF" "FAIL" "scorecard_source_and_test_must_be_present_together"
-    record_stage "SCORECARD_MYPY" "FAIL" "scorecard_source_and_test_must_be_present_together"
-    record_stage "SCORECARD_PYTEST" "FAIL" "scorecard_source_and_test_must_be_present_together"
 fi
 
 if [[ -f "$REPO_ROOT/scripts/quote_pilot_report.py" && -f "$REPO_ROOT/scripts/test_quote_pilot_report.py" ]]; then
