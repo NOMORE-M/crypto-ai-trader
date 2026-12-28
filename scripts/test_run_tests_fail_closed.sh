@@ -118,8 +118,9 @@ STUB
     for command_name in python ruff mypy pytest; do
         ln -s "$STUB" "$CASE_BIN/$command_name"
     done
-    rm -f "$CASE_BIN/dirname"
+    rm -f "$CASE_BIN/dirname" "$CASE_BIN/env"
     ln -s "$(command -v dirname)" "$CASE_BIN/dirname"
+    ln -s "$(command -v env)" "$CASE_BIN/env"
 }
 
 run_case() {
@@ -140,8 +141,9 @@ run_case() {
         STUB_REPO_RUFF_EXIT="$repo_ruff" \
         STUB_MYPY_EXIT="$mypy_status" \
         STUB_SCORECARD_MYPY_EXIT="${7:-0}" \
-        STUB_THRESHOLD_RUFF_EXIT="${8:-0}" \
-        STUB_THRESHOLD_PYTEST_EXIT="${9:-0}" \
+        STUB_SCORECARD_PYTEST_EXIT="${8:-0}" \
+        STUB_THRESHOLD_RUFF_EXIT="${9:-0}" \
+        STUB_THRESHOLD_PYTEST_EXIT="${10:-0}" \
         STUB_FULL_PYTEST_EXIT="$full_pytest" \
         STUB_QUOTE_RUFF_EXIT="$quote_ruff" \
         STUB_QUOTE_PYTEST_EXIT="$quote_pytest" \
@@ -269,7 +271,7 @@ assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.
 # 9. The threshold source and its synthetic fixtures receive a dedicated
 #    changed-file Ruff gate independent of unrelated repository lint debt.
 make_case "threshold-ruff-fails" "absent" "present" "present"
-run_case 0 0 0 0 0 no 0 9 0
+run_case 0 0 0 0 0 no 0 0 0 9 0
 [[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_ruff_failure_was_masked"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=FAIL"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=PASS"
@@ -290,4 +292,14 @@ assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
 assert_log_contains "$CASE_LOG" "pytest tests/test_early_warning_threshold.py"
-printf 'PASS: run_tests.sh fail-closed regression harness (10 status scenarios + branch-runner wrapper contract)\n'
+
+# 11. The focused scorecard pytest stage has an independent fatal exit gate.
+make_case "scorecard-pytest-fails" "absent" "present"
+run_case 0 0 0 0 0 no 0 9 0 0
+[[ "$CASE_EXIT" -ne 0 ]] || fail "scorecard_pytest_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=FAIL"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.py"
+printf 'PASS: run_tests.sh fail-closed regression harness (11 status scenarios + branch-runner wrapper contract)\n'
