@@ -114,6 +114,7 @@ declare -A DIAGNOSTIC_COUNTS=()
 CURRENT_BRANCH=""
 ACTIVE_STAGE=""
 VM_ALL_BRANCHES_STATUS="NOT_REPORTED"
+PRECHECK_LINES=""
 
 safe_diagnostic() {
     local value="$1"
@@ -162,6 +163,267 @@ while IFS= read -r line || [[ -n "$line" ]]; do
         elif [[ "$summary_status" == "PASS" ]]; then
             BRANCH_EXIT["$summary_branch"]="0"
         fi
+        continue
+    fi
+
+    if [[ "$line" =~ ^PUBLISHER_PRECHECK_STAGE_[A-Z0-9_]+=(PASS|FAIL|SKIP)(:[^[:cntrl:]]*)?$ ]]; then
+        PRECHECK_LINES+="$line"
+        EXPECTED_SHA["$CURRENT_BRANCH"]="${BASH_REMATCH[1]}"
+        continue
+    fi
+    if [[ "$line" =~ ^ACTUAL=([0-9a-fA-F]{40})$ ]]; then
+        ACTUAL_SHA["$CURRENT_BRANCH"]="${BASH_REMATCH[1]}"
+        continue
+    fi
+    if [[ "$line" =~ ^ALL_STAGES=(PASS|FAIL)$ ]]; then
+        ALL_STAGES["$CURRENT_BRANCH"]="${BASH_REMATCH[1]}"
+        continue
+    fi
+    if [[ "$line" =~ ^STAGE_FAILURE_COUNT=([0-9]+)$ ]]; then
+        FAILURE_COUNTS["$CURRENT_BRANCH"]="${BASH_REMATCH[1]}"
+        continue
+    fi
+    if [[ "$line" =~ ^RUN_STAGE=([A-Z0-9_]+)[[:space:]]COMMAND= ]]; then
+        ACTIVE_STAGE="${BASH_REMATCH[1]}"
+        continue
+    fi
+    if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+)=(PASS|FAIL|SKIP)$ ]]; then
+        STAGE_LINES["$CURRENT_BRANCH"]+="$line"$'\n'
+        if [[ "$ACTIVE_STAGE" == "${BASH_REMATCH[1]#STAGE_}" ]]; then
+            ACTIVE_STAGE=""
+        fi
+        continue
+    fi
+    if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+_DETAIL)=([^[:cntrl:]]*)$ ]]; then
+        STAGE_LINES["$CURRENT_BRANCH"]+="${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"$'\n'
+        continue
+    fi
+
+    if [[ -n "$ACTIVE_STAGE" ]]; then
+        if [[ "$line" =~ ^(src|tests|scripts)/[A-Za-z0-9_./-]+:[0-9]+(:[0-9]+)?:[[:space:]] ]] ||
+           [[ "$line" =~ ^(ERROR|FAILED|E[[:space:]])[[:space:]] ]] ||
+           [[ "$line" =~ ^(=+ short test summary info =+|=+ warnings summary =+) ]]; then
+            count="${DIAGNOSTIC_COUNTS[$CURRENT_BRANCH]:-0}"
+            if [[ "$count" -lt 180 ]]; then
+                DIAGNOSTICS["$CURRENT_BRANCH"]+="$(safe_diagnostic "$line")"$'\n'
+                DIAGNOSTIC_COUNTS["$CURRENT_BRANCH"]=$((count + 1))
+            fi
+        fi
+    fi
+
+done < "$LOG_FILE"
+
+# A log that failed before any branch began still needs a durable record in
+# both files. It is marked NOT_RUN/FAIL, never fabricated as a branch result.
+if [[ "${#BRANCHES[@]}" -eq 0 ]]; then
+    BRANCHES+=("RUN_NOT_STARTED")
+    BRANCH_SEEN["RUN_NOT_STARTED"]=1
+    EXPECTED_SHA["RUN_NOT_STARTED"]=""
+    ACTUAL_SHA["RUN_NOT_STARTED"]=""
+    ALL_STAGES["RUN_NOT_STARTED"]="FAIL"
+    FAILURE_COUNTS["RUN_NOT_STARTED"]="1"
+    FINAL_STATUS["RUN_NOT_STARTED"]="FAIL"
+    FINAL_SHA["RUN_NOT_STARTED"]="not-tested"
+    BRANCH_EXIT["RUN_NOT_STARTED"]="$TEST_EXIT"
+    STAGE_LINES["RUN_NOT_STARTED"]=$'STAGE_VM_TEST_COMMAND=FAIL\nSTAGE_VM_TEST_COMMAND_DETAIL=no_branch_section_in_log\n'
+    DIAGNOSTICS["RUN_NOT_STARTED"]="No branch section was found in the retained VM log."$'\n'
+fi
+
+# Prepare records in memory. Main is shared; worker branches are strictly
+# routed by prefix and never copied to the other worker's report.
+W1_RECORDS="$LOCAL_DIR/new-w1-records.txt"
+W2_RECORDS="$LOCAL_DIR/new-w2-records.txt"
+: > "$W1_RECORDS"
+: > "$W2_RECORDS"
+
+write_record() {
+    local file="$1"
+    local report_worker="$2"
+    local branch="$3"
+    local final_status="${FINAL_STATUS[$branch]:-FAIL}"
+    local final_sha="${FINAL_SHA[$branch]:-not-tested}"
+    local expected="${EXPECTED_SHA[$branch]:-}"
+    local actual="${ACTUAL_SHA[$branch]:-}"
+    local all_stage_status="${ALL_STAGES[$branch]:-NOT_REPORTED}"
+    local failures="${FAILURE_COUNTS[$branch]:-unknown}"
+    local branch_exit="${BRANCH_EXIT[$branch]:-unknown}"
+    local mismatch=0
+
+    if [[ "$final_status" == "PASS" ]]; then
+        if [[ "$all_stage_status" != "PASS" || ! "$expected" =~ ^[0-9a-fA-F]{40}$ || "$expected" != "$actual" || "$final_sha" != "$actual" ]]; then
+            final_status="FAIL"
+            mismatch=1
+        fi
+    fi
+
+    {
+        printf '%s\n' '============================================================'
+        printf 'RUN_ID=%s\n' "$RUN_ID"
+        printf 'UTC_TIMESTAMP=%s\n' "$UTC_TIMESTAMP"
+        printf 'REPORT_WORKER=%s\n' "$report_worker"
+        printf 'VM_COMMAND=%s\n' "$SAFE_VM_COMMAND"
+        printf 'INVOCATION_MAIN_SHA=%s\n' "$MAIN_SHA"
+        printf 'PRECHECK_STATUS=%s\n' "$PRECHECK_STATUS"
+        printf '%s' "$PRECHECK_LINES"
+        printf 'VM_TEST_EXIT_STATUS=%s\n' "$TEST_EXIT"
+        printf 'VM_ALL_BRANCHES_STATUS=%s\n' "$VM_ALL_BRANCHES_STATUS"
+        printf 'BRANCH=%s\n' "$branch"
+        printf 'EXPECTED_SHA=%s\n' "${expected:-not-reported}"
+        printf 'ACTUAL_SHA=%s\n' "${actual:-not-reported}"
+        printf 'FINAL_BRANCH_RESULT=%s\n' "$final_status"
+        printf 'BRANCH_RUNNER_EXIT_STATUS=%s\n' "$branch_exit"
+        printf 'ALL_STAGES=%s\n' "$all_stage_status"
+        printf 'STAGE_FAILURE_COUNT=%s\n' "$failures"
+        if [[ "$mismatch" -eq 1 ]]; then
+            printf '%s\n' 'PUBLISHER_GUARD=PASS_SUMMARY_DOWNGRADED_DUE_TO_MISSING_OR_MISMATCHED_STAGE_REF'
+        fi
+        printf '%s' "${STAGE_LINES[$branch]:-STAGE_RECORD=UNAVAILABLE$'\n'}"
+        if [[ -n "${DIAGNOSTICS[$branch]:-}" ]]; then
+            printf '%s\n' 'DIAGNOSTICS_BEGIN'
+            printf '%s' "${DIAGNOSTICS[$branch]}"
+            printf '%s\n' 'DIAGNOSTICS_END'
+        else
+            printf '%s\n' 'DIAGNOSTICS=none_selected_from_log'
+        fi
+        printf '%s\n' '============================================================'
+        printf '\n'
+    } >> "$file"
+}
+
+for branch in "${BRANCHES[@]}"; do
+    case "$branch" in
+        main)
+            write_record "$W1_RECORDS" W1 "$branch"
+            write_record "$W2_RECORDS" W2 "$branch"
+            ;;
+        w1/*)
+            write_record "$W1_RECORDS" W1 "$branch"
+            ;;
+        w2/*)
+            write_record "$W2_RECORDS" W2 "$branch"
+            ;;
+        RUN_NOT_STARTED)
+            write_record "$W1_RECORDS" W1 "$branch"
+            write_record "$W2_RECORDS" W2 "$branch"
+            ;;
+        *)
+            # Other branch namespaces are deliberately excluded from both
+            # worker reports; they cannot be misattributed by the publisher.
+            ;;
+    esac
+done
+
+# Keep a local fallback before the first network operation. If remote fetch,
+# commit or push fails, these two files and the full log remain available.
+cp -- "$W1_RECORDS" "$LOCAL_DIR/VM Results W1.txt"
+cp -- "$W2_RECORDS" "$LOCAL_DIR/VM Results W2.txt"
+printf 'LOCAL_REPORT_DIR=%s\n' "$LOCAL_DIR"
+printf 'LOCAL_VM_LOG=%s/vm_test.log\n' "$LOCAL_DIR"
+
+if ! git -C "$REPO_ROOT" remote get-url origin >/dev/null 2>&1; then
+    printf 'RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED\n'
+    printf 'RESULTS_PUBLISH_DETAIL=origin_remote_unavailable\n'
+    printf 'LOCAL_REPORT_DIR=%s\n' "$LOCAL_DIR"
+    exit 1
+fi
+
+MAX_ATTEMPTS="${VM_RESULTS_MAX_PUSH_ATTEMPTS:-3}"
+if [[ ! "$MAX_ATTEMPTS" =~ ^[1-5]$ ]]; then
+    MAX_ATTEMPTS=3
+fi
+
+PUBLISH_STATUS="FAIL_LOCAL_REPORT_RETAINED"
+PUBLISH_DETAIL="push_not_attempted"
+PUBLISH_COMMIT=""
+ATTEMPT=1
+
+while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
+    FETCH_OUTPUT="$(git -C "$REPO_ROOT" fetch --no-tags origin refs/heads/vm-results:refs/remotes/origin/vm-results 2>&1)"
+    FETCH_EXIT=$?
+    if [[ "$FETCH_EXIT" -ne 0 ]]; then
+        PUBLISH_DETAIL="fetch_vm_results_failed"
+        break
+    fi
+
+    REMOTE_HEAD="$(git -C "$REPO_ROOT" rev-parse --verify refs/remotes/origin/vm-results 2>/dev/null)"
+    ADVERTISED_HEAD="$(git -C "$REPO_ROOT" ls-remote --heads origin refs/heads/vm-results 2>/dev/null | awk 'NR == 1 {print $1}')"
+    if [[ -z "$REMOTE_HEAD" || "$REMOTE_HEAD" != "$ADVERTISED_HEAD" ]]; then
+        PUBLISH_DETAIL="vm_results_remote_ref_missing_or_moved_during_fetch"
+        ATTEMPT=$((ATTEMPT + 1))
+        continue
+    fi
+
+    WORKTREE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vm-results-publish.XXXXXX")"
+    rmdir "$WORKTREE_DIR" 2>/dev/null || true
+    if ! git -C "$REPO_ROOT" worktree add --detach "$WORKTREE_DIR" "$REMOTE_HEAD" >/dev/null 2>&1; then
+        PUBLISH_DETAIL="could_not_create_detached_vm_results_worktree"
+        break
+    fi
+
+    if [[ ! -f "$WORKTREE_DIR/VM Results W1.txt" || ! -f "$WORKTREE_DIR/VM Results W2.txt" ]]; then
+        PUBLISH_DETAIL="vm_results_branch_missing_required_report_file"
+        git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+        break
+    fi
+
+    # Append in the fetched worktree. Re-fetch/rebuild on a non-fast-forward
+    # retry so concurrent reports are preserved and our run is appended once.
+    cat -- "$W1_RECORDS" >> "$WORKTREE_DIR/VM Results W1.txt"
+    cat -- "$W2_RECORDS" >> "$WORKTREE_DIR/VM Results W2.txt"
+    cp -- "$WORKTREE_DIR/VM Results W1.txt" "$LOCAL_DIR/VM Results W1.txt"
+    cp -- "$WORKTREE_DIR/VM Results W2.txt" "$LOCAL_DIR/VM Results W2.txt"
+
+    if ! git -C "$WORKTREE_DIR" add -- 'VM Results W1.txt' 'VM Results W2.txt'; then
+        PUBLISH_DETAIL="git_add_failed_for_report_files"
+        git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+        break
+    fi
+    COMMIT_OUTPUT="$(git -C "$WORKTREE_DIR" commit -m "chore(vm-results): append $UTC_TIMESTAMP run $RUN_ID" 2>&1)"
+    COMMIT_EXIT=$?
+    if [[ "$COMMIT_EXIT" -ne 0 ]]; then
+        PUBLISH_DETAIL="git_commit_failed:$(printf '%s' "$COMMIT_OUTPUT" | sed -E 's#(https?://)[^/@[:space:]]+@#\1[REDACTED]@#g' | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+        git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+        break
+    fi
+    CANDIDATE_COMMIT="$(git -C "$WORKTREE_DIR" rev-parse HEAD)"
+
+    PUSH_OUTPUT="$(git -C "$WORKTREE_DIR" push origin HEAD:refs/heads/vm-results 2>&1)"
+    PUSH_EXIT=$?
+    if [[ "$PUSH_EXIT" -eq 0 ]]; then
+        PUBLISH_STATUS="PASS"
+        PUBLISH_DETAIL="published_both_worker_reports_in_one_commit"
+        PUBLISH_COMMIT="$CANDIDATE_COMMIT"
+        if ! git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1; then
+            printf 'RESULTS_PUBLISH_CLEANUP=FAIL_TEMP_WORKTREE_REMAINS:%s\n' "$WORKTREE_DIR"
+        fi
+        break
+    fi
+
+    PUSH_SUMMARY="$(printf '%s' "$PUSH_OUTPUT" | sed -E 's#(https?://)[^/@[:space:]]+@#\1[REDACTED]@#g' | tail -n 4 | tr '\n' ' ' | cut -c1-400)"
+    git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+    if [[ "$PUSH_OUTPUT" =~ [Nn]on-fast-forward|[Ff]etch[[:space:]]+first|[Ss]tale[[:space:]]+info|[Ff]ailed[[:space:]]+to[[:space:]]+update[[:space:]]+ref ]]; then
+        PUBLISH_DETAIL="remote_vm_results_head_moved_retry_${ATTEMPT}:$PUSH_SUMMARY"
+        ATTEMPT=$((ATTEMPT + 1))
+        continue
+    fi
+    PUBLISH_DETAIL="git_push_failed:$PUSH_SUMMARY"
+    break
+done
+
+if [[ "$PUBLISH_STATUS" == "PASS" ]]; then
+    printf 'RESULTS_PUBLISH=PASS\n'
+    printf 'RESULTS_PUBLISH_COMMIT=%s\n' "$PUBLISH_COMMIT"
+    printf 'RESULTS_PUBLISH_DETAIL=%s\n' "$PUBLISH_DETAIL"
+    printf 'LOCAL_REPORT_DIR=%s\n' "$LOCAL_DIR"
+    exit 0
+fi
+
+printf 'RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED\n'
+printf 'RESULTS_PUBLISH_DETAIL=%s\n' "$PUBLISH_DETAIL"
+printf 'LOCAL_REPORT_DIR=%s\n' "$LOCAL_DIR"
+printf 'LOCAL_VM_LOG=%s/vm_test.log\n' "$LOCAL_DIR"
+exit 1
+\n'
         continue
     fi
 
