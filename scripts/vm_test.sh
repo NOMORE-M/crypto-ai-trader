@@ -210,6 +210,9 @@ for branch in "$@"; do
     if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
         branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
         echo "RUNNER_OVERRIDE=main uses the candidate fail-closed runner."
+    elif [[ "$branch" == w2/* && -n "${VM_W2_RUNNER_OVERRIDE:-}" ]]; then
+        branch_runner="$VM_W2_RUNNER_OVERRIDE"
+        echo "RUNNER_OVERRIDE=w2 uses the W2-scoped fail-closed runner for $branch."
     elif [[ "$branch" != "main" && -n "${VM_BRANCH_RUNNER_OVERRIDE:-}" ]]; then
         branch_runner="$VM_BRANCH_RUNNER_OVERRIDE"
         echo "RUNNER_OVERRIDE=branch uses the candidate fail-closed runner for $branch."
