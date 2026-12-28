@@ -52,7 +52,7 @@ fi
 
 declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
-declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=()
+declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
 safe_line() {
@@ -124,7 +124,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" =~ ^ACTUAL=([0-9a-fA-F]{40})$ ]]; then ACTUAL["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
   if [[ "$line" =~ ^ALL_STAGES=(PASS|FAIL)$ ]]; then STAGES["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
   if [[ "$line" =~ ^STAGE_FAILURE_COUNT=([0-9]+)$ ]]; then FAILCOUNT["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
-  if [[ "$line" =~ ^RUN_STAGE=([A-Z0-9_]+)[[:space:]]COMMAND= ]]; then ACTIVE="${BASH_REMATCH[1]}"; continue; fi
+  if [[ "$line" =~ ^RUN_STAGE=([A-Z0-9_]+)[[:space:]]COMMAND= ]]; then
+    ACTIVE="${BASH_REMATCH[1]}"
+    if [[ "$ACTIVE" == "FULL_PYTEST" ]]; then FULLPYTEST_RUN["$CURRENT"]=1; fi
+    continue
+  fi
   if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+)=(PASS|FAIL|SKIP)$ ]]; then
     STAGEOUT["$CURRENT"]+="$line"$'\n'
     [[ "$ACTIVE" != "${BASH_REMATCH[1]#STAGE_}" ]] || ACTIVE=""
@@ -185,7 +189,7 @@ fi
 WORKER_BASELINE_COMPARISON="NOT_AVAILABLE"
 WORKER_BASELINE_FAILURE_COUNT="unknown"
 WORKER_NEW_FAILURE_COUNT="unknown"
-if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "${SEEN[main]:-}" && -n "${SEEN["$SELECTED"]:-}" ]]; then
+if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "${SEEN[main]:-}" && -n "${SEEN["$SELECTED"]:-}" && -n "${FULLPYTEST_RUN[main]:-}" && -n "${FULLPYTEST_RUN["$SELECTED"]:-}" ]]; then
   declare -A MAIN_WORKER_FAILURES=()
   for failure_key in "${!PYFAIL_SET[@]}"; do
     if [[ "$failure_key" == main::* ]]; then
