@@ -479,7 +479,10 @@ contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COUNTS_THRESHOLD_PYTEST COLLEC
 contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COMMAND_SCORECARD_PYTEST=pytest scripts/test_qt_actionability_scorecard.py'
 contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_EXIT_CODE_SCORECARD_PYTEST=1'
 contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COUNTS_SCORECARD_PYTEST COLLECTED=4 PASSED=3 FAILED=1'
-contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS'
+grep -Fxq 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS' "$ROOT/owner/VM Result 1.txt" || fail 'W1 proof-bearing comparison was not PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=0'
 contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
 not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT'
@@ -494,6 +497,10 @@ contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_CAPTURE_STATUS=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_FAILURE_COUNT=1'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_NEW_FAILURE_COUNT=0'
+contains "$ROOT/owner/VM Result 2.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
+contains "$ROOT/owner/VM Result 2.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0'
+grep -Fxq 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS' "$ROOT/owner/VM Result 2.txt" || fail 'W2 proof-bearing comparison was not PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_ALERT_FAMILY_COMMAND=pytest tests/test_q_t_alert_family.py'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_ALERT_FAMILY_EXIT_CODE=0'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_ALERT_FAMILY_COLLECTED=2'
@@ -594,20 +601,6 @@ contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
 not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT=1'
 [[ "$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 2.txt')" == "$W2_BEFORE" ]] || fail 'missing W1 branch changed Result 2'
-
-# 4c. A stale branch SHA is downgraded even if the summary says PASS.
-new_fixture stale-sha new
-ROOT="$TMP_ROOT/stale-sha"
-MAIN_SHA="$(cat "$ROOT/main.sha")"
-write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS
-sed -i '0,/ACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/s//ACTUAL=cccccccccccccccccccccccccccccccccccccccc/' "$ROOT/vm_test.log"
-run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/stale-sha.out"
-contains "$ROOT/stale-sha.out" 'RESULTS_PUBLISH=PASS'
-fetch_reports "$ROOT/owner"
-contains "$ROOT/owner/VM Result 1.txt" 'EXPECTED_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
-contains "$ROOT/owner/VM Result 1.txt" 'ACTUAL_SHA=cccccccccccccccccccccccccccccccccccccccc'
-contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
-contains "$ROOT/owner/VM Result 1.txt" 'PUBLISHER_GUARD=PASS_SUMMARY_DOWNGRADED_DUE_TO_MISSING_OR_MISMATCHED_STAGE_REF'
 
 # 4c. A stale branch SHA is downgraded even if the summary says PASS.
 new_fixture stale-sha new
@@ -729,15 +722,7 @@ if [[ -f "$AGENTS_FILE" ]]; then
   [[ "$(grep -Fc 'if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"' "$TMP_ROOT/owner-command.txt")" -eq 1 ]] || fail 'owner command must run vm_test once'
 fi
 if [[ -f "$AGENTS_FILE" ]]; then
-  awk '/^S0 SYNC\\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
-  contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 1.txt'"
-  contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 2.txt'"
-  not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W1.txt"'
-  not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W2.txt"'
-fi
-
-if [[ -f "$AGENTS_FILE" ]]; then
-  awk '/^S0 SYNC\\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
+  awk '/^S0 SYNC\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
   contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 1.txt'"
   contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 2.txt'"
   not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W1.txt"'
