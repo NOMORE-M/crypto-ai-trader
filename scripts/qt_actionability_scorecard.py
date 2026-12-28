@@ -724,10 +724,13 @@ def _validate_frontier_inputs(
             )
     by_intent_id = {item.q_episode_id: item for item in complete_fill_intent_evidence}
     for outcome in after_cost_outcomes:
-        evidence = by_intent_id.get(outcome.q_episode_id)
-        if evidence is None:
+        intent_evidence = by_intent_id.get(outcome.q_episode_id)
+        if intent_evidence is None:
             raise ScorecardError("after_cost_outcome_missing_intent_evidence")
-        if not evidence.intent_is_valid or outcome.replay_id != evidence.replay_id:
+        if (
+            not intent_evidence.intent_is_valid
+            or outcome.replay_id != intent_evidence.replay_id
+        ):
             raise ScorecardError("after_cost_outcome_has_expired_or_unverified_intent")
     return horizon_name, tau_id, MappingProxyType(by_onset)
 
