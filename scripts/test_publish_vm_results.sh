@@ -574,6 +574,9 @@ contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=w1/sample-branch'
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE'
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=unknown'
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=unknown'
 contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=main'
 
@@ -607,6 +610,9 @@ fetch_reports "$ROOT/owner"
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE'
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=unknown'
 contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=unknown'
 
 # 6. A W1 failure is recorded independently of invocation-level status.
 new_fixture fail new
@@ -644,6 +650,8 @@ W2_BEFORE="$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 2.txt')"
 run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/missing.out"
 fetch_reports "$ROOT/owner"
 contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=RUN_NOT_STARTED'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=unknown'
 contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
 not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT=1'
