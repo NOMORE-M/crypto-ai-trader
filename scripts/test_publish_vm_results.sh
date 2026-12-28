@@ -178,6 +178,32 @@ ALL_BRANCHES=FAIL
 LOG
 }
 
+write_comparison_pass_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_baseline_w1_failure - main baseline detail
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_baseline_w1_failure - same W1 baseline detail
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $main_sha (exit 1)
+FAIL: w1/sample-branch at $w1sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
@@ -324,7 +350,22 @@ contains "$W2_LOCAL_DIR/vm_test.log" 'test_w1_threshold_failure'
 W2_BLOB_AFTER="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 [[ "$W1_BLOB_BEFORE" == "$W2_BLOB_AFTER" ]] || fail 'W2 scope-filter append changed Result 1 counterpart blob'
 
-# 4. A W1 failure is recorded independently of invocation-level status.
+# 4. A worker's full-suite failures identical to main are a clean comparison.
+new_fixture comparison-pass new
+ROOT="$TMP_ROOT/comparison-pass"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_comparison_pass_log "$ROOT/vm_test.log" "$MAIN_SHA"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/comparison-pass.out"
+contains "$ROOT/comparison-pass.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0'
+contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
+contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
+not_contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=main'
+
+# 5. A W1 failure is recorded independently of invocation-level status.
 new_fixture fail new
 ROOT="$TMP_ROOT/fail"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
