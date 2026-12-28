@@ -588,8 +588,10 @@ def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement(
     assert not dominates_quality_frontier(
         weaker, stronger, provenance=provenance
     )
+    equivalent = _frontier("equivalent", fill_eq=Decimal("0.20"))
+    equivalent_provenance = _provenance("stronger", "equivalent")
     assert not dominates_quality_frontier(
-        stronger, stronger, provenance=_provenance("stronger")
+        stronger, equivalent, provenance=equivalent_provenance
     )
 
 
@@ -856,8 +858,20 @@ def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() 
         complete_fill_intent_evidence=_intent_evidence(episodes),
     )
 
+    assert all(
+        not stratum.warning_lead_seconds
+        and stratum.warning_lead_p50_seconds is None
+        and stratum.warning_lead_p75_seconds is None
+        and stratum.warning_lead_p90_seconds is None
+        for stratum in report.strata
+    )
     assert candidate.metrics.support_status is ScorecardSupportStatus.NOT_EVALUABLE
     assert candidate.metrics.definitely_early_warning_recall is None
+    assert candidate.metrics.warning_lead_p50_seconds is None
+    assert all(
+        value is None
+        for value in candidate.metrics.warning_recall_by_minimum_lead.values()
+    )
     assert set(candidate.metrics.onset_support.values()) == {
         ScorecardSupportStatus.NOT_EVALUABLE
     }
