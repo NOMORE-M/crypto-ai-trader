@@ -255,6 +255,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
       SHELL_CHECK_STATUS="FAIL"
     fi
   }
+  run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
   run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
   run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
   run_precheck BASH_N_PUBLISHER bash -n "$PUBLISHER_PATH"
