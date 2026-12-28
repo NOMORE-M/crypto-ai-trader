@@ -9,10 +9,10 @@ import pytest
 from crypto_trader.early_warning_threshold import EarlyWarningScoreRow
 from crypto_trader.q_t_alert_family import DEFAULT_ENABLED_CELLS
 from crypto_trader.q_t_probability_calibration import (
+    CLASSES,
     QTProbabilityCalibrationObservation,
     QTProbabilityCalibrationResult,
     QTProbabilityCalibrationSplitManifest,
-    CLASSES,
     _softmax,
     prepare_qt_probability_calibration,
     qt_probability_calibration_diagnostics,
