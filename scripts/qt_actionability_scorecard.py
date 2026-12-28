@@ -717,18 +717,22 @@ def _validate_frontier_inputs(
         raise ScorecardError("family_false_alert_days_must_match_onset_cohort_days")
     if len(eligible_days) != next(iter(day_counts)):
         raise ScorecardError("complete_eligible_utc_days_must_match_onset_report")
-    for item in onset_report.strata:
-        _validate_stratum(item, horizon_name, tau_id)
+    for stratum in onset_report.strata:
+        _validate_stratum(stratum, horizon_name, tau_id)
 
     # Bind the aggregate #489 report and every intent sidecar to the same
     # immutable row-level episode inputs. Aggregate counts alone cannot prove
     # that source-row/replay identities or fill timestamps belong to an episode.
     source_by_key: dict[tuple[str, str, str], QTOnsetEpisode] = {}
-    for episode in onset_episodes:
-        key = (episode.q_episode_id, episode.horizon_name, episode.tau_id)
+    for source_episode in onset_episodes:
+        key = (
+            source_episode.q_episode_id,
+            source_episode.horizon_name,
+            source_episode.tau_id,
+        )
         if key in source_by_key:
             raise ScorecardError("onset_episode_records_must_be_unique")
-        source_by_key[key] = episode
+        source_by_key[key] = source_episode
 
     expected_variants = {(horizon_name, tau_id)}
     source_variants = {
@@ -743,24 +747,24 @@ def _validate_frontier_inputs(
             QTTargetOnsetType.INTRABAR_TARGET_TOUCH,
         )
     }
-    for episode in onset_episodes:
+    for source_episode in onset_episodes:
         if (
-            episode.episode_start_feature_as_of.date() not in eligible_days
-            or episode.horizon_name != horizon_name
-            or episode.tau_id != tau_id
-            or episode.outcome_state not in (
+            source_episode.episode_start_feature_as_of.date() not in eligible_days
+            or source_episode.horizon_name != horizon_name
+            or source_episode.tau_id != tau_id
+            or source_episode.outcome_state not in (
                 QTOutcomeState.EARLY_TARGET,
                 QTOutcomeState.LATE_TARGET,
             )
         ):
             continue
         onset = classify_qt_target_onset(
-            episode.outcome_state,
-            episode.target_touch_lower_bound_at,
-            episode.target_touch_upper_bound_at,
+            source_episode.outcome_state,
+            source_episode.target_touch_lower_bound_at,
+            source_episode.target_touch_upper_bound_at,
         )
         if onset is not None:
-            source_targets[onset].append(episode)
+            source_targets[onset].append(source_episode)
 
     expected_complete_fill_keys: set[tuple[str, str, str]] = set()
     for onset, stratum in by_onset.items():
@@ -769,11 +773,11 @@ def _validate_frontier_inputs(
             raise ScorecardError("onset_episode_target_count_does_not_match_report")
         early_rows = [
             episode for episode in target_rows
-            if episode.outcome_state is QTOutcomeState.EARLY_TARGET
+            if source_episode.outcome_state is QTOutcomeState.EARLY_TARGET
         ]
         late_rows = [
             episode for episode in target_rows
-            if episode.outcome_state is QTOutcomeState.LATE_TARGET
+            if source_episode.outcome_state is QTOutcomeState.LATE_TARGET
         ]
         if (
             len(early_rows) != stratum.definite_early_event_count
@@ -781,18 +785,18 @@ def _validate_frontier_inputs(
         ):
             raise ScorecardError("onset_episode_outcome_counts_do_not_match_report")
         if sum(
-            episode.first_definitely_early_warning_available_at is not None
+            source_episode.first_definitely_early_warning_available_at is not None
             for episode in early_rows
         ) != stratum.definitely_early_warning_count:
             raise ScorecardError("onset_episode_warning_count_does_not_match_report")
         complete_rows = [
             episode for episode in early_rows
-            if episode.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
+            if source_episode.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
         ]
         if len(complete_rows) != stratum.complete_fill_count:
             raise ScorecardError("onset_episode_fill_count_does_not_match_report")
         expected_complete_fill_keys.update(
-            (episode.q_episode_id, episode.horizon_name, episode.tau_id)
+            (source_episode.q_episode_id, source_episode.horizon_name, source_episode.tau_id)
             for episode in complete_rows
         )
 
@@ -818,40 +822,40 @@ def _validate_frontier_inputs(
         raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
     if expected_complete_fill_keys - sidecar_keys:
         raise ScorecardError("one_intent_record_required_for_every_complete_fill")
-    for item in complete_fill_intent_evidence:
-        key = (item.q_episode_id, item.horizon_name, item.tau_id)
-        episode = source_by_key.get(key)
+    for intent in complete_fill_intent_evidence:
+        key = (intent.q_episode_id, intent.horizon_name, intent.tau_id)
+        matching_episode = source_by_key.get(key)
         if (
-            episode is None
-            or episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED
+            matching_episode is None
+            or matching_episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED
         ):
             raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
         expected_onset = classify_qt_target_onset(
-            episode.outcome_state,
-            episode.target_touch_lower_bound_at,
-            episode.target_touch_upper_bound_at,
+            matching_episode.outcome_state,
+            matching_episode.target_touch_lower_bound_at,
+            matching_episode.target_touch_upper_bound_at,
         )
         if (
-            expected_onset is not item.onset_type
-            or item.source_row_id != episode.entry_source_row_id
-            or item.replay_id != episode.entry_replay_id
-            or item.forecast_available_at != episode.first_forecast_available_at
+            expected_onset is not intent.onset_type
+            or intent.source_row_id != matching_episode.entry_source_row_id
+            or intent.replay_id != matching_episode.entry_replay_id
+            or intent.forecast_available_at != matching_episode.first_forecast_available_at
             or (
-                item.warning_available_at
-                != episode.first_definitely_early_warning_available_at
+                intent.warning_available_at
+                != matching_episode.first_definitely_early_warning_available_at
             )
-            or item.target_touch_lower_bound_at != episode.target_touch_lower_bound_at
-            or item.target_touch_upper_bound_at != episode.target_touch_upper_bound_at
-            or item.fill_slice_available_at[0] != episode.entry_fill_available_at
-            or item.entry_low_quality != episode.entry_low_quality
-            or item.entry_unit_value != episode.entry_unit_value
-            or item.maximum_entry_unit_cost != episode.maximum_entry_unit_cost
-            or item.filled_quantity != episode.filled_quantity
-            or item.rounded_quantity != episode.rounded_quantity
-            or item.entry_fill_complete is not episode.entry_fill_complete
-            or item.entry_fee_complete is not episode.entry_fee_complete
-            or item.entry_order_side != episode.entry_order_side
-            or item.fee_rounding_provenance_id != episode.fee_rounding_provenance_id
+            or intent.target_touch_lower_bound_at != matching_episode.target_touch_lower_bound_at
+            or intent.target_touch_upper_bound_at != matching_episode.target_touch_upper_bound_at
+            or intent.fill_slice_available_at[0] != matching_episode.entry_fill_available_at
+            or intent.entry_low_quality != matching_episode.entry_low_quality
+            or intent.entry_unit_value != matching_episode.entry_unit_value
+            or intent.maximum_entry_unit_cost != matching_episode.maximum_entry_unit_cost
+            or intent.filled_quantity != matching_episode.filled_quantity
+            or intent.rounded_quantity != matching_episode.rounded_quantity
+            or intent.entry_fill_complete is not matching_episode.entry_fill_complete
+            or intent.entry_fee_complete is not matching_episode.entry_fee_complete
+            or intent.entry_order_side != matching_episode.entry_order_side
+            or intent.fee_rounding_provenance_id != matching_episode.fee_rounding_provenance_id
         ):
             raise ScorecardError("complete_fill_intent_not_bound_to_onset_episode")
     for onset, stratum in by_onset.items():
