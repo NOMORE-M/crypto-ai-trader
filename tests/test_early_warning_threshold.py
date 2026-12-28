@@ -61,7 +61,7 @@ def _row(
     q_episode_id: str,
     partition: str,
     feature_as_of: datetime,
-    outcome_state: str,
+    outcome_state: str | None,
     target_touch_at: datetime | None,
     early_score: str,
     late_score: str = "0.05",
@@ -101,7 +101,10 @@ def _row(
             # Exact synthetic target touches use a zero-width open-through interval.
             target_lower = target_touch_at
             target_upper = target_touch_at
-    elif target_touch_lower_bound_at is not None and target_touch_upper_bound_at is not None:
+    elif (
+        target_touch_lower_bound_at is not None
+        and target_touch_upper_bound_at is not None
+    ):
         target_lower = target_touch_lower_bound_at
         target_upper = target_touch_upper_bound_at
     else:
@@ -127,6 +130,11 @@ def _row(
         target_touch_at=target_upper,
         target_touch_lower_bound_at=target_lower,
         target_touch_upper_bound_at=target_upper,
+        outcome_exclusion_reason=(
+            "target_touch_time_overlaps_tau_boundary"
+            if outcome_state is None
+            else None
+        ),
         forecast_available_at=forecast_available_at,
         probabilities=score,
         entry_quality_evidence=(
@@ -657,7 +665,7 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
             assert metrics.warning_timing_late_count >= 1
 
 
-def test_actionable_entry_requires_complete_filled_entry_before_target_and_eq_below_one_third(
+def test_actionable_entry_requires_complete_fill_before_target_and_eq_below_one_third(
 ) -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)

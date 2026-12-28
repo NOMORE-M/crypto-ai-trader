@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from enum import StrEnum
 from types import MappingProxyType
@@ -25,7 +26,8 @@ from crypto_trader.q_t_onset_observability import (
 
 SCORECARD_ID = "q_t_warning_actionability_scorecard_v1"
 FAMILY_FALSE_ALERT_BUDGET = Decimal("0.1")
-WARNING_RECALL_NON_INFERIORITY_MARGIN = Decimal("0.02")
+MINIMUM_LEAD_MINUTES = (0, 5, 10, 15, 30)
+_INTRABAR_TARGET_WIDTH = timedelta(minutes=5) - timedelta(milliseconds=1)
 _PERCENTILES = (
     ("p50", Decimal("0.50")),
     ("p75", Decimal("0.75")),
@@ -62,6 +64,184 @@ class SelectionStatus(StrEnum):
     SELECTED = "SELECTED"
     NO_FEASIBLE_CANDIDATE = "NO_FEASIBLE_CANDIDATE"
     NOT_EVALUABLE = "NOT_EVALUABLE"
+
+
+class IntentEvidenceStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    UNKNOWN = "UNKNOWN"
+
+
+@dataclass(frozen=True, slots=True)
+class CompleteFillIntentEvidence:
+    """Typed warning-linked intent and complete timestamp sequence for a filled BUY."""
+
+    q_episode_id: str
+    horizon_name: str
+    tau_id: str
+    onset_type: QTTargetOnsetType
+    intent_evidence_status: IntentEvidenceStatus
+    warning_id: str | None
+    forecast_available_at: datetime | None
+    warning_available_at: datetime | None
+    intent_created_at: datetime | None
+    intent_expires_at: datetime | None
+    order_submitted_at: datetime | None
+    target_touch_lower_bound_at: datetime
+    target_touch_upper_bound_at: datetime
+    fill_slice_available_at: tuple[datetime, ...]
+    entry_low_quality: Decimal
+    entry_unit_value: Decimal
+    maximum_entry_unit_cost: Decimal
+    filled_quantity: Decimal
+    rounded_quantity: Decimal
+    entry_fill_complete: bool
+    entry_fee_complete: bool
+    entry_order_side: str
+    fee_rounding_provenance_id: str
+    source_row_id: str
+    replay_id: str
+
+    def __post_init__(self) -> None:
+        identities = (
+            self.q_episode_id, self.horizon_name, self.tau_id,
+            self.fee_rounding_provenance_id, self.source_row_id, self.replay_id,
+        )
+        if any(not isinstance(value, str) or not value.strip() for value in identities):
+            raise ScorecardError("complete_fill_identity_and_cost_provenance_required")
+        if not isinstance(self.onset_type, QTTargetOnsetType):
+            raise ScorecardError("complete_fill_onset_type_invalid")
+        if not isinstance(self.intent_evidence_status, IntentEvidenceStatus):
+            raise ScorecardError("complete_fill_intent_status_invalid")
+        if (
+            self.entry_fill_complete is not True
+            or self.entry_fee_complete is not True
+            or self.entry_order_side != "BUY"
+        ):
+            raise ScorecardError("complete_fill_requires_fee_complete_spot_buy")
+        if (
+            not isinstance(self.entry_low_quality, Decimal)
+            or not self.entry_low_quality.is_finite()
+            or not Decimal("0") <= self.entry_low_quality <= Decimal("1")
+        ):
+            raise ScorecardError("complete_fill_entry_eq_invalid")
+        for name in ("entry_unit_value", "maximum_entry_unit_cost",
+                     "filled_quantity", "rounded_quantity"):
+            value = getattr(self, name)
+            if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
+                raise ScorecardError(f"complete_fill_{name}_invalid")
+        if self.filled_quantity != self.rounded_quantity:
+            raise ScorecardError("complete_fill_quantity_rounding_mismatch")
+
+        def utc(value: datetime, name: str) -> datetime:
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ScorecardError(f"{name}_must_be_timezone_aware")
+            return value.astimezone(timezone.utc)
+
+        lower = utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
+        upper = utc(self.target_touch_upper_bound_at, "target_touch_upper_bound_at")
+        if upper < lower:
+            raise ScorecardError("complete_fill_target_interval_invalid")
+        expected_width = (
+            timedelta(0)
+            if self.onset_type is QTTargetOnsetType.OPEN_THROUGH_TARGET
+            else _INTRABAR_TARGET_WIDTH
+        )
+        if upper - lower != expected_width:
+            raise ScorecardError("complete_fill_target_interval_onset_mismatch")
+        object.__setattr__(self, "target_touch_lower_bound_at", lower)
+        object.__setattr__(self, "target_touch_upper_bound_at", upper)
+        if not self.fill_slice_available_at:
+            raise ScorecardError("complete_fill_requires_every_fill_slice_timestamp")
+        fills = tuple(
+            utc(value, "fill_slice_available_at")
+            for value in self.fill_slice_available_at
+        )
+        if tuple(sorted(fills)) != fills:
+            raise ScorecardError("fill_slice_timestamps_must_be_ordered")
+        object.__setattr__(self, "fill_slice_available_at", fills)
+
+        optional_times = (
+            ("forecast_available_at", self.forecast_available_at),
+            ("warning_available_at", self.warning_available_at),
+            ("intent_created_at", self.intent_created_at),
+            ("intent_expires_at", self.intent_expires_at),
+            ("order_submitted_at", self.order_submitted_at),
+        )
+        for name, value in optional_times:
+            if value is not None:
+                object.__setattr__(self, name, utc(value, name))
+        if (
+            self.forecast_available_at is None
+            or self.warning_available_at is None
+            or not (
+                self.forecast_available_at <= self.warning_available_at < lower
+            )
+            or any(value < self.warning_available_at for value in fills)
+        ):
+            raise ScorecardError("complete_fill_warning_timing_not_definitely_early")
+        if self.intent_evidence_status is IntentEvidenceStatus.VERIFIED:
+            required_times = (
+                self.intent_created_at, self.intent_expires_at,
+                self.order_submitted_at,
+            )
+            if (
+                not isinstance(self.warning_id, str)
+                or not self.warning_id.strip()
+                or any(value is None for value in required_times)
+            ):
+                raise ScorecardError(
+                    "verified_intent_requires_warning_and_order_timestamps"
+                )
+            assert self.intent_created_at is not None
+            assert self.order_submitted_at is not None
+            if (
+                self.intent_created_at < self.warning_available_at
+                or self.order_submitted_at < self.intent_created_at
+                or any(value < self.order_submitted_at for value in fills)
+            ):
+                raise ScorecardError("warning_intent_fill_timeline_invalid")
+        elif any(
+            value is not None
+            for value in (
+                self.intent_created_at, self.intent_expires_at, self.order_submitted_at
+            )
+        ):
+            raise ScorecardError(
+                "unknown_intent_must_not_claim_partial_order_timestamps"
+            )
+
+    @property
+    def source_actionable(self) -> bool:
+        return (
+            self.fill_slice_available_at[0] < self.target_touch_lower_bound_at
+            and self.entry_unit_value <= self.maximum_entry_unit_cost
+            and self.entry_low_quality < Decimal(1) / Decimal(3)
+        )
+
+    @property
+    def intent_is_valid(self) -> bool:
+        if self.intent_evidence_status is not IntentEvidenceStatus.VERIFIED:
+            return False
+        assert self.intent_expires_at is not None
+        assert self.order_submitted_at is not None
+        return (
+            self.intent_expires_at > self.order_submitted_at
+            and all(
+                value < self.intent_expires_at
+                for value in self.fill_slice_available_at
+            )
+        )
+
+    @property
+    def actionable(self) -> bool:
+        return (
+            self.source_actionable
+            and self.intent_is_valid
+            and all(
+                value < self.target_touch_lower_bound_at
+                for value in self.fill_slice_available_at
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,12 +326,15 @@ class OnsetScorecardMetrics:
     warning_lead_p50_seconds: Decimal | None
     warning_lead_p75_seconds: Decimal | None
     warning_lead_p90_seconds: Decimal | None
+    warning_recall_by_minimum_lead: Mapping[str, Decimal | None]
     actionable_entry_count: int
     actionable_entry_recall: Decimal | None
     unfilled_warning_count: int
     filled_not_actionable_warning_count: int
     execution_unknown_count: int
     complete_fill_count: int
+    intent_unknown_fill_count: int
+    intent_expired_fill_count: int
     cost_complete_fill_coverage_among_warnings: Decimal | None
     complete_fill_eq_p50: Decimal | None
     complete_fill_eq_p75: Decimal | None
@@ -178,7 +361,10 @@ class CandidateScorecardMetrics:
     warning_lead_p50_seconds: Decimal | None
     warning_lead_p75_seconds: Decimal | None
     warning_lead_p90_seconds: Decimal | None
+    warning_recall_by_minimum_lead: Mapping[str, Decimal | None]
     complete_fill_count: int
+    intent_unknown_fill_count: int
+    intent_expired_fill_count: int
     complete_fill_eq_p50: Decimal | None
     complete_fill_eq_p75: Decimal | None
     complete_fill_eq_p90: Decimal | None
@@ -221,6 +407,7 @@ class TrialSplitProvenance:
     selection_partition: Literal["threshold_fit"]
     population_fingerprint: str
     candidate_trial_ids: tuple[tuple[str, str], ...]
+    frozen_baseline_candidate_id: str
     validation_audit_state: Literal["UNOPENED", "CONSUMED"]
     temporal_test_state: Literal["SEALED", "OPENED"]
 
@@ -247,7 +434,9 @@ class AfterCostOutcome:
             self.fee_rounding_complete,
         )
         if any(type(value) is not bool or not value for value in completeness):
-            raise ScorecardError("after_cost_outcome_requires_complete_entry_exit_and_fee_costs")
+            raise ScorecardError(
+                "after_cost_outcome_requires_complete_entry_exit_and_fee_costs"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +456,27 @@ def _nearest_rank(values: Sequence[Decimal], percentile: Decimal) -> Decimal | N
         rounding=ROUND_CEILING
     ))
     return ordered[max(0, rank - 1)]
+
+
+def _warning_recall_curve(
+    warning_leads: Sequence[Decimal],
+    denominator: int,
+    *,
+    evaluable: bool,
+) -> Mapping[str, Decimal | None]:
+    """R(m): fraction of all early targets with a warning at least m minutes early."""
+    return MappingProxyType(
+        {
+            f"{minutes}m": (
+                Decimal(
+                    sum(value >= Decimal(minutes * 60) for value in warning_leads)
+                ) / Decimal(denominator)
+                if evaluable and denominator > 0
+                else None
+            )
+            for minutes in MINIMUM_LEAD_MINUTES
+        }
+    )
 
 
 def _validate_stratum(
@@ -309,6 +519,8 @@ def _validate_stratum(
         != stratum.definitely_early_warning_count
     ):
         raise ScorecardError("warning_execution_outcomes_do_not_reconcile")
+    if len(stratum.warning_lead_seconds) != stratum.definitely_early_warning_count:
+        raise ScorecardError("warning_lead_samples_do_not_match_warning_count")
     if any(
         not isinstance(value, Decimal) or not value.is_finite() or value <= 0
         for value in stratum.warning_lead_seconds
@@ -336,7 +548,27 @@ def _validate_stratum(
 
 def _onset_scorecard_metrics(
     stratum: QTOnsetStratumMetrics,
+    *,
+    actionable_count: int,
+    expired_actionable_count: int,
+    unknown_actionable_count: int,
+    intent_unknown_fill_count: int,
+    intent_expired_fill_count: int,
 ) -> OnsetScorecardMetrics:
+    adjusted_decomposition = {
+        key.value: value for key, value in stratum.decomposition.items()
+    }
+    adjusted_decomposition[QTOnsetDisposition.ACTIONABLE_ENTRY.value] -= (
+        expired_actionable_count + unknown_actionable_count
+    )
+    adjusted_decomposition[QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE.value] += (
+        expired_actionable_count
+    )
+    adjusted_decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN.value] += (
+        unknown_actionable_count
+    )
+    if any(value < 0 for value in adjusted_decomposition.values()):
+        raise ScorecardError("onset_intent_decomposition_adjustment_invalid")
     return OnsetScorecardMetrics(
         target_episode_count=stratum.target_episode_count,
         definite_early_episode_count=stratum.definite_early_event_count,
@@ -368,23 +600,35 @@ def _onset_scorecard_metrics(
         warning_lead_p50_seconds=stratum.warning_lead_p50_seconds,
         warning_lead_p75_seconds=stratum.warning_lead_p75_seconds,
         warning_lead_p90_seconds=stratum.warning_lead_p90_seconds,
-        actionable_entry_count=stratum.actionable_entry_count,
-        actionable_entry_recall=stratum.actionable_entry_recall,
+        warning_recall_by_minimum_lead=_warning_recall_curve(
+            stratum.warning_lead_seconds,
+            stratum.definite_early_event_count,
+            evaluable=stratum.support_status is QTOnsetSupportStatus.EVALUABLE,
+        ),
+        actionable_entry_count=actionable_count,
+        actionable_entry_recall=(
+            Decimal(actionable_count) / Decimal(stratum.definite_early_event_count)
+            if stratum.support_status is QTOnsetSupportStatus.EVALUABLE
+            and stratum.definite_early_event_count
+            else None
+        ),
         unfilled_warning_count=stratum.unfilled_warning_count,
         filled_not_actionable_warning_count=(
-            stratum.filled_not_actionable_warning_count
+            stratum.filled_not_actionable_warning_count + expired_actionable_count
         ),
-        execution_unknown_count=stratum.execution_unknown_count,
+        execution_unknown_count=(
+            stratum.execution_unknown_count + unknown_actionable_count
+        ),
         complete_fill_count=stratum.complete_fill_count,
+        intent_unknown_fill_count=intent_unknown_fill_count,
+        intent_expired_fill_count=intent_expired_fill_count,
         cost_complete_fill_coverage_among_warnings=(
             stratum.cost_complete_coverage_among_warnings
         ),
         complete_fill_eq_p50=stratum.complete_fill_eq_p50,
         complete_fill_eq_p75=stratum.complete_fill_eq_p75,
         complete_fill_eq_p90=stratum.complete_fill_eq_p90,
-        decomposition=MappingProxyType(
-            {key.value: value for key, value in stratum.decomposition.items()}
-        ),
+        decomposition=MappingProxyType(adjusted_decomposition),
     )
 
 
@@ -394,10 +638,14 @@ def _validate_frontier_inputs(
     onset_report: QTOnsetObservabilityReport,
     family_false_alert: FamilyFalseAlertEvidence,
     after_cost_outcomes: Sequence[AfterCostOutcome],
+    complete_fill_intent_evidence: Sequence[CompleteFillIntentEvidence],
 ) -> tuple[str, str, Mapping[QTTargetOnsetType, QTOnsetStratumMetrics]]:
     if not isinstance(candidate_id, str) or not candidate_id.strip():
         raise ScorecardError("candidate_id_required")
-    if not isinstance(population_fingerprint, str) or not population_fingerprint.strip():
+    if (
+        not isinstance(population_fingerprint, str)
+        or not population_fingerprint.strip()
+    ):
         raise ScorecardError("population_fingerprint_required")
     if not isinstance(onset_report, QTOnsetObservabilityReport):
         raise ScorecardError("onset_report_must_use_qt_onset_observability_contract")
@@ -405,6 +653,11 @@ def _validate_frontier_inputs(
         raise ScorecardError("family_false_alert_evidence_required")
     if any(not isinstance(value, AfterCostOutcome) for value in after_cost_outcomes):
         raise ScorecardError("after_cost_outcomes_must_use_typed_evidence")
+    if any(
+        not isinstance(value, CompleteFillIntentEvidence)
+        for value in complete_fill_intent_evidence
+    ):
+        raise ScorecardError("complete_fill_intent_evidence_must_be_typed")
     variants = {(item.horizon_name, item.tau_id) for item in onset_report.strata}
     if len(variants) != 1 or len(onset_report.strata) != 2:
         raise ScorecardError("scorecard_requires_both_onset_types_for_one_exact_h_tau")
@@ -418,7 +671,10 @@ def _validate_frontier_inputs(
         raise ScorecardError("scorecard_requires_open_through_and_intrabar_strata")
     episode_ids = [value.q_episode_id for value in after_cost_outcomes]
     replay_ids = [value.replay_id for value in after_cost_outcomes]
-    if len(set(episode_ids)) != len(episode_ids) or len(set(replay_ids)) != len(replay_ids):
+    if (
+        len(set(episode_ids)) != len(episode_ids)
+        or len(set(replay_ids)) != len(replay_ids)
+    ):
         raise ScorecardError("after_cost_outcomes_must_be_unique_by_episode_and_replay")
     day_counts = {item.complete_eligible_utc_day_count for item in onset_report.strata}
     week_counts = {item.complete_utc_week_count for item in onset_report.strata}
@@ -428,6 +684,51 @@ def _validate_frontier_inputs(
         raise ScorecardError("family_false_alert_days_must_match_onset_cohort_days")
     for item in onset_report.strata:
         _validate_stratum(item, horizon_name, tau_id)
+    intent_ids = [item.q_episode_id for item in complete_fill_intent_evidence]
+    warning_ids = [
+        item.warning_id for item in complete_fill_intent_evidence
+        if item.warning_id is not None
+    ]
+    replay_identity_ids = [item.replay_id for item in complete_fill_intent_evidence]
+    row_identity_ids = [item.source_row_id for item in complete_fill_intent_evidence]
+    if (
+        len(set(intent_ids)) != len(intent_ids)
+        or len(set(warning_ids)) != len(warning_ids)
+        or len(set(replay_identity_ids)) != len(replay_identity_ids)
+        or len(set(row_identity_ids)) != len(row_identity_ids)
+    ):
+        raise ScorecardError("complete_fill_intent_ids_must_be_unique")
+    for onset, stratum in by_onset.items():
+        evidence = tuple(
+            item for item in complete_fill_intent_evidence if item.onset_type is onset
+        )
+        if len(evidence) != stratum.complete_fill_count:
+            raise ScorecardError("one_intent_record_required_for_every_complete_fill")
+        if any(
+            item.horizon_name != horizon_name or item.tau_id != tau_id
+            for item in evidence
+        ):
+            raise ScorecardError("complete_fill_intent_horizon_tau_mismatch")
+        if (
+            stratum.support_status is QTOnsetSupportStatus.EVALUABLE
+            and sorted(item.entry_low_quality for item in evidence)
+            != sorted(stratum.complete_fill_eq_values)
+        ):
+            raise ScorecardError("complete_fill_intent_eq_values_do_not_reconcile")
+        if (
+            sum(item.source_actionable for item in evidence)
+            != stratum.actionable_entry_count
+        ):
+            raise ScorecardError(
+                "intent_evidence_does_not_reconcile_upstream_actionability"
+            )
+    by_intent_id = {item.q_episode_id: item for item in complete_fill_intent_evidence}
+    for outcome in after_cost_outcomes:
+        evidence = by_intent_id.get(outcome.q_episode_id)
+        if evidence is None:
+            raise ScorecardError("after_cost_outcome_missing_intent_evidence")
+        if not evidence.intent_is_valid or outcome.replay_id != evidence.replay_id:
+            raise ScorecardError("after_cost_outcome_has_expired_or_unverified_intent")
     return horizon_name, tau_id, MappingProxyType(by_onset)
 
 
@@ -437,6 +738,7 @@ def build_candidate_quality_frontier(
     population_fingerprint: str,
     onset_report: QTOnsetObservabilityReport,
     family_false_alert: FamilyFalseAlertEvidence,
+    complete_fill_intent_evidence: Sequence[CompleteFillIntentEvidence] = (),
     after_cost_outcomes: Sequence[AfterCostOutcome] = (),
 ) -> CandidateQualityFrontier:
     """Build one exact-H/tau frontier from the authoritative #489 sidecar output."""
@@ -446,17 +748,65 @@ def build_candidate_quality_frontier(
         onset_report,
         family_false_alert,
         after_cost_outcomes,
+        complete_fill_intent_evidence,
     )
 
-    definite_events = sum(item.definite_early_event_count for item in onset_report.strata)
+    definite_events = sum(
+        item.definite_early_event_count for item in onset_report.strata
+    )
     warnings = sum(item.definitely_early_warning_count for item in onset_report.strata)
-    actionable = sum(item.actionable_entry_count for item in onset_report.strata)
+    intent_by_onset = {
+        onset: tuple(
+            item for item in complete_fill_intent_evidence if item.onset_type is onset
+        )
+        for onset in (
+            QTTargetOnsetType.OPEN_THROUGH_TARGET,
+            QTTargetOnsetType.INTRABAR_TARGET_TOUCH,
+        )
+    }
+    expired_actionable_by_onset = {
+        onset: sum(
+            item.source_actionable
+            and item.intent_evidence_status is IntentEvidenceStatus.VERIFIED
+            and not item.actionable
+            for item in evidence
+        )
+        for onset, evidence in intent_by_onset.items()
+    }
+    unknown_actionable_by_onset = {
+        onset: sum(item.source_actionable and
+                   item.intent_evidence_status is IntentEvidenceStatus.UNKNOWN
+                   for item in evidence)
+        for onset, evidence in intent_by_onset.items()
+    }
+    expired_fill_count = sum(
+        item.intent_evidence_status is IntentEvidenceStatus.VERIFIED
+        and not item.intent_is_valid
+        for item in complete_fill_intent_evidence
+    )
+    unknown_fill_count = sum(
+        item.intent_evidence_status is IntentEvidenceStatus.UNKNOWN
+        for item in complete_fill_intent_evidence
+    )
+    strict_actionable_by_onset = {
+        onset: by_onset[onset].actionable_entry_count
+        - expired_actionable_by_onset[onset]
+        - unknown_actionable_by_onset[onset]
+        for onset in intent_by_onset
+    }
+    actionable = sum(strict_actionable_by_onset.values())
     complete_fills = sum(item.complete_fill_count for item in onset_report.strata)
     unfilled = sum(item.unfilled_warning_count for item in onset_report.strata)
     filled_not_actionable = sum(
-        item.filled_not_actionable_warning_count for item in onset_report.strata
+        item.filled_not_actionable_warning_count
+        + expired_actionable_by_onset[item.onset_type]
+        for item in onset_report.strata
     )
-    execution_unknown = sum(item.execution_unknown_count for item in onset_report.strata)
+    execution_unknown = sum(
+        item.execution_unknown_count
+        + unknown_actionable_by_onset[item.onset_type]
+        for item in onset_report.strata
+    )
     decomposition = {
         disposition: sum(
             item.decomposition.get(disposition, 0)
@@ -468,6 +818,16 @@ def build_candidate_quality_frontier(
         raise ScorecardError("combined_early_event_decomposition_does_not_reconcile")
     if len(after_cost_outcomes) > complete_fills:
         raise ScorecardError("after_cost_outcomes_exceed_complete_fills")
+    for onset in strict_actionable_by_onset:
+        expired = expired_actionable_by_onset[onset]
+        unknown = unknown_actionable_by_onset[onset]
+        decomposition[QTOnsetDisposition.ACTIONABLE_ENTRY] -= expired + unknown
+        decomposition[QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE] += expired
+        decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN] += unknown
+    if any(value < 0 for value in decomposition.values()):
+        raise ScorecardError("intent_adjustment_breaks_disposition_decomposition")
+    if sum(decomposition.values()) != definite_events:
+        raise ScorecardError("intent_adjusted_decomposition_does_not_reconcile")
 
     support_ok = (
         definite_events > 0
@@ -502,6 +862,9 @@ def build_candidate_quality_frontier(
         name: _nearest_rank(leads, percentile) if recalls_available else None
         for name, percentile in _PERCENTILES
     }
+    lead_recall_curve = _warning_recall_curve(
+        leads, definite_events, evaluable=recalls_available
+    )
     eq_percentiles = {
         name: _nearest_rank(eq_values, percentile) if recalls_available else None
         for name, percentile in _PERCENTILES
@@ -519,7 +882,21 @@ def build_candidate_quality_frontier(
     )
     onset_metrics = MappingProxyType(
         {
-            onset.value: _onset_scorecard_metrics(by_onset[onset])
+            onset.value: _onset_scorecard_metrics(
+                by_onset[onset],
+                actionable_count=strict_actionable_by_onset[onset],
+                expired_actionable_count=expired_actionable_by_onset[onset],
+                unknown_actionable_count=unknown_actionable_by_onset[onset],
+                intent_unknown_fill_count=sum(
+                    item.intent_evidence_status is IntentEvidenceStatus.UNKNOWN
+                    for item in intent_by_onset[onset]
+                ),
+                intent_expired_fill_count=sum(
+                    item.intent_evidence_status is IntentEvidenceStatus.VERIFIED
+                    and not item.intent_is_valid
+                    for item in intent_by_onset[onset]
+                ),
+            )
             for onset in required_onsets
         }
     )
@@ -551,7 +928,10 @@ def build_candidate_quality_frontier(
         warning_lead_p50_seconds=lead_percentiles["p50"],
         warning_lead_p75_seconds=lead_percentiles["p75"],
         warning_lead_p90_seconds=lead_percentiles["p90"],
+        warning_recall_by_minimum_lead=lead_recall_curve,
         complete_fill_count=complete_fills,
+        intent_unknown_fill_count=unknown_fill_count,
+        intent_expired_fill_count=expired_fill_count,
         complete_fill_eq_p50=eq_percentiles["p50"],
         complete_fill_eq_p75=eq_percentiles["p75"],
         complete_fill_eq_p90=eq_percentiles["p90"],
@@ -610,7 +990,9 @@ def _validate_selection_provenance(
             or item.population_fingerprint != first.population_fingerprint
             or (item.horizon_name, item.tau_id) != (first.horizon_name, first.tau_id)
         ):
-            raise SelectionBlocked("candidates_must_share_one_exact_population_and_h_tau")
+            raise SelectionBlocked(
+                "candidates_must_share_one_exact_population_and_h_tau"
+            )
     trial_ids = dict(provenance.candidate_trial_ids)
     trial_values = tuple(trial_ids.values())
     if len(trial_ids) != len(provenance.candidate_trial_ids):
@@ -621,6 +1003,11 @@ def _validate_selection_provenance(
         not isinstance(value, str) or not value.strip() for value in trial_values
     ):
         raise SelectionBlocked("every_candidate_requires_a_preregistered_trial_id")
+    if (
+        not isinstance(provenance.frozen_baseline_candidate_id, str)
+        or provenance.frozen_baseline_candidate_id not in candidate_ids
+    ):
+        raise SelectionBlocked("frozen_baseline_candidate_must_be_in_trial_comparison")
 
 
 def _selection_candidates(
@@ -656,6 +1043,10 @@ def _selection_candidates(
         or item.metrics.warning_lead_p50_seconds is None
         or item.metrics.warning_lead_p75_seconds is None
         or item.metrics.warning_lead_p90_seconds is None
+        or any(
+            value is None
+            for value in item.metrics.warning_recall_by_minimum_lead.values()
+        )
         or item.metrics.complete_fill_eq_p50 is None
         or item.metrics.complete_fill_eq_p75 is None
         or item.metrics.complete_fill_eq_p90 is None
@@ -719,7 +1110,9 @@ def _mission_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
 
 def _warning_first_sort_key(item: CandidateQualityFrontier) -> tuple[object, ...]:
     metrics = item.metrics
-    early_recall = _required_metric(metrics.definitely_early_warning_recall, "early_recall")
+    early_recall = _required_metric(
+        metrics.definitely_early_warning_recall, "early_recall"
+    )
     actionable = _required_metric(metrics.actionable_entry_recall, "actionable_recall")
     lead_p50 = _required_metric(metrics.warning_lead_p50_seconds, "lead_p50")
     eq_p50 = _required_metric(metrics.complete_fill_eq_p50, "eq_p50")
@@ -737,29 +1130,43 @@ def select_mission_constrained_candidate(
     *,
     provenance: TrialSplitProvenance | None,
 ) -> SelectionResult:
-    """Budget first, then actionability subject to a 2pp warning-recall margin."""
+    """Require zero warning-recall loss versus baseline, then maximize actionability."""
     _validate_selection_provenance(candidates, provenance)
     eligible = _selection_candidates(candidates)
     if isinstance(eligible, SelectionResult):
         return eligible
-    best_warning_recall = max(
-        item.metrics.definitely_early_warning_recall
-        for item in eligible
-        if item.metrics.definitely_early_warning_recall is not None
+    assert provenance is not None
+    baseline = next(
+        item for item in candidates
+        if item.candidate_id == provenance.frozen_baseline_candidate_id
     )
-    within_margin = tuple(
+    if baseline not in eligible:
+        return SelectionResult(
+            SCORECARD_ID,
+            SelectionStatus.NOT_EVALUABLE,
+            None,
+            (),
+            "frozen_baseline_does_not_meet_validated_family_budget",
+        )
+    baseline_recall = _required_metric(
+        baseline.metrics.definitely_early_warning_recall,
+        "frozen_baseline_warning_recall",
+    )
+    non_inferior = tuple(
         item for item in eligible
-        if item.metrics.definitely_early_warning_recall is not None
-        and item.metrics.definitely_early_warning_recall
-        >= best_warning_recall - WARNING_RECALL_NON_INFERIORITY_MARGIN
+        if _required_metric(
+            item.metrics.definitely_early_warning_recall,
+            "candidate_warning_recall",
+        ) >= baseline_recall
     )
-    selected = min(within_margin, key=_mission_sort_key)
+    selected = min(non_inferior, key=_mission_sort_key)
     return SelectionResult(
         SCORECARD_ID,
         SelectionStatus.SELECTED,
         selected.candidate_id,
-        tuple(item.candidate_id for item in within_margin),
-        "family_budget_pass; actionability_maximized_within_2pp_warning_recall_margin",
+        tuple(item.candidate_id for item in non_inferior),
+        "family_budget_pass; zero_warning_recall_loss_vs_frozen_baseline; "
+        "actionability_then_eq_lead_and_cost",
     )
 
 
@@ -828,6 +1235,16 @@ def dominates_quality_frontier(
     if any(value is None for value in (*left_values, *right_values)):
         return False
     if (
+        set(lm.warning_recall_by_minimum_lead)
+        != set(rm.warning_recall_by_minimum_lead)
+        or any(
+            lm.warning_recall_by_minimum_lead[key] is None
+            or rm.warning_recall_by_minimum_lead[key] is None
+            for key in lm.warning_recall_by_minimum_lead
+        )
+    ):
+        return False
+    if (
         left.family_budget_status is FamilyBudgetStatus.FAIL
         and right.family_budget_status is FamilyBudgetStatus.PASS
     ):
@@ -836,42 +1253,137 @@ def dominates_quality_frontier(
         left.family_budget_status is FamilyBudgetStatus.PASS
         or right.family_budget_status is FamilyBudgetStatus.FAIL
     ) and (
-        lm.definitely_early_warning_recall >= rm.definitely_early_warning_recall
-        and lm.actionable_entry_recall >= rm.actionable_entry_recall
-        and lm.warning_lead_p50_seconds >= rm.warning_lead_p50_seconds
-        and lm.warning_lead_p75_seconds >= rm.warning_lead_p75_seconds
-        and lm.warning_lead_p90_seconds >= rm.warning_lead_p90_seconds
-        and lm.complete_fill_eq_p50 <= rm.complete_fill_eq_p50
-        and lm.complete_fill_eq_p75 <= rm.complete_fill_eq_p75
-        and lm.complete_fill_eq_p90 <= rm.complete_fill_eq_p90
-        and lm.cost_complete_fill_coverage_among_warnings
-        >= rm.cost_complete_fill_coverage_among_warnings
-        and lm.after_cost_outcome_coverage_among_warnings
-        >= rm.after_cost_outcome_coverage_among_warnings
-        and lm.median_after_cost_net_return >= rm.median_after_cost_net_return
+        _required_metric(
+            lm.definitely_early_warning_recall, "left_warning_recall"
+        )
+        >= _required_metric(
+            rm.definitely_early_warning_recall, "right_warning_recall"
+        )
+        and all(
+            _required_metric(
+                lm.warning_recall_by_minimum_lead[key], f"left_warning_recall_{key}"
+            )
+            >= _required_metric(
+                rm.warning_recall_by_minimum_lead[key], f"right_warning_recall_{key}"
+            )
+            for key in lm.warning_recall_by_minimum_lead
+        )
+        and _required_metric(lm.actionable_entry_recall, "left_actionable_recall")
+        >= _required_metric(rm.actionable_entry_recall, "right_actionable_recall")
+        and _required_metric(lm.warning_lead_p50_seconds, "left_lead_p50")
+        >= _required_metric(rm.warning_lead_p50_seconds, "right_lead_p50")
+        and _required_metric(lm.warning_lead_p75_seconds, "left_lead_p75")
+        >= _required_metric(rm.warning_lead_p75_seconds, "right_lead_p75")
+        and _required_metric(lm.warning_lead_p90_seconds, "left_lead_p90")
+        >= _required_metric(rm.warning_lead_p90_seconds, "right_lead_p90")
+        and _required_metric(lm.complete_fill_eq_p50, "left_eq_p50")
+        <= _required_metric(rm.complete_fill_eq_p50, "right_eq_p50")
+        and _required_metric(lm.complete_fill_eq_p75, "left_eq_p75")
+        <= _required_metric(rm.complete_fill_eq_p75, "right_eq_p75")
+        and _required_metric(lm.complete_fill_eq_p90, "left_eq_p90")
+        <= _required_metric(rm.complete_fill_eq_p90, "right_eq_p90")
+        and _required_metric(
+            lm.cost_complete_fill_coverage_among_warnings, "left_fill_coverage"
+        )
+        >= _required_metric(
+            rm.cost_complete_fill_coverage_among_warnings, "right_fill_coverage"
+        )
+        and _required_metric(
+            lm.after_cost_outcome_coverage_among_warnings, "left_after_cost_coverage"
+        )
+        >= _required_metric(
+            rm.after_cost_outcome_coverage_among_warnings, "right_after_cost_coverage"
+        )
+        and _required_metric(
+            lm.median_after_cost_net_return, "left_after_cost_return"
+        )
+        >= _required_metric(
+            rm.median_after_cost_net_return, "right_after_cost_return"
+        )
     )
     if not no_worse:
         return False
     strict = (
         left.family_budget_status is FamilyBudgetStatus.PASS
         and right.family_budget_status is FamilyBudgetStatus.FAIL
-    ) or any(a > b for a, b in (
-        (lm.definitely_early_warning_recall, rm.definitely_early_warning_recall),
-        (lm.actionable_entry_recall, rm.actionable_entry_recall),
-        (lm.warning_lead_p50_seconds, rm.warning_lead_p50_seconds),
-        (lm.warning_lead_p75_seconds, rm.warning_lead_p75_seconds),
-        (lm.warning_lead_p90_seconds, rm.warning_lead_p90_seconds),
-        (rm.complete_fill_eq_p50, lm.complete_fill_eq_p50),
-        (rm.complete_fill_eq_p75, lm.complete_fill_eq_p75),
-        (rm.complete_fill_eq_p90, lm.complete_fill_eq_p90),
-        (
-            lm.cost_complete_fill_coverage_among_warnings,
-            rm.cost_complete_fill_coverage_among_warnings,
-        ),
-        (
-            lm.after_cost_outcome_coverage_among_warnings,
-            rm.after_cost_outcome_coverage_among_warnings,
-        ),
-        (lm.median_after_cost_net_return, rm.median_after_cost_net_return),
-    ))
+    ) or any(
+        left_value > right_value
+        for left_value, right_value in (
+            (
+                _required_metric(
+                    lm.definitely_early_warning_recall, "left_warning_recall"
+                ),
+                _required_metric(
+                    rm.definitely_early_warning_recall, "right_warning_recall"
+                ),
+            ),
+            *(
+                (
+                    _required_metric(
+                        lm.warning_recall_by_minimum_lead[key],
+                        f"left_warning_recall_{key}",
+                    ),
+                    _required_metric(
+                        rm.warning_recall_by_minimum_lead[key],
+                        f"right_warning_recall_{key}",
+                    ),
+                )
+                for key in lm.warning_recall_by_minimum_lead
+            ),
+            (
+                _required_metric(lm.actionable_entry_recall, "left_actionable_recall"),
+                _required_metric(rm.actionable_entry_recall, "right_actionable_recall"),
+            ),
+            (
+                _required_metric(lm.warning_lead_p50_seconds, "left_lead_p50"),
+                _required_metric(rm.warning_lead_p50_seconds, "right_lead_p50"),
+            ),
+            (
+                _required_metric(lm.warning_lead_p75_seconds, "left_lead_p75"),
+                _required_metric(rm.warning_lead_p75_seconds, "right_lead_p75"),
+            ),
+            (
+                _required_metric(lm.warning_lead_p90_seconds, "left_lead_p90"),
+                _required_metric(rm.warning_lead_p90_seconds, "right_lead_p90"),
+            ),
+            (
+                _required_metric(rm.complete_fill_eq_p50, "right_eq_p50"),
+                _required_metric(lm.complete_fill_eq_p50, "left_eq_p50"),
+            ),
+            (
+                _required_metric(rm.complete_fill_eq_p75, "right_eq_p75"),
+                _required_metric(lm.complete_fill_eq_p75, "left_eq_p75"),
+            ),
+            (
+                _required_metric(rm.complete_fill_eq_p90, "right_eq_p90"),
+                _required_metric(lm.complete_fill_eq_p90, "left_eq_p90"),
+            ),
+            (
+                _required_metric(
+                    lm.cost_complete_fill_coverage_among_warnings, "left_fill_coverage"
+                ),
+                _required_metric(
+                    rm.cost_complete_fill_coverage_among_warnings, "right_fill_coverage"
+                ),
+            ),
+            (
+                _required_metric(
+                    lm.after_cost_outcome_coverage_among_warnings,
+                    "left_after_cost_coverage",
+                ),
+                _required_metric(
+                    rm.after_cost_outcome_coverage_among_warnings,
+                    "right_after_cost_coverage",
+                ),
+            ),
+            (
+                _required_metric(
+                    lm.median_after_cost_net_return, "left_after_cost_return"
+                ),
+                _required_metric(
+                    rm.median_after_cost_net_return, "right_after_cost_return"
+                ),
+            ),
+        )
+    )
     return strict

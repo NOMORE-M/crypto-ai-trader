@@ -18,6 +18,8 @@ from scripts.qt_actionability_scorecard import (
     CandidateQualityFrontier,
     FamilyBudgetStatus,
     FamilyFalseAlertEvidence,
+    CompleteFillIntentEvidence,
+    IntentEvidenceStatus,
     ScorecardError,
     ScorecardSupportStatus,
     SelectionBlocked,
@@ -85,7 +87,11 @@ def _episode(
         forecast_at = target_lower + timedelta(seconds=1)
     elif feature_state == "no_early_forecast":
         forecast_at = target_lower + timedelta(seconds=1)
-    fill_at = target_lower + timedelta(seconds=1) if late_fill else start + timedelta(minutes=8)
+    fill_at = (
+        target_lower + timedelta(seconds=1)
+        if late_fill
+        else start + timedelta(minutes=8)
+    )
     fill_values: dict[str, object] = {}
     if warning and execution is QTOnsetExecutionStatus.COMPLETE_FILLED:
         fill_values = {
@@ -213,6 +219,102 @@ def _candidate_episodes(
     return tuple(episodes)
 
 
+
+def _intent_evidence(
+    episodes: tuple[QTOnsetEpisode, ...],
+    *,
+    unknown_episode_ids: frozenset[str] = frozenset(),
+    expired_episode_ids: frozenset[str] = frozenset(),
+    late_slice_episode_ids: frozenset[str] = frozenset(),
+) -> tuple[CompleteFillIntentEvidence, ...]:
+    """Build fully synthetic order-intent records for every complete fill."""
+    records: list[CompleteFillIntentEvidence] = []
+    for episode in episodes:
+        if episode.execution_status is not QTOnsetExecutionStatus.COMPLETE_FILLED:
+            continue
+        assert episode.entry_fill_available_at is not None
+        assert episode.first_forecast_available_at is not None
+        assert episode.first_definitely_early_warning_available_at is not None
+        assert episode.target_touch_lower_bound_at is not None
+        assert episode.target_touch_upper_bound_at is not None
+        assert episode.entry_low_quality is not None
+        assert episode.entry_unit_value is not None
+        assert episode.maximum_entry_unit_cost is not None
+        assert episode.filled_quantity is not None
+        assert episode.rounded_quantity is not None
+        assert episode.fee_rounding_provenance_id is not None
+        assert episode.entry_source_row_id is not None
+        assert episode.entry_replay_id is not None
+
+        fill_slices = (episode.entry_fill_available_at,)
+        if episode.q_episode_id in late_slice_episode_ids:
+            fill_slices = (
+                episode.entry_fill_available_at,
+                episode.target_touch_lower_bound_at + timedelta(seconds=1),
+            )
+        is_unknown = episode.q_episode_id in unknown_episode_ids
+        is_expired = episode.q_episode_id in expired_episode_ids
+        intent_created = (
+            None
+            if is_unknown
+            else episode.first_definitely_early_warning_available_at
+            + timedelta(seconds=1)
+        )
+        submitted = None
+        if not is_unknown:
+            assert intent_created is not None
+            submitted = intent_created + timedelta(seconds=1)
+        expires = (
+            None
+            if is_unknown
+            else (
+                episode.entry_fill_available_at - timedelta(seconds=1)
+                if is_expired
+                else max(fill_slices) + timedelta(minutes=1)
+            )
+        )
+        records.append(
+            CompleteFillIntentEvidence(
+                q_episode_id=episode.q_episode_id,
+                horizon_name=episode.horizon_name,
+                tau_id=episode.tau_id,
+                onset_type=(
+                    QTTargetOnsetType.OPEN_THROUGH_TARGET
+                    if episode.target_touch_upper_bound_at
+                    == episode.target_touch_lower_bound_at
+                    else QTTargetOnsetType.INTRABAR_TARGET_TOUCH
+                ),
+                intent_evidence_status=(
+                    IntentEvidenceStatus.UNKNOWN
+                    if is_unknown
+                    else IntentEvidenceStatus.VERIFIED
+                ),
+                warning_id=None if is_unknown else f"warning-{episode.q_episode_id}",
+                forecast_available_at=episode.first_forecast_available_at,
+                warning_available_at=(
+                    episode.first_definitely_early_warning_available_at
+                ),
+                intent_created_at=intent_created,
+                intent_expires_at=expires,
+                order_submitted_at=submitted,
+                target_touch_lower_bound_at=episode.target_touch_lower_bound_at,
+                target_touch_upper_bound_at=episode.target_touch_upper_bound_at,
+                fill_slice_available_at=fill_slices,
+                entry_low_quality=episode.entry_low_quality,
+                entry_unit_value=episode.entry_unit_value,
+                maximum_entry_unit_cost=episode.maximum_entry_unit_cost,
+                filled_quantity=episode.filled_quantity,
+                rounded_quantity=episode.rounded_quantity,
+                entry_fill_complete=episode.entry_fill_complete is True,
+                entry_fee_complete=episode.entry_fee_complete is True,
+                entry_order_side=episode.entry_order_side or "",
+                fee_rounding_provenance_id=episode.fee_rounding_provenance_id,
+                source_row_id=episode.entry_source_row_id,
+                replay_id=episode.entry_replay_id,
+            )
+        )
+    return tuple(records)
+
 def _frontier(
     candidate_id: str,
     *,
@@ -222,6 +324,9 @@ def _frontier(
     edge_cases: bool = False,
     extra_variant: bool = False,
     family: FamilyFalseAlertEvidence | None = None,
+    unknown_intent_ids: frozenset[str] = frozenset(),
+    expired_intent_ids: frozenset[str] = frozenset(),
+    late_slice_ids: frozenset[str] = frozenset(),
 ) -> CandidateQualityFrontier:
     episodes = _candidate_episodes(
         candidate_id,
@@ -240,6 +345,12 @@ def _frontier(
         for item in episodes
         if item.execution_status is QTOnsetExecutionStatus.COMPLETE_FILLED
     ]
+    intent_evidence = _intent_evidence(
+        episodes,
+        unknown_episode_ids=unknown_intent_ids,
+        expired_episode_ids=expired_intent_ids,
+        late_slice_episode_ids=late_slice_ids,
+    )
     after_cost = tuple(
         AfterCostOutcome(
             item.q_episode_id,
@@ -251,12 +362,17 @@ def _frontier(
             fee_rounding_complete=True,
         )
         for item in complete_events
+        if next(
+            value for value in intent_evidence
+            if value.q_episode_id == item.q_episode_id
+        ).intent_is_valid
     )
     return build_candidate_quality_frontier(
         candidate_id=candidate_id,
         population_fingerprint=POPULATION,
         onset_report=report,
         family_false_alert=family or _family_evidence(),
+        complete_fill_intent_evidence=intent_evidence,
         after_cost_outcomes=after_cost,
     )
 
@@ -272,6 +388,7 @@ def _provenance(*candidate_ids: str) -> TrialSplitProvenance:
         candidate_trial_ids=tuple(
             (candidate_id, f"trial-{candidate_id}") for candidate_id in candidate_ids
         ),
+        frozen_baseline_candidate_id=candidate_ids[0],
         validation_audit_state="UNOPENED",
         temporal_test_state="SEALED",
     )
@@ -316,47 +433,151 @@ def test_onset_strata_keep_distinct_warning_actionability_and_eq_metrics() -> No
     assert frontier.metrics.definitely_early_warning_recall == Decimal("0.9")
 
 
-def test_two_point_non_inferiority_selects_actionability_but_warning_first_selects_recall() -> None:
-    high_recall = _frontier("high-recall", fill_eq=Decimal("0.40"))
-    near_recall = _frontier("near-recall", dropped_warnings=1)
-    provenance = _provenance("high-recall", "near-recall")
+def test_mission_policy_rejects_any_warning_recall_loss_vs_frozen_baseline() -> None:
+    baseline = _frontier("frozen-baseline", fill_eq=Decimal("0.40"))
+    higher_actionability = _frontier("lower-warning-recall", dropped_warnings=1)
+    provenance = _provenance("frozen-baseline", "lower-warning-recall")
 
-    assert high_recall.metrics.definitely_early_warning_recall == Decimal("1")
-    assert near_recall.metrics.definitely_early_warning_recall == Decimal("0.98")
-    assert high_recall.metrics.actionable_entry_recall == Decimal("0")
-    assert near_recall.metrics.actionable_entry_recall == Decimal("0.98")
+    assert baseline.metrics.definitely_early_warning_recall == Decimal("1")
+    assert (
+        higher_actionability.metrics.definitely_early_warning_recall
+        == Decimal("0.98")
+    )
+    assert higher_actionability.metrics.actionable_entry_recall == Decimal("0.98")
+
+    result = select_mission_constrained_candidate(
+        (baseline, higher_actionability),
+        provenance=provenance,
+    )
+    assert result.status is SelectionStatus.SELECTED
+    assert result.selected_candidate_id == "frozen-baseline"
+    assert result.eligible_candidate_ids == ("frozen-baseline",)
+
+
+def test_mission_policy_maximizes_actionability_without_losing_baseline_warning_recall(
+) -> None:
+    baseline = _frontier("frozen-baseline", fill_eq=Decimal("0.40"))
+    equal_warning_recall = _frontier("equal-warning-better-entry")
+    provenance = _provenance("frozen-baseline", "equal-warning-better-entry")
+
+    result = select_mission_constrained_candidate(
+        (baseline, equal_warning_recall),
+        provenance=provenance,
+    )
+    assert equal_warning_recall.metrics.definitely_early_warning_recall == Decimal("1")
+    assert result.selected_candidate_id == "equal-warning-better-entry"
+    assert set(result.eligible_candidate_ids) == {
+        "frozen-baseline",
+        "equal-warning-better-entry",
+    }
+
+
+
+def test_warning_first_sensitivity_prefers_warning_recall_over_actionability() -> None:
+    lower_recall_baseline = _frontier(
+        "frozen-baseline", dropped_warnings=1
+    )
+    higher_warning_lower_actionability = _frontier(
+        "warning-first", fill_eq=Decimal("0.40")
+    )
+    provenance = _provenance(
+        "frozen-baseline", "warning-first"
+    )
 
     mission = select_mission_constrained_candidate(
-        (high_recall, near_recall),
+        (lower_recall_baseline, higher_warning_lower_actionability),
         provenance=provenance,
     )
     warning_first = select_warning_first_candidate(
-        (high_recall, near_recall),
+        (lower_recall_baseline, higher_warning_lower_actionability),
         provenance=provenance,
     )
 
-    assert mission.status is SelectionStatus.SELECTED
-    assert mission.selected_candidate_id == "near-recall"
-    assert set(mission.eligible_candidate_ids) == {"high-recall", "near-recall"}
-    assert warning_first.selected_candidate_id == "high-recall"
+    assert mission.selected_candidate_id == "frozen-baseline"
+    assert warning_first.selected_candidate_id == "warning-first"
 
 
-def test_warning_recall_drop_beyond_two_percentage_points_is_not_non_inferior() -> None:
-    high_recall = _frontier("high-recall", fill_eq=Decimal("0.40"))
-    outside_margin = _frontier("outside-margin", dropped_warnings=2)
-    provenance = _provenance("high-recall", "outside-margin")
+def test_frozen_baseline_id_must_name_a_candidate_in_the_trial_set() -> None:
+    candidate = _frontier("only-candidate")
+    provenance = replace(
+        _provenance("only-candidate"),
+        frozen_baseline_candidate_id="missing-candidate",
+    )
+    with pytest.raises(
+        SelectionBlocked,
+        match="frozen_baseline_candidate_must_be_in_trial_comparison",
+    ):
+        select_mission_constrained_candidate((candidate,), provenance=provenance)
 
-    assert outside_margin.metrics.definitely_early_warning_recall == Decimal("0.96")
-    result = select_mission_constrained_candidate(
-        (high_recall, outside_margin),
-        provenance=provenance,
+
+def test_warning_recall_curve_uses_conservative_lead_lower_bound() -> None:
+    candidate = _frontier("lead-curve")
+
+    expected = {
+        "0m": Decimal("1"),
+        "5m": Decimal("1"),
+        "10m": Decimal("1"),
+        "15m": Decimal("0"),
+        "30m": Decimal("0"),
+    }
+    assert candidate.metrics.warning_recall_by_minimum_lead == expected
+    assert all(
+        item.warning_recall_by_minimum_lead == expected
+        for item in candidate.metrics.onset_metrics.values()
     )
 
-    assert result.selected_candidate_id == "high-recall"
-    assert result.eligible_candidate_ids == ("high-recall",)
+
+def test_missing_intent_provenance_remains_execution_unknown() -> None:
+    candidate = _frontier(
+        "unknown-intent",
+        unknown_intent_ids=frozenset({
+            "unknown-intent-open_through_target-000",
+        }),
+    )
+    assert candidate.metrics.intent_unknown_fill_count == 1
+    assert candidate.metrics.execution_unknown_episode_count == 1
+    assert candidate.metrics.actionable_entry_count == 99
+    assert candidate.metrics.onset_decomposition["open_through_target"][
+        "execution_unknown"
+    ] == 1
 
 
-def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement() -> None:
+def test_expired_intent_and_late_residual_fill_are_not_actionable() -> None:
+    expired_id = "expired-intent-open_through_target-000"
+    late_slice_id = "expired-intent-intrabar_target_touch-000"
+    candidate = _frontier(
+        "expired-intent",
+        expired_intent_ids=frozenset({expired_id}),
+        late_slice_ids=frozenset({late_slice_id}),
+    )
+    assert candidate.metrics.actionable_entry_count == 98
+    assert candidate.metrics.filled_not_actionable_episode_count == 2
+    assert candidate.metrics.intent_expired_fill_count == 1
+    assert candidate.metrics.onset_decomposition["open_through_target"][
+        "early_warning_not_actionable"
+    ] == 1
+    assert candidate.metrics.onset_decomposition["intrabar_target_touch"][
+        "early_warning_not_actionable"
+    ] == 1
+
+
+def test_complete_fill_requires_order_intent_evidence_for_every_fill() -> None:
+    episodes = _candidate_episodes("missing-intent")
+    report = summarize_qt_onset_observability(
+        episodes,
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
+    with pytest.raises(ScorecardError, match="one_intent_record_required"):
+        build_candidate_quality_frontier(
+            candidate_id="missing-intent",
+            population_fingerprint=POPULATION,
+            onset_report=report,
+            family_false_alert=_family_evidence(),
+        )
+
+
+def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement(
+) -> None:
     weaker = _frontier("weaker", fill_eq=Decimal("0.40"))
     stronger = _frontier("stronger", fill_eq=Decimal("0.20"))
     provenance = _provenance("weaker", "stronger")
@@ -385,6 +606,7 @@ def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement()
                 selection_partition="threshold_fit",
                 population_fingerprint=POPULATION,
                 candidate_trial_ids=(("one", "trial-one"),),
+                frozen_baseline_candidate_id="one",
                 validation_audit_state="UNOPENED",
                 temporal_test_state="SEALED",
             ),
@@ -420,7 +642,8 @@ def test_calibration_fit_is_not_accepted_as_the_threshold_selection_partition() 
         select_mission_constrained_candidate((candidate,), provenance=provenance)
 
 
-def test_provisional_family_upper_remains_not_evaluable_even_when_numeric_bound_exists() -> None:
+def test_provisional_family_upper_remains_not_evaluable_even_when_numeric_bound_exists(
+) -> None:
     provisional = _family_evidence(status=UncertaintyStatus.PROVISIONAL)
     candidate = _frontier("provisional", family=provisional)
 
@@ -503,15 +726,17 @@ def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() 
             "episode", "replay-b", Decimal("0.02"), "cost-b", True, True, True
         ),
     )
+    episodes = _candidate_episodes("duplicate")
     with pytest.raises(ScorecardError, match="unique_by_episode"):
         build_candidate_quality_frontier(
             candidate_id="duplicate",
             population_fingerprint=POPULATION,
             onset_report=summarize_qt_onset_observability(
-                _candidate_episodes("duplicate"),
+                episodes,
                 complete_eligible_utc_days=COMPLETE_DAYS,
             ),
             family_false_alert=_family_evidence(),
+            complete_fill_intent_evidence=_intent_evidence(episodes),
             after_cost_outcomes=duplicate,
         )
 
@@ -533,6 +758,7 @@ def test_family_day_denominator_must_match_the_exact_onset_cohort_days() -> None
             population_fingerprint=POPULATION,
             onset_report=report,
             family_false_alert=mismatched_family,
+            complete_fill_intent_evidence=_intent_evidence(episodes),
         )
 
 
@@ -588,6 +814,7 @@ def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() 
         population_fingerprint=POPULATION,
         onset_report=report,
         family_false_alert=_family_evidence(),
+        complete_fill_intent_evidence=_intent_evidence(episodes),
     )
 
     assert candidate.metrics.support_status is ScorecardSupportStatus.NOT_EVALUABLE

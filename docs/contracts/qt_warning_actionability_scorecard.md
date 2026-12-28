@@ -39,7 +39,9 @@ The numerator is the distinct physical Q episodes with a first validated warning
 
 `actionable_entry_count / definite_early_target_episode_count`.
 
-An episode is actionable only when it has (a) a definitely-early first warning, and (b) a complete filled Spot BUY whose actual fill is strictly before the target-touch lower bound, whose fee/rounding and order/replay provenance are complete, whose rounded and filled quantities reconcile, whose all-in entry-unit value does not exceed the persisted maximum-entry-unit-cost cap, and whose EQ is strictly below 1/3. This is the existing #489 completion contract; the scorecard does not relax it.
+An episode is actionable only when it has (a) a definitely-early first warning, and (b) a complete filled Spot BUY whose every fill-slice availability timestamp is strictly before the target-touch lower bound, whose fee/rounding and order/replay provenance are complete, whose rounded and filled quantities reconcile, whose all-in entry-unit value does not exceed the persisted maximum-entry-unit-cost cap, and whose EQ is strictly below 1/3. The first fill time is not sufficient when residual slices exist.
+
+Stage 1 also requires a typed `CompleteFillIntentEvidence` record for every complete fill, bound to the same Q episode, exact H/tau, onset type, source row and replay. It carries a stable warning ID, actual forecast and warning availability, `intent_created_at`, the explicit persisted `intent_expires_at`, order submission time, and every fill-slice availability time. The temporal order is forecast ≤ warning < target lower bound; intent creation is at/after warning; submission is at/after creation; every fill slice is at/after submission and strictly before both intent expiry and target lower bound. Intent expiry is consumed as evidence; W1 does not invent a fixed TTL. An expired intent or any residual fill at/after expiry/target is not actionable. Missing/partial intent timestamps or warning linkage remain execution-UNKNOWN and cannot be credited as actionable. This adds a scorecard-sidecar evidence gate; it does not alter #489's outcome classifier or weaken its completion contract.
 
 **Warning-to-entry conversion**
 
@@ -53,11 +55,16 @@ For all complete filled entries, including fills that are not actionable due to 
 
 For each credited first warning, `target_touch_lower_bound_at - first_definitely_early_warning_available_at`. The interval lower bound is used for both open-through and intrabar target touches. Report p50, p75 and p90; lead must be positive.
 
+Also report the minimum-lead warning recall curve `R(m)` for `m ∈ {0, 5, 10, 15, 30}` minutes:
+`R(m) = count(definite EARLY_TARGET episodes with a credited warning at least m minutes before target lower bound) / count(definite EARLY_TARGET episodes)`.
+Its denominator remains all definite early-target physical Q episodes for the exact H/tau, not only warning or filled episodes. Each onset subtype has its own curve; the combined curve is available only when both onset support floors pass.
+
 **Execution evidence coverage**
 
 - Warning-only/unfilled episodes.
 - Filled-but-not-actionable episodes.
-- Execution-UNKNOWN episodes.
+- Execution-UNKNOWN episodes, including missing/partial warning-linked intent evidence.
+- Expired-intent fills and fills with any residual slice at/after the target lower bound.
 - Complete filled-entry count and complete-fill coverage among early warnings.
 - Complete after-cost outcome count and after-cost coverage among early warnings.
 - Median complete after-cost net return where the scorecard has evaluable support.
@@ -72,8 +79,10 @@ For definite EARLY_TARGET episodes, reuse the six #489 dispositions. They must s
 2. `no_definite_lead_window`: first valid feature availability is at or after target lower bound; strict inequality is required for a possible early warning.
 3. `definite_lead_no_early_forecast`: a positive feature lead window exists but no definitely-early warning is credited. #489 also reports whether first forecast availability was missing or at/after target.
 4. `execution_unknown`: definitely-early warning exists, but execution/fill/cost evidence is unknown.
-5. `early_warning_not_actionable`: definitely-early warning exists but no completed fill exists, or a complete fill fails the strict time, EQ or persisted-cap rule. The scorecard keeps unfilled and filled-not-actionable subcounts separately.
-6. `actionable_entry`: complete fee/rounding/provenance BUY meets every rule above.
+5. `early_warning_not_actionable`: definitely-early warning exists but no completed fill exists, or a complete fill fails the strict time, EQ, persisted-cap, explicit-intent-expiry or all-fill-slices-before-target rules. The scorecard keeps unfilled and filled-not-actionable subcounts separately.
+6. `actionable_entry`: complete fee/rounding/provenance BUY with valid warning-linked intent evidence meets every rule above.
+
+The scorecard-sidecar gate reclassifies an upstream #489 actionable disposition to `execution_unknown` when required intent evidence is unavailable, or to `early_warning_not_actionable` when the intent is expired or any residual fill is late. The six-way denominator still reconciles exactly; upstream #489 labels are not rewritten.
 
 For each onset type, retain raw target-episode count, definite-early and late-target counts, support status, feature-opportunity counts, forecast-availability counts, warning recall/lead, actionable recall, execution subcounts, complete-fill/EQ metrics and the full disposition breakdown. The combined scorecard must reconcile to the sum of the two onset strata; the per-onset rows must remain visible rather than being replaced by an aggregate-only result.
 
@@ -108,6 +117,7 @@ A frontier is tied to one candidate, one exact H/tau and one immutable populatio
 Candidate A dominates B only when both have evaluable support and comparable metrics, A is no worse on:
 - family false-alert feasibility;
 - definitely-early warning recall;
+- the complete minimum-lead warning recall curve `R(m)` at every declared m (higher is better);
 - actionable-entry recall;
 - conservative lead p50/p75/p90 (higher is better);
 - complete-fill EQ p50/p75/p90 (lower is better);
@@ -119,15 +129,15 @@ and A is strictly better on at least one of those measures. This is an exact-zer
 
 These are synthetic-only objective definitions, not a current market selection authorisation.
 
-**Mission-constrained policy:** first require a VALIDATED family-budget PASS. Among feasible candidates, compute the maximum definitely-early warning recall. Keep candidates whose warning recall is within 0.02 absolute (two percentage points) of that maximum. Within that non-inferior set, maximise actionable-entry recall; then prefer lower EQ p50/p75/p90, higher conservative lead p50/p75/p90, higher cost-complete coverage, higher after-cost outcome coverage, better median after-cost net return, lower point family false-alert rate and finally stable candidate ID.
+**Mission-constrained policy:** first require a VALIDATED family-budget PASS. The trial provenance must identify one frozen baseline candidate. A candidate is warning-recall non-inferior only when its definitely-early warning recall is **no lower than the frozen baseline**; the absolute margin is zero. Among those candidates, maximise actionable-entry recall; then prefer lower EQ p50/p75/p90, higher conservative lead p50/p75/p90 and minimum-lead warning recall curve, higher cost-complete coverage, higher after-cost outcome coverage, better median after-cost net return, lower point family false-alert rate and finally stable candidate ID. Any candidate with lower warning recall than the frozen baseline is excluded regardless of its actionable-entry improvement.
 
 **Warning-first comparator:** require the same family-budget PASS, then maximise definitely-early warning recall first, followed by actionable-entry recall, better EQ, conservative lead and stable candidate ID.
 
-The 0.02 margin is a predeclared design choice for this synthetic contract stage, not a market-derived non-inferiority margin or evidence of acceptable recall loss. Revisit only through a preregistered trial after the #484 firewall is available and before market outcomes are inspected.
+The zero-loss constraint is a lead-approved design rule for the synthetic contract stage, not a market-derived result. The frozen baseline ID and every candidate's distinct trial ID must be present in provenance. Revisit only through a preregistered trial after the #484 firewall is available and before market outcomes are inspected.
 
 ## 9. Trial/split gate and staged availability
 
-Every selection function requires verified trial/split provenance, a distinct preregistered trial ID for every candidate, the exact shared population fingerprint, and `selection_partition=threshold_fit`. This matches [Q_t four-state probability calibration split v1](qt_probability_calibration.md): probability_calibration_fit fits the calibrator, threshold_fit selects the operating policy, validation_audit is a one-shot audit, and temporal/unseen-instrument test remains sealed.
+Every selection function requires verified trial/split provenance, a distinct preregistered trial ID for every candidate, one explicit `frozen_baseline_candidate_id` present in the same comparison, the exact shared population fingerprint, and `selection_partition=threshold_fit`. This matches [Q_t four-state probability calibration split v1](qt_probability_calibration.md): probability_calibration_fit fits the calibrator, threshold_fit selects the operating policy, validation_audit is a one-shot audit, and temporal/unseen-instrument test remains sealed.
 
 Stage 1 permits only synthetic-fixture provenance. It rejects market-origin inputs, an unopened/consumed validation state mismatch, any opened temporal test, calibration_fit used as the selection partition, absent/unverified provenance, duplicate trial IDs or different candidate populations. This is a hard guard, not a request to attach caller-provided strings to market rows.
 
