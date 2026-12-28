@@ -53,7 +53,7 @@ fi
 declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
 declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
-declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
+declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_COLLECTED_EXPLICIT=() RUN_SUMMARY_SEEN=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
 declare -a RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
@@ -173,6 +173,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     run_key="$CURRENT::$ACTIVE"
     if [[ "$line" =~ collected[[:space:]]([0-9]+)[[:space:]]items? ]]; then
       RUN_COLLECTED["$run_key"]="${BASH_REMATCH[1]}"
+      RUN_COLLECTED_EXPLICIT["$run_key"]=1
     fi
     summary_seen=0
     if [[ "$line" =~ ([0-9]+)[[:space:]]+passed ]]; then RUN_PASSED["$run_key"]="${BASH_REMATCH[1]}"; summary_seen=1; fi
@@ -180,6 +181,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" =~ ([0-9]+)[[:space:]]+skipped ]]; then RUN_SKIPPED["$run_key"]="${BASH_REMATCH[1]}"; summary_seen=1; fi
     if [[ "$line" =~ ([0-9]+)[[:space:]]+errors? ]]; then RUN_ERRORS["$run_key"]="${BASH_REMATCH[1]}"; summary_seen=1; fi
     if [[ "$summary_seen" -eq 1 ]]; then
+      RUN_SUMMARY_SEEN["$run_key"]=1
       summary_total=$((
         ${RUN_PASSED[$run_key]:-0} + ${RUN_FAILED[$run_key]:-0} +
         ${RUN_SKIPPED[$run_key]:-0} + ${RUN_ERRORS[$run_key]:-0}
@@ -307,10 +309,35 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
     run_command="$(safe_line "${RUN_COMMAND[$run_key]}")"
     printf 'RUN_STAGE_COMMAND_%s=%s\n' "$run_stage_name" "$run_command"
     printf 'RUN_STAGE_EXIT_CODE_%s=%s\n' "$run_stage_name" "${RUN_EXIT[$run_key]:-unknown}"
-    if [[ -n "${RUN_COLLECTED[$run_key]:-}" || -n "${RUN_PASSED[$run_key]:-}" || -n "${RUN_FAILED[$run_key]:-}" || -n "${RUN_SKIPPED[$run_key]:-}" || -n "${RUN_ERRORS[$run_key]:-}" ]]; then
+    count_collected="${RUN_COLLECTED[$run_key]:-unknown}"
+    count_passed="${RUN_PASSED[$run_key]:-unknown}"
+    count_failed="${RUN_FAILED[$run_key]:-unknown}"
+    count_skipped="${RUN_SKIPPED[$run_key]:-unknown}"
+    count_errors="${RUN_ERRORS[$run_key]:-unknown}"
+    # Only infer absent zero-count categories when pytest explicitly reported
+    # the collected total and its observed result categories account for all
+    # collected tests. A summary like "1 failed" without an explicit total
+    # remains unknown for the absent pass count.
+    if [[ -n "${RUN_COLLECTED_EXPLICIT[$run_key]:-}" &&
+          -n "${RUN_SUMMARY_SEEN[$run_key]:-}" &&
+          "$count_collected" =~ ^[0-9]+$ ]]; then
+      known_total=0
+      for category_count in "$count_passed" "$count_failed" "$count_skipped" "$count_errors"; do
+        if [[ "$category_count" =~ ^[0-9]+$ ]]; then
+          known_total=$((known_total + category_count))
+        fi
+      done
+      if [[ "$known_total" -eq "$count_collected" ]]; then
+        [[ "$count_passed" != unknown ]] || count_passed=0
+        [[ "$count_failed" != unknown ]] || count_failed=0
+        [[ "$count_skipped" != unknown ]] || count_skipped=0
+        [[ "$count_errors" != unknown ]] || count_errors=0
+      fi
+    fi
+    if [[ "$count_collected" != unknown || "$count_passed" != unknown || "$count_failed" != unknown || "$count_skipped" != unknown || "$count_errors" != unknown ]]; then
       printf 'RUN_STAGE_COUNTS_%s COLLECTED=%s PASSED=%s FAILED=%s SKIPPED=%s ERRORS=%s\n' \
-        "$run_stage_name" "${RUN_COLLECTED[$run_key]:-unknown}" "${RUN_PASSED[$run_key]:-unknown}" \
-        "${RUN_FAILED[$run_key]:-unknown}" "${RUN_SKIPPED[$run_key]:-unknown}" "${RUN_ERRORS[$run_key]:-unknown}"
+        "$run_stage_name" "$count_collected" "$count_passed" \
+        "$count_failed" "$count_skipped" "$count_errors"
     fi
     if [[ "$WORKER" == "W2" ]]; then
       case "$run_stage_name" in
@@ -321,9 +348,9 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
         *) module_key="" ;;
       esac
       if [[ -n "$module_key" ]]; then
-        printf 'W2_MODULE_%s_COLLECTED=%s\n' "$module_key" "${RUN_COLLECTED[$run_key]:-unknown}"
-        printf 'W2_MODULE_%s_PASSED=%s\n' "$module_key" "${RUN_PASSED[$run_key]:-unknown}"
-        printf 'W2_MODULE_%s_FAILED=%s\n' "$module_key" "${RUN_FAILED[$run_key]:-unknown}"
+        printf 'W2_MODULE_%s_COLLECTED=%s\n' "$module_key" "$count_collected"
+        printf 'W2_MODULE_%s_PASSED=%s\n' "$module_key" "$count_passed"
+        printf 'W2_MODULE_%s_FAILED=%s\n' "$module_key" "$count_failed"
       fi
     fi
   done
