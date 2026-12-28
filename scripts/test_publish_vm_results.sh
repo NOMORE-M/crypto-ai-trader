@@ -85,6 +85,7 @@ STAGE_MYPY_DETAIL=fixture_mypy_status
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 ERROR tests/test_fixture.py
 E   AssertionError: fixture failure detail
+FAILED tests/test_fixture.py::test_failure - AssertionError: fixture failure
 STAGE_FULL_PYTEST=$main_stage
 STAGE_FULL_PYTEST_DETAIL=fixture_pytest_status
 STAGE_FAILURE_COUNT=$([[ "$status" == "PASS" ]] && echo 0 || echo 3)
@@ -166,6 +167,9 @@ assert_file_not_contains "$W2_FILE" 'BRANCH=w1/sample-branch'
 assert_file_contains "$W1_FILE" 'FINAL_BRANCH_RESULT=PASS'
 assert_file_contains "$W1_FILE" 'STAGE_REPOSITORY_RUFF=PASS'
 assert_file_contains "$W1_FILE" 'PUBLISHER_PRECHECK_STAGE_BASH_N=PASS'
+assert_file_contains "$W1_FILE" 'PYTEST_FAILURE_SUMMARY_BEGIN'
+assert_file_contains "$W1_FILE" 'FAILED tests/test_fixture.py::test_failure - AssertionError: fixture failure'
+assert_file_contains "$W2_FILE" 'PYTEST_FAILURE_SUMMARY_END'
 assert_file_contains "$W2_FILE" 'VM_TEST_EXIT_STATUS=0'
 after_count="$("$REAL_GIT" -C "$ROOT/owner" rev-list --count origin/vm-results)"
 [[ "$after_count" -eq $((before_count + 1)) ]] || fail "green run did not publish both reports in one commit"
