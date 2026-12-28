@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Context, Decimal, DecimalException, ROUND_HALF_EVEN, localcontext
+from decimal import Context, Decimal, DecimalException, localcontext, ROUND_HALF_EVEN
 
 from .q_t_features import (
     QT_CONTINUOUS_FEATURE_NAMES,
