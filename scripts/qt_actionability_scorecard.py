@@ -200,15 +200,8 @@ class CompleteFillIntentEvidence:
                 or any(value < self.order_submitted_at for value in fills)
             ):
                 raise ScorecardError("warning_intent_fill_timeline_invalid")
-        elif any(
-            value is not None
-            for value in (
-                self.intent_created_at, self.intent_expires_at, self.order_submitted_at
-            )
-        ):
-            raise ScorecardError(
-                "unknown_intent_must_not_claim_partial_order_timestamps"
-            )
+        # Partial timestamps are retained as evidence but never make an UNKNOWN
+        # intent valid or actionable. The caller must not impute missing times.
 
     @property
     def source_actionable(self) -> bool:
