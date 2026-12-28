@@ -1,3 +1,13 @@
+## Status update — 29 December 2026
+
+The W1 candidate publisher now implements the numbered report contract rather than requiring a separate manual rename: its active paths are `VM Result 1.txt` / `VM Result 2.txt`, and it includes a one-time archive/import path for legacy `VM Results W1.txt` / `VM Results W2.txt`. Its harness fixtures cover migration and selected-worker-only appends. The live `vm-results` root already contains exactly the two numbered report files.
+
+The candidate implementation is on W1 PR #521, not main, and remains unvalidated at its current head. The latest W2-only published attempt, run `20261228T143253Z-1205952`, records `PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1`, `VM_INVOCATION_EXIT_STATUS=126`, and `BRANCH=RUN_NOT_STARTED`. That W2 report does not include the harness diagnostic or exact W1 candidate SHA, so the failure cannot be attributed to the current W1 head without W1's own report/log evidence.
+
+**Supersession:** do not manually rename, rewrite or otherwise mutate the live `vm-results` branch. The remaining action is for W1 to diagnose and pass its candidate publisher/fail-closed harnesses at the exact current W1 head, then run the owner Section 5 validation. This handoff is validation-pending; it is not evidence of a successful migration or publisher run.
+
+---
+
 # H-W2-to-W1-024 — vm-results report filename migration
 
 **From:** Worker 2  
