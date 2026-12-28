@@ -178,90 +178,96 @@ command.
 Give the owner exactly one fenced block. Its first line is `clear`. Run it
 at the existing interactive prompt inside the owner's current tmux pane.
 Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
-pipeline. Capture test and publication exit codes separately; a successful
-publisher must never relabel failed tests as green.
+pipeline. Capture the VM invocation and each worker publication status
+independently.
 
-PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher
-directly from freshly pulled `main`. While the active W1 #487 branch exists,
-run its corrected publisher regression harness against that main publisher;
-after the W1 harness fix merges and the task branch is deleted, automatically
-fall back to main's harness. Validate `main` plus the current W1 #487 and W2
-#514/#519 implementation branches only when their exact remote refs exist.
-Always use `--no-merge`.
+The active W1 branch is the candidate source for both the isolated publisher
+and its regression harness. Extract both from the same exact remote branch
+and test the candidate publisher before running VMware. After W1 merges and
+its branch is removed, use both scripts from freshly pulled `main`. The
+publisher must be invoked twice after the single shared `vm_test.sh` run:
+once with `--worker W1`, then once with `--worker W2`. Each invocation writes
+only its own numbered report file.
 
-```
+```bash
 clear
 VM_LOG="/tmp/vm_test.log"
 VM_RAW_LOG="/tmp/vm_test.raw.log"
 PRECHECK_LOG="/tmp/vm_publisher_precheck.log"
 SHELL_CHECK_STATUS="PASS"
-PUBLISH_EXIT="NOT_RUN"
+PUBLISHER_READY="1"
+PUBLISHER_PATH="scripts/publish_vm_results.sh"
+PUBLISHER_HARNESS_PATH="scripts/test_publish_vm_results.sh"
+CANDIDATE_PUBLISHER_ROOT=""
+RESULTS_PUBLISH_W1_EXIT="NOT_RUN"
+RESULTS_PUBLISH_W2_EXIT="NOT_RUN"
 VM_TEST_EXIT="NOT_RUN"
 MAIN_SHA=""
 VM_BRANCHES=()
+
 if git switch main && git pull --ff-only origin main && git fetch origin; then
   MAIN_SHA="$(git rev-parse HEAD)"
   VM_BRANCHES=(main)
   for TASK_BRANCH in "w1/early-warning-actionability-scorecard-20261228" "w2/qt-evaluator-post-collection-fixes-20261228"; do
     TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
-    TASK_REF_EXIT=$?
-    TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
-    if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
+    TASK_REF_STATUS=$?
+    if [[ "$TASK_REF_STATUS" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
       VM_BRANCHES+=("$TASK_BRANCH")
-      printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
-    elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
-      printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
+      printf 'VM_BRANCH_REF_%s=PASS\n' "${TASK_BRANCH//[^A-Za-z0-9]/_}"
+    elif [[ "$TASK_REF_STATUS" -eq 2 ]]; then
+      printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "${TASK_BRANCH//[^A-Za-z0-9]/_}"
     else
-      printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
+      printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_status_%s\n' "${TASK_BRANCH//[^A-Za-z0-9]/_}" "$TASK_REF_STATUS"
       SHELL_CHECK_STATUS="FAIL"
     fi
   done
+
+  HARNESS_BRANCH="w1/early-warning-actionability-scorecard-20261228"
+  if git cat-file -e "origin/$HARNESS_BRANCH:scripts/publish_vm_results.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null; then
+    CANDIDATE_PUBLISHER_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/candidate-vm-publisher.XXXXXX")"
+    if mkdir -p "$CANDIDATE_PUBLISHER_ROOT/scripts" &&
+       git show "origin/$HARNESS_BRANCH:scripts/publish_vm_results.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/publish_vm_results.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh" &&
+       git show "origin/$HARNESS_BRANCH:AGENTS.md" > "$CANDIDATE_PUBLISHER_ROOT/AGENTS.md"; then
+      PUBLISHER_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/publish_vm_results.sh"
+      PUBLISHER_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh"
+      printf 'PUBLISHER_SOURCE=active_w1_candidate:%s\n' "$HARNESS_BRANCH"
+    else
+      PUBLISHER_READY="0"
+      SHELL_CHECK_STATUS="FAIL"
+      printf 'PUBLISHER_CANDIDATE_EXTRACTION=FAIL\n'
+    fi
+  else
+    printf 'PUBLISHER_SOURCE=main\n'
+  fi
+
   : > "$PRECHECK_LOG"
   printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
   run_precheck() {
-    local stage="$1"
+    PRECHECK_STAGE="$1"
     shift
     if "$@"; then
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$stage" >> "$PRECHECK_LOG"
+      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$PRECHECK_STAGE" >> "$PRECHECK_LOG"
     else
-      CHECK_EXIT=$?
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$stage" "$CHECK_EXIT" >> "$PRECHECK_LOG"
+      PRECHECK_EXIT=$?
+      printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$PRECHECK_STAGE" "$PRECHECK_EXIT" >> "$PRECHECK_LOG"
       SHELL_CHECK_STATUS="FAIL"
     fi
   }
-  PUBLISHER_HARNESS_PATH="scripts/test_publish_vm_results.sh"
-  CANDIDATE_HARNESS_ROOT=""
-  HARNESS_BRANCH="w1/early-warning-actionability-scorecard-20261228"
-  if git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null; then
-    CANDIDATE_HARNESS_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/vm-publisher-harness.XXXXXX")"
-    if mkdir -p "$CANDIDATE_HARNESS_ROOT/scripts" &&
-       git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_HARNESS_ROOT/scripts/test_publish_vm_results.sh" &&
-       cp scripts/publish_vm_results.sh "$CANDIDATE_HARNESS_ROOT/scripts/publish_vm_results.sh" &&
-       cp AGENTS.md "$CANDIDATE_HARNESS_ROOT/AGENTS.md"; then
-      PUBLISHER_HARNESS_PATH="$CANDIDATE_HARNESS_ROOT/scripts/test_publish_vm_results.sh"
-      printf 'PUBLISHER_HARNESS_SOURCE=active_w1_branch:%s\n' "$HARNESS_BRANCH" >> "$PRECHECK_LOG"
-    else
-      printf 'PUBLISHER_PRECHECK_STAGE_HARNESS_EXTRACTION=FAIL\n' >> "$PRECHECK_LOG"
-      SHELL_CHECK_STATUS="FAIL"
-    fi
-  else
-    printf 'PUBLISHER_HARNESS_SOURCE=main\n' >> "$PRECHECK_LOG"
-  fi
-  run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
   run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
   run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
-  run_precheck BASH_N_PUBLISHER bash -n scripts/publish_vm_results.sh
+  run_precheck BASH_N_PUBLISHER bash -n "$PUBLISHER_PATH"
   run_precheck BASH_N_PUBLISHER_HARNESS bash -n "$PUBLISHER_HARNESS_PATH"
   run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
   run_precheck PUBLISHER_HARNESS bash "$PUBLISHER_HARNESS_PATH"
-  printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
-  VM_COMMAND="${VM_COMMAND% }"
 
-  if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
+  VM_COMMAND="bash scripts/vm_test.sh --no-merge ${VM_BRANCHES[*]}"
+  if [[ "$SHELL_CHECK_STATUS" == "PASS" && "$PUBLISHER_READY" == "1" ]]; then
     if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
       VM_TEST_EXIT=0
-    else VM_TEST_EXIT=$?
+    else
+      VM_TEST_EXIT=$?
     fi
     cat "$PRECHECK_LOG" "$VM_RAW_LOG" > "$VM_LOG"
   else
@@ -274,50 +280,46 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     } > "$VM_LOG"
   fi
 
-  if bash scripts/publish_vm_results.sh --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
-    PUBLISH_EXIT=0
-  else PUBLISH_EXIT=$?
+  if [[ "$PUBLISHER_READY" == "1" ]]; then
+    if bash "$PUBLISHER_PATH" --worker W1 --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
+      RESULTS_PUBLISH_W1_EXIT=0
+    else
+      RESULTS_PUBLISH_W1_EXIT=$?
+    fi
+    if bash "$PUBLISHER_PATH" --worker W2 --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
+      RESULTS_PUBLISH_W2_EXIT=0
+    else
+      RESULTS_PUBLISH_W2_EXIT=$?
+    fi
+  else
+    RESULTS_PUBLISH_W1_EXIT=126
+    RESULTS_PUBLISH_W2_EXIT=126
   fi
+
   grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
   printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
-  printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
+  printf 'RESULTS_PUBLISH_W1_EXIT=%s\n' "$RESULTS_PUBLISH_W1_EXIT"
+  printf 'RESULTS_PUBLISH_W2_EXIT=%s\n' "$RESULTS_PUBLISH_W2_EXIT"
   printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
   printf 'Full VM log retained at %s\n' "$VM_LOG"
   printf 'Publisher prechecks retained at %s\n' "$PRECHECK_LOG"
 else
-  printf 'GIT_SYNC_FAILED=1; VMware and publication were not started.\n'
+  printf 'GIT_SYNC_FAILED=1; VMware and report publication were not started.\n'
 fi
 ```
 
-The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`.
-The `vm-results` branch is an orphaned report-only branch whose entire tree
-contains exactly those two files. Each new publisher commit stages and changes
-only those two paths; the full VM log remains under `/tmp` and is never pushed.
-The publisher fetches only the `vm-results` ref, safely accepts its one-time
-root rewrite, and uses a normal non-force push with bounded retry on a race.
-Test status and publication status remain independent:
-- `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failure was
-  successfully recorded; it is not a test PASS.
-- `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed.
-  The publisher prints the local report directory and full log path.
-- A moved report ref is handled by bounded fetch/rebuild retry. Prior records
-  are preserved; no report is overwritten.
-- `/tmp/vm_test.log` and `/tmp/vm_test.raw.log` are retained, and the
-  publisher copies local report outputs into a unique
-  `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
-
-Workers fetch `origin/vm-results` and consume only their own named report.
-Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
-record only when EXPECTED_SHA equals ACTUAL_SHA and the current remote branch
-head, FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS.
-
-A fully green test run still requires exact `PASS:` lines and
-`ALL_BRANCHES=PASS`. This transport cleanup does not authorize data capture,
-training, promotion, testnet, live activity or weakening the fail-closed test
-gates.
-
-
+The `vm-results` branch must contain exactly `VM Result 1.txt` and
+`VM Result 2.txt`. W1 publication stages, commits and pushes only Result 1;
+W2 publication stages, commits and pushes only Result 2. There is no shared
+`main` branch test record in either file: each record carries the invocation
+main SHA as provenance and only its own worker branch's stages, diagnostics
+and pytest summary. The first publication migrates the old W1/W2 report
+contents into explicitly marked `LEGACY_HISTORICAL_ARCHIVE` sections. This
+one-time root migration is lease-guarded; normal worker appends use ordinary
+non-force pushes with bounded retry. A worker append must prove that its
+staged path and commit diff contain exactly its selected numbered file and
+that the counterpart report blob is unchanged. The full VM log remains local
+under `/tmp`; publication status never changes test status.
 ## 6. MERGING (worker-owned)
 
 Merge your own PR when ALL are true:
