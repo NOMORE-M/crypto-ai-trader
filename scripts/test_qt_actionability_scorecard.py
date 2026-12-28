@@ -28,6 +28,7 @@ from crypto_trader.q_t_labels import QTOutcomeState
 from crypto_trader.q_t_onset_observability import (
     QTOnsetEpisode,
     QTOnsetExecutionStatus,
+    QTOnsetSupportStatus,
     QTTargetOnsetType,
     summarize_qt_onset_observability,
 )
