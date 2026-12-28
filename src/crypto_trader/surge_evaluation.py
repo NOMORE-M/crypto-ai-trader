@@ -772,7 +772,9 @@ class SurgeEventExecutionResult:
     first_warning_feature_as_of: datetime | None
     first_alert_available_at: datetime | None
     execution_signal_available_at: datetime | None
-    selected_alert_kind: Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None
+    selected_alert_kind: (
+        Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None
+    )
     target_time_lower_bound: datetime | None
     target_time_upper_bound: datetime | None
     warning_timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"]
@@ -2101,7 +2103,9 @@ def _collect_q_episodes_for_series(
                 if future is None:
                     censored_reason = reason or "incomplete_forward_horizon"
                     break
-                _state, _target_lower, _target_upper, finalised_at, _exclusion = _conditional_outcome_details(
+                (
+                    _state, _target_lower, _target_upper, finalised_at, _exclusion
+                ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, config
                 )
                 if latest_finalisation is None or finalised_at > latest_finalisation:
@@ -2244,7 +2248,10 @@ def build_surge_conditional_cohort(
                 if future is None:
                     exclusions[reason or "incomplete_forward_horizon"] += 1
                     continue
-                outcome_state, target_lower, target_upper, finalised_at, outcome_exclusion = _conditional_outcome_details(
+                (
+                    outcome_state, target_lower, target_upper,
+                    finalised_at, outcome_exclusion,
+                ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, selected_config
                 )
                 if outcome_exclusion is not None:
@@ -2542,12 +2549,19 @@ def _surge_target_interval_context(
     ]
     definite_rows = [
         row for row in target_rows
-        if row.target_touch_upper_bound_at <= row.outcome_start_at + tau
+        if (
+            row.target_touch_upper_bound_at is not None
+            and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
+        )
     ]
     ambiguous_rows = [
         row for row in target_rows
-        if row.target_touch_lower_bound_at <= row.outcome_start_at + tau
-        < row.target_touch_upper_bound_at
+        if (
+            row.target_touch_lower_bound_at is not None
+            and row.target_touch_upper_bound_at is not None
+            and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
+            < row.target_touch_upper_bound_at
+        )
     ]
     is_early_event = bool(definite_rows)
     is_censored = not is_early_event and bool(ambiguous_rows)
@@ -3199,7 +3213,8 @@ def _assess_event_execution_fill(
     entry_value = (
         entry.average_unit_value
         if (
-            entry_complete and timing == "EARLY"
+            entry is not None and entry.average_unit_value is not None
+            and entry_complete and timing == "EARLY"
             and event.first_warning_available_at is not None
             and event.warning_timing_certainty == "EARLY" and cap_respected
         )
@@ -3262,17 +3277,23 @@ def _build_surge_event_execution_result(
     execution_signal_at = (
         point.forecast_available_at if point is not None else None
     )
-    alert_kind: Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None = None
+    alert_kind: Literal[
+        "early_warning", "ambiguous_timing", "late_timing", "alert_only"
+    ] | None = None
     if point is not None:
         if event.first_warning_available_at is not None:
             alert_kind = "early_warning"
         else:
-            alert_kind = {
+            alert_kind_by_certainty: dict[
+                Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"],
+                Literal["alert_only", "ambiguous_timing", "late_timing"],
+            ] = {
                 "EARLY": "alert_only",
                 "AMBIGUOUS": "ambiguous_timing",
                 "LATE": "late_timing",
                 "MISSING": "alert_only",
-            }[event.warning_timing_certainty]
+            }
+            alert_kind = alert_kind_by_certainty[event.warning_timing_certainty]
 
     replay_id: str | None = None
     replay: SurgeExecutionReplay | None = None
