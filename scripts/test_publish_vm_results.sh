@@ -100,6 +100,7 @@ STAGE_REPOSITORY_RUFF=$w1_status
 RUN_STAGE=MYPY COMMAND=mypy
 STAGE_MYPY=$w1_status
 RUN_STAGE=FULL_PYTEST COMMAND=pytest
+FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure
 STAGE_FULL_PYTEST=$w1_status
 STAGE_FAILURE_COUNT=$([[ "$w1_status" == "PASS" ]] && echo 0 || echo 3)
 ALL_STAGES=$w1_status
@@ -112,6 +113,7 @@ STAGE_REPOSITORY_RUFF=$w2_status
 RUN_STAGE=MYPY COMMAND=mypy
 STAGE_MYPY=$w2_status
 RUN_STAGE=FULL_PYTEST COMMAND=pytest
+FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure
 STAGE_FULL_PYTEST=$w2_status
 STAGE_FAILURE_COUNT=$([[ "$w2_status" == "PASS" ]] && echo 0 || echo 3)
 ALL_STAGES=$w2_status
@@ -169,6 +171,10 @@ assert_file_contains "$W1_FILE" 'STAGE_REPOSITORY_RUFF=PASS'
 assert_file_contains "$W1_FILE" 'PUBLISHER_PRECHECK_STAGE_BASH_N=PASS'
 assert_file_contains "$W1_FILE" 'PYTEST_FAILURE_SUMMARY_BEGIN'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_fixture.py::test_failure - AssertionError: fixture failure'
+assert_file_contains "$W1_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
+assert_file_not_contains "$W1_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
+assert_file_contains "$W2_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
+assert_file_not_contains "$W2_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
 assert_file_contains "$W2_FILE" 'PYTEST_FAILURE_SUMMARY_END'
 assert_file_contains "$W2_FILE" 'VM_TEST_EXIT_STATUS=0'
 after_count="$("$REAL_GIT" -C "$ROOT/owner" rev-list --count origin/vm-results)"
