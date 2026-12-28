@@ -6,5 +6,5 @@
 - Narrow optional endpoints/entry evidence and Literal mapping without relaxing runtime gates.
 - Correct W2 import order, Mapping/Sequence imports, optional-value narrowing and strict four-class zip.
 - Files: W2 Q_t onset/family/calibration/scaling and surge source/tests.
-- Tests: owner VM exact-head run `20261228T170611Z-1238493`: Ruff PASS (9 paths); focused pytest PASS (20+26+21+103 = 170); scoped mypy FAIL (4 errors, diagnostics not retained in Result 2).
-- VM: same-run W2 baseline comparison PASS (21 baseline / 0 new); global Ruff/mypy/full pytest FAIL. No repository-green or market-performance claim.
+- Tests: owner VM run `20261228T231429Z-1320810` tested exact W2 code head `30c8ccf...`: Ruff PASS (9 paths); focused pytest PASS (20+26+21+103 = 170); scoped mypy FAIL (4 errors, diagnostics absent from Result 2).
+- VM: same-run W2 baseline comparison PASS (21 baseline / 0 new); global Ruff/mypy/full pytest FAIL. Main sync `6e876e8...` was documentation-only; final exact-head validation remains pending. No repository-green or market-performance claim.
