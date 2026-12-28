@@ -157,106 +157,113 @@ command.
 
 ## 5. THE OWNER'S TEST COMMAND
 
-Give the owner exactly one fenced block. Its first line is `clear`. The
-block must be run at the existing interactive prompt in the owner's current
-tmux pane. It must not use `set -e`, `exit`, `exec`, `logout` or a
-status-propagating pipeline. Test and publication exit codes are captured
-separately; a later successful publisher must never relabel a failed test.
+Give the owner exactly one fenced block. Its first line is `clear`. Run it
+at the existing interactive prompt inside the owner's current tmux pane.
+Do not use `set -e`, `exit`, `exec`, `logout` or a
+status-propagating pipeline. Capture test and publication exit codes
+separately; a successful publisher must never relabel failed tests as green.
 
-The owner command runs current `main`, the active W1 candidate and any
-listed W2 candidate branches that still exist remotely. It captures the
-exact invocation main SHA and exact branch list. The publisher then appends
-shared main evidence to both reports, W1 branches only to the W1 report,
-and W2 branches only to the W2 report, in one commit/push on
-`vm-results`. Run with `--no-merge`; this task never authorizes merging
-or deleting tested branches.
+The command extracts the publisher, its regression harness and this
+candidate `AGENTS.md` from the active W1 branch into a temporary directory.
+That permits testing the candidate before its PR is merged. It validates
+main's fail-closed runner and VMware wrapper, then invokes the candidate
+publisher. Test main and the active W1 branch, plus the W2 branches below
+only when their exact remote refs exist. Always use `--no-merge`.
 
 ```
 clear
 W1_BRANCH="w1/vm-results-publisher-20261228"
 VM_LOG="/tmp/vm_test.log"
+CANDIDATE_DIR=""
 SHELL_CHECK_STATUS="PASS"
 PUBLISH_EXIT="NOT_RUN"
 VM_TEST_EXIT="NOT_RUN"
 MAIN_SHA=""
 VM_BRANCHES=()
-if git switch main && git pull --ff-only origin main && git fetch origin; then
+if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BRANCH"; then
   MAIN_SHA="$(git rev-parse HEAD)"
   VM_BRANCHES=(main "$W1_BRANCH")
   for W2_BRANCH in     "w2/qt-labeler-restore-api-20261228"     "w2/partial-entry-protection-recovery-order-20261228"; do
     W2_REMOTE_SHA="$(git ls-remote --heads origin "refs/heads/$W2_BRANCH" | awk 'NR == 1 {print $1}')"
     if [[ -n "$W2_REMOTE_SHA" ]]; then
       VM_BRANCHES+=("$W2_BRANCH")
+      git fetch origin "$W2_BRANCH"
     fi
   done
   printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
   VM_COMMAND="${VM_COMMAND% }"
+  if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-vm-results-candidate.XXXXXX)" &&
+     mkdir -p "$CANDIDATE_DIR/scripts" &&
+     git show "origin/$W1_BRANCH:AGENTS.md" > "$CANDIDATE_DIR/AGENTS.md" &&
+     git show "origin/$W1_BRANCH:scripts/publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/publish_vm_results.sh" &&
+     git show "origin/$W1_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then
+    if ! bash -n scripts/run_tests.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash -n scripts/vm_test.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash -n scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash -n "$CANDIDATE_DIR/scripts/publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash -n "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+    if ! bash "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
 
-  if ! bash -n scripts/run_tests.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash -n scripts/vm_test.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash -n scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash -n scripts/publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash -n scripts/test_publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-  if ! bash scripts/test_publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-
-  if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
-    if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_LOG" 2>&1; then
-      VM_TEST_EXIT=0
+    if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
+      if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_LOG" 2>&1; then
+        VM_TEST_EXIT=0
+      else
+        VM_TEST_EXIT=$?
+      fi
     else
-      VM_TEST_EXIT=$?
+      VM_TEST_EXIT=126
+      {
+        printf 'SHELL_CHECKS=FAIL\n'
+        printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
+        printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
+      } > "$VM_LOG"
     fi
-  else
-    VM_TEST_EXIT=126
-    {
-      printf 'SHELL_CHECKS=FAIL\n'
-      printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
-      printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
-    } > "$VM_LOG"
-  fi
 
-  if bash scripts/publish_vm_results.sh       --log "$VM_LOG"       --test-exit "$VM_TEST_EXIT"       --main-sha "$MAIN_SHA"       --command "$VM_COMMAND"       --precheck-status "$SHELL_CHECK_STATUS"; then
-    PUBLISH_EXIT=0
+    if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"         --log "$VM_LOG"         --test-exit "$VM_TEST_EXIT"         --main-sha "$MAIN_SHA"         --command "$VM_COMMAND"         --precheck-status "$SHELL_CHECK_STATUS"; then
+      PUBLISH_EXIT=0
+    else
+      PUBLISH_EXIT=$?
+    fi
+    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
+    printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
+    printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
+    printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
+    printf 'Full VM log retained at %s\n' "$VM_LOG"
+    printf 'Candidate publisher retained at %s\n' "$CANDIDATE_DIR"
   else
-    PUBLISH_EXIT=$?
+    printf 'CANDIDATE_EXTRACTION_FAILED=1; VMware was not started and no report was published.\n'
   fi
-  grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
-  printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
-  printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
-  printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
-  printf 'Full VM log retained at %s\n' "$VM_LOG"
 else
-  printf 'GIT_SYNC_FAILED=1; publisher was not run because main SHA is unavailable.\n'
+  printf 'GIT_SYNC_FAILED=1; VMware and publication were not started.\n'
 fi
 ```
 
-Publisher status is separate from test status:
-- `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failed test
-  result was successfully published. It is not a test PASS.
-- `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed;
-  the publisher prints the local report directory and retained full log.
-  Never claim remote publication in this case.
-- The publisher fetches the latest `vm-results` ref, appends to both files
-  in a detached worktree, and performs a normal non-force push. On a moved
-  remote head it re-fetches and rebuilds with bounded retries. It never
-  overwrites a prior report.
-- `/tmp/vm_test.log` is retained. The publisher also copies the full log
-  and both local report outputs into a unique
+The publisher appends shared `main` evidence to both reports, W1 branches
+only to `VM Results W1.txt`, and W2 branches only to
+`VM Results W2.txt`, in one commit on the dedicated `vm-results`
+branch. It keeps test status and publication status independent:
+- `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failure was
+  successfully recorded; it is not a test PASS.
+- `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed.
+  The publisher prints the local report directory and full log path.
+- A moved report ref is handled by bounded fetch/rebuild retry and a normal
+  non-force push. Prior records are preserved; no report is overwritten.
+- `/tmp/vm_test.log` is retained, and the publisher also copies the full
+  log and both report outputs into a unique
   `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
 
-Workers fetch `origin/vm-results` and consume only their named report.
-They must reject any report whose branch name or exact SHA does not match
-the current remote ref. A missing or stale report is UNAVAILABLE, never a
-PASS. Do not ask the owner to paste VM output into both chats once a
-successful publication has been confirmed; until then, explicit owner
-supplied logs are the only fallback.
+Workers fetch `origin/vm-results` and consume only their own named report.
+Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
+record only when EXPECTED_SHA equals ACTUAL_SHA and the current remote
+branch head, FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS. Until remote
+publication is implemented and confirmed, explicitly owner-supplied local
+logs are the only fallback. Do not instruct workers to read absent files.
 
-A fully green test run prints exact `PASS:` lines and
-`ALL_BRANCHES=PASS`. Preserve the existing fail-closed runner semantics.
-This report publisher is transport only; it does not authorize data
-capture, training, promotion, testnet or live activity.
-
-```
+A fully green test run still requires exact `PASS:` lines and
+`ALL_BRANCHES=PASS`. This task changes report transport only; it does not
+authorize data capture, training, promotion, testnet, live activity or
+weakening the fail-closed test gates.
 
 ## 6. MERGING (worker-owned)
 
