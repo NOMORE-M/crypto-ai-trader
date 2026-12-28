@@ -148,16 +148,16 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     continue
   fi
   if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+_DETAIL)=([^[:cntrl:]]*)$ ]]; then
-    detail_stage="\${BASH_REMATCH[1]#STAGE_}"
-    detail_value="\${BASH_REMATCH[2]}"
+    detail_stage="${BASH_REMATCH[1]#STAGE_}"
+    detail_value="${BASH_REMATCH[2]}"
     case "$detail_stage" in
       W1_*|W2_*) [[ "$detail_stage" == "$WORKER"_* ]] || continue ;;
     esac
-    detail_stage="\${detail_stage%_DETAIL}"
+    detail_stage="${detail_stage%_DETAIL}"
     if [[ "$detail_value" =~ ^exit_code:([0-9]+)$ ]]; then
       run_key="$CURRENT::$detail_stage"
-      if [[ -z "\${RUN_COMMAND[$run_key]+present}" ]]; then RUN_KEYS+=("$run_key"); RUN_COMMAND["$run_key"]="not_recorded"; fi
-      [[ -n "\${RUN_EXIT[$run_key]:-}" ]] || RUN_EXIT["$run_key"]="\${BASH_REMATCH[1]}"
+      if [[ -z "${RUN_COMMAND[$run_key]+present}" ]]; then RUN_KEYS+=("$run_key"); RUN_COMMAND["$run_key"]="not_recorded"; fi
+      [[ -n "${RUN_EXIT[$run_key]:-}" ]] || RUN_EXIT["$run_key"]="${BASH_REMATCH[1]}"
     fi
     STAGEOUT["$CURRENT"]+="$line"$'\n'; continue
   fi
