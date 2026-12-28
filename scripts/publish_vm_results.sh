@@ -156,12 +156,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$ACTIVE" == FULL_PYTEST && "$line" =~ ^(FAILED|ERROR)[[:space:]] ]]; then
     failure_path="$(diagnostic_path_from_line "$line")"
     if worker_owns_diagnostic_line "$failure_path"; then
-      failure_name="\${line#* }"
-      failure_name="\${failure_name%% *}"
+      failure_name="${line#* }"
+      failure_name="${failure_name%% *}"
       if [[ -n "$failure_name" ]]; then
         PYFAIL_SET["$CURRENT::$failure_name"]=1
       fi
-      n="\${PYCOUNT[$CURRENT]:-0}"
+      n="${PYCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 160 ]]; then PYFAIL["$CURRENT"]+="$(safe_line "$line")"$'\n'; PYCOUNT["$CURRENT"]=$((n+1)); fi
     fi
   fi
