@@ -199,7 +199,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin && git 
         SHELL_CHECK_STATUS="FAIL"
       fi
     }
-    for W2_BRANCH in "w2/qt-labeler-restore-api-20261228" "w2/partial-entry-protection-recovery-order-20261228"; do
+    for W2_BRANCH in "w2/qt-evaluator-post-collection-fixes-20261228"; do
       W2_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$W2_BRANCH" 2>/dev/null)"
       W2_REF_EXIT=$?
       W2_ID="${W2_BRANCH//[^A-Za-z0-9]/_}"
