@@ -271,7 +271,7 @@ assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.
 # 9. The threshold source and its synthetic fixtures receive a dedicated
 #    changed-file Ruff gate independent of unrelated repository lint debt.
 make_case "threshold-ruff-fails" "absent" "present" "present"
-run_case 0 0 0 0 0 no 0 0 0 9 0
+run_case 0 0 0 0 0 no 0 0 9 0
 [[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_ruff_failure_was_masked"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=FAIL"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=PASS"
@@ -283,7 +283,7 @@ assert_log_contains "$CASE_LOG" "ruff check src/crypto_trader/early_warning_thre
 
 # 10. The focused threshold pytest suite has its own independent failure gate.
 make_case "threshold-pytest-fails" "absent" "present" "present"
-run_case 0 0 0 0 0 no 0 0 9
+run_case 0 0 0 0 0 no 0 0 0 9
 [[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_pytest_failure_was_masked"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=FAIL"
