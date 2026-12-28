@@ -21,7 +21,10 @@ The scorecard consumes:
 1. The outcome-only onset/observability result from [W2 #489](../research/20261227-w2-qt-onset-observability-20261227.md), produced by `summarize_qt_onset_observability()`. It does not make a second target-onset classifier or alter #473's interval-censored labels.
 2. One exact-horizon / exact-tau family result from [W2 #482](qt_alert_family_policy.md), using its unique physical `q_episode_id` alert union and the matching complete eligible-cohort UTC-day denominator.
 3. Complete after-cost replay outcomes, each bound to one physical `q_episode_id`, one replay ID and an explicit complete entry/exit/fee-rounding cost-evidence identity.
-4. A common immutable candidate population fingerprint. All candidates compared together must use the same fingerprint and exact H/tau.
+4. The exact `QTOnsetEpisode` sequence and `complete_eligible_utc_days` used to produce the onset report. The builder reconciles input counts, exact H/tau, eligible-day membership, per-onset target/early/late/warning/fill counts, and unique physical-episode keys against the aggregate report.
+5. A common immutable candidate population fingerprint. All candidates compared together must use the same fingerprint and exact H/tau.
+
+Every `CompleteFillIntentEvidence` record must bind back to its matching complete-fill #489 episode row, not merely to the report's aggregate totals. The builder checks onset interval/type; forecast and warning availability; source row and replay IDs; the first fill-slice timestamp; EQ; all-in entry value and persisted cap; filled/rounded quantities; BUY side; fee-rounding provenance; and fill/fee completion flags. A missing, extra or mismatched sidecar is rejected. The sidecar's additional warning-linked intent lifecycle (creation, expiry and submission) remains separately validated; the builder does not infer or manufacture those timestamps.
 
 The onset/observability input contract preserves the two distinct times: actual `forecast_available_at` and the conservative target-touch lower bound. It never substitutes `generated_at`, feature event-time, quote receipt time or order submission for actual warning availability.
 
