@@ -239,7 +239,16 @@ fi
 WORKER_BASELINE_COMPARISON="NOT_AVAILABLE"
 WORKER_BASELINE_FAILURE_COUNT="unknown"
 WORKER_NEW_FAILURE_COUNT="unknown"
-if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "${SEEN[main]:-}" && -n "${SEEN["$SELECTED"]:-}" && -n "${FULLPYTEST_RUN[main]:-}" && -n "${FULLPYTEST_RUN["$SELECTED"]:-}" ]]; then
+if [[ "$SELECTED" != "RUN_NOT_STARTED" &&
+      -n "${SEEN[main]:-}" && -n "${SEEN["$SELECTED"]:-}" &&
+      -n "${FULLPYTEST_RUN[main]:-}" && -n "${FULLPYTEST_RUN["$SELECTED"]:-}" &&
+      -n "${RUN_EXIT[main::FULL_PYTEST]:-}" &&
+      -n "${RUN_EXIT["$SELECTED"::FULL_PYTEST]:-}" &&
+      "${EXPECTED[main]:-}" =~ ^[0-9a-fA-F]{40}$ &&
+      "${EXPECTED[main]:-}" == "${ACTUAL[main]:-}" &&
+      "${ACTUAL[main]:-}" == "$MAIN_SHA" &&
+      "${EXPECTED[$SELECTED]:-}" =~ ^[0-9a-fA-F]{40}$ &&
+      "${EXPECTED[$SELECTED]:-}" == "${ACTUAL[$SELECTED]:-}" ]]; then
   declare -A MAIN_WORKER_FAILURES=()
   for failure_key in "${!PYFAIL_SET[@]}"; do
     if [[ "$failure_key" == main::* ]]; then
