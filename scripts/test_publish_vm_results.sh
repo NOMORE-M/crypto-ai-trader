@@ -204,32 +204,6 @@ ALL_BRANCHES=FAIL
 LOG
 }
 
-write_comparison_pass_log() {
-  local target="$1" main_sha="$2"
-  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  cat > "$target" <<LOG
-PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
-===== main =====
-EXPECTED=$main_sha
-ACTUAL=$main_sha
-RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
-FAILED tests/test_trading_execution.py::test_baseline_w1_failure - main baseline detail
-STAGE_FULL_PYTEST=FAIL
-ALL_STAGES=FAIL
-===== w1/sample-branch =====
-EXPECTED=$w1sha
-ACTUAL=$w1sha
-RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
-FAILED tests/test_trading_execution.py::test_baseline_w1_failure - same W1 baseline detail
-STAGE_FULL_PYTEST=FAIL
-ALL_STAGES=FAIL
-===== Summary =====
-FAIL: main at $main_sha (exit 1)
-FAIL: w1/sample-branch at $w1sha (exit 1)
-ALL_BRANCHES=FAIL
-LOG
-}
-
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
