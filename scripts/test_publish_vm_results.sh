@@ -271,8 +271,273 @@ assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 1 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run record"; }
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 1 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run record"; }
+assert_file_not_contains "$ROOT/owner/VM Results W2.txt" 'CONCURRENT_REPORT_RECORD'
+# Each worker report contains the shared main record plus exactly its own
+# worker-specific branch record. The concurrent append has no RUN_ID.
+[[ "$(grep -c '^RUN_ID=' "$ROOT/owner/VM Results W1.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run records"; }
+[[ "$(grep -c '^RUN_ID=' "$ROOT/owner/VM Results W2.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run records"; }
+[[ "$(grep -c '^BRANCH=main
+
+# 5. An intentional report-only branch rewrite is fetched safely by a clone
+#    that still has the old remote-tracking ref. Existing report contents are
+#    retained, and the next publication remains limited to the two text files.
+new_fixture rewrite
+ROOT="$TMP_ROOT/rewrite"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
+"$REAL_GIT" clone "$ROOT/remote.git" "$ROOT/rewriter" >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" config user.name "Report Branch Reset"
+"$REAL_GIT" -C "$ROOT/rewriter" config user.email "report-reset@example.invalid"
+"$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
+printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
+printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
+"$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
+"$REAL_GIT" -C "$ROOT/rewriter" commit -m 'reset report-only root' >/dev/null
+"$REAL_GIT" -C "$ROOT/rewriter" push --force origin HEAD:refs/heads/vm-results >/dev/null 2>&1
+run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
+assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
+"$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'preserved earlier W1 history'
+assert_file_contains "$ROOT/owner/VM Results W2.txt" 'preserved earlier W2 history'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
+
+# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
+#    It must capture both statuses in if branches and avoid shell-terminating
+#    directives in the interactive block.
+AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
+if [[ -f "$AGENTS_FILE" ]]; then
+    awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5\. THE OWNER.S TEST COMMAND/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$AGENTS_FILE" > "$TMP_ROOT/owner-command.txt"
+    if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
+        fail "owner command contains a tmux-terminating directive"
+    fi
+    grep -Fq 'if bash scripts/publish_vm_results.sh --log "$VM_LOG"' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not call publisher in a status-safe if branch"
+    grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture publisher exit status"
+    if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
+        fail "publisher contains a force-push command"
+    fi
+    grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture test exit status"
+fi
+
+# 7. The safe caller pattern preserves the failure codes but leaves its
+#    interactive parent shell with a zero status.
+set +e
+bash -c '
+  if false; then VM_TEST_EXIT=0; else VM_TEST_EXIT=$?; fi
+  if false; then PUBLISH_EXIT=0; else PUBLISH_EXIT=$?; fi
+  printf "VM_TEST_EXIT=%s PUBLISH_EXIT=%s\\n" "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+' > "$TMP_ROOT/status-capture.out" 2>&1
+CALLER_EXIT=$?
+set -e
+[[ "$CALLER_EXIT" -eq 0 ]] || fail "tmux-safe status capture propagated a failure"
+assert_file_contains "$TMP_ROOT/status-capture.out" 'VM_TEST_EXIT=1 PUBLISH_EXIT=1'
+
+printf 'PASS: vm-results publisher regression harness (green, fail, routing, push failure, race retry, tmux-safe status capture)\n'
+ "$ROOT/owner/VM Results W1.txt")" -eq 1 ]] || fail "W1 report lost or duplicated shared main record"
+[[ "$(grep -c '^BRANCH=w1/sample-branch
+
+# 5. An intentional report-only branch rewrite is fetched safely by a clone
+#    that still has the old remote-tracking ref. Existing report contents are
+#    retained, and the next publication remains limited to the two text files.
+new_fixture rewrite
+ROOT="$TMP_ROOT/rewrite"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
+"$REAL_GIT" clone "$ROOT/remote.git" "$ROOT/rewriter" >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" config user.name "Report Branch Reset"
+"$REAL_GIT" -C "$ROOT/rewriter" config user.email "report-reset@example.invalid"
+"$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
+printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
+printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
+"$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
+"$REAL_GIT" -C "$ROOT/rewriter" commit -m 'reset report-only root' >/dev/null
+"$REAL_GIT" -C "$ROOT/rewriter" push --force origin HEAD:refs/heads/vm-results >/dev/null 2>&1
+run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
+assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
+"$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'preserved earlier W1 history'
+assert_file_contains "$ROOT/owner/VM Results W2.txt" 'preserved earlier W2 history'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
+
+# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
+#    It must capture both statuses in if branches and avoid shell-terminating
+#    directives in the interactive block.
+AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
+if [[ -f "$AGENTS_FILE" ]]; then
+    awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5\. THE OWNER.S TEST COMMAND/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$AGENTS_FILE" > "$TMP_ROOT/owner-command.txt"
+    if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
+        fail "owner command contains a tmux-terminating directive"
+    fi
+    grep -Fq 'if bash scripts/publish_vm_results.sh --log "$VM_LOG"' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not call publisher in a status-safe if branch"
+    grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture publisher exit status"
+    if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
+        fail "publisher contains a force-push command"
+    fi
+    grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture test exit status"
+fi
+
+# 7. The safe caller pattern preserves the failure codes but leaves its
+#    interactive parent shell with a zero status.
+set +e
+bash -c '
+  if false; then VM_TEST_EXIT=0; else VM_TEST_EXIT=$?; fi
+  if false; then PUBLISH_EXIT=0; else PUBLISH_EXIT=$?; fi
+  printf "VM_TEST_EXIT=%s PUBLISH_EXIT=%s\\n" "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+' > "$TMP_ROOT/status-capture.out" 2>&1
+CALLER_EXIT=$?
+set -e
+[[ "$CALLER_EXIT" -eq 0 ]] || fail "tmux-safe status capture propagated a failure"
+assert_file_contains "$TMP_ROOT/status-capture.out" 'VM_TEST_EXIT=1 PUBLISH_EXIT=1'
+
+printf 'PASS: vm-results publisher regression harness (green, fail, routing, push failure, race retry, tmux-safe status capture)\n'
+ "$ROOT/owner/VM Results W1.txt")" -eq 1 ]] || fail "W1 report lost or duplicated W1 branch record"
+[[ "$(grep -c '^BRANCH=main
+
+# 5. An intentional report-only branch rewrite is fetched safely by a clone
+#    that still has the old remote-tracking ref. Existing report contents are
+#    retained, and the next publication remains limited to the two text files.
+new_fixture rewrite
+ROOT="$TMP_ROOT/rewrite"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
+"$REAL_GIT" clone "$ROOT/remote.git" "$ROOT/rewriter" >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" config user.name "Report Branch Reset"
+"$REAL_GIT" -C "$ROOT/rewriter" config user.email "report-reset@example.invalid"
+"$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
+printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
+printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
+"$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
+"$REAL_GIT" -C "$ROOT/rewriter" commit -m 'reset report-only root' >/dev/null
+"$REAL_GIT" -C "$ROOT/rewriter" push --force origin HEAD:refs/heads/vm-results >/dev/null 2>&1
+run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
+assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
+"$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'preserved earlier W1 history'
+assert_file_contains "$ROOT/owner/VM Results W2.txt" 'preserved earlier W2 history'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
+
+# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
+#    It must capture both statuses in if branches and avoid shell-terminating
+#    directives in the interactive block.
+AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
+if [[ -f "$AGENTS_FILE" ]]; then
+    awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5\. THE OWNER.S TEST COMMAND/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$AGENTS_FILE" > "$TMP_ROOT/owner-command.txt"
+    if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
+        fail "owner command contains a tmux-terminating directive"
+    fi
+    grep -Fq 'if bash scripts/publish_vm_results.sh --log "$VM_LOG"' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not call publisher in a status-safe if branch"
+    grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture publisher exit status"
+    if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
+        fail "publisher contains a force-push command"
+    fi
+    grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture test exit status"
+fi
+
+# 7. The safe caller pattern preserves the failure codes but leaves its
+#    interactive parent shell with a zero status.
+set +e
+bash -c '
+  if false; then VM_TEST_EXIT=0; else VM_TEST_EXIT=$?; fi
+  if false; then PUBLISH_EXIT=0; else PUBLISH_EXIT=$?; fi
+  printf "VM_TEST_EXIT=%s PUBLISH_EXIT=%s\\n" "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+' > "$TMP_ROOT/status-capture.out" 2>&1
+CALLER_EXIT=$?
+set -e
+[[ "$CALLER_EXIT" -eq 0 ]] || fail "tmux-safe status capture propagated a failure"
+assert_file_contains "$TMP_ROOT/status-capture.out" 'VM_TEST_EXIT=1 PUBLISH_EXIT=1'
+
+printf 'PASS: vm-results publisher regression harness (green, fail, routing, push failure, race retry, tmux-safe status capture)\n'
+ "$ROOT/owner/VM Results W2.txt")" -eq 1 ]] || fail "W2 report lost or duplicated shared main record"
+[[ "$(grep -c '^BRANCH=w2/sample-branch
+
+# 5. An intentional report-only branch rewrite is fetched safely by a clone
+#    that still has the old remote-tracking ref. Existing report contents are
+#    retained, and the next publication remains limited to the two text files.
+new_fixture rewrite
+ROOT="$TMP_ROOT/rewrite"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
+"$REAL_GIT" clone "$ROOT/remote.git" "$ROOT/rewriter" >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" config user.name "Report Branch Reset"
+"$REAL_GIT" -C "$ROOT/rewriter" config user.email "report-reset@example.invalid"
+"$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
+printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
+printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
+"$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
+"$REAL_GIT" -C "$ROOT/rewriter" commit -m 'reset report-only root' >/dev/null
+"$REAL_GIT" -C "$ROOT/rewriter" push --force origin HEAD:refs/heads/vm-results >/dev/null 2>&1
+run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
+assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
+"$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'preserved earlier W1 history'
+assert_file_contains "$ROOT/owner/VM Results W2.txt" 'preserved earlier W2 history'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
+
+# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
+#    It must capture both statuses in if branches and avoid shell-terminating
+#    directives in the interactive block.
+AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
+if [[ -f "$AGENTS_FILE" ]]; then
+    awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5\. THE OWNER.S TEST COMMAND/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$AGENTS_FILE" > "$TMP_ROOT/owner-command.txt"
+    if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
+        fail "owner command contains a tmux-terminating directive"
+    fi
+    grep -Fq 'if bash scripts/publish_vm_results.sh --log "$VM_LOG"' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not call publisher in a status-safe if branch"
+    grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture publisher exit status"
+    if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
+        fail "publisher contains a force-push command"
+    fi
+    grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
+        fail "owner command does not capture test exit status"
+fi
+
+# 7. The safe caller pattern preserves the failure codes but leaves its
+#    interactive parent shell with a zero status.
+set +e
+bash -c '
+  if false; then VM_TEST_EXIT=0; else VM_TEST_EXIT=$?; fi
+  if false; then PUBLISH_EXIT=0; else PUBLISH_EXIT=$?; fi
+  printf "VM_TEST_EXIT=%s PUBLISH_EXIT=%s\\n" "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+' > "$TMP_ROOT/status-capture.out" 2>&1
+CALLER_EXIT=$?
+set -e
+[[ "$CALLER_EXIT" -eq 0 ]] || fail "tmux-safe status capture propagated a failure"
+assert_file_contains "$TMP_ROOT/status-capture.out" 'VM_TEST_EXIT=1 PUBLISH_EXIT=1'
+
+printf 'PASS: vm-results publisher regression harness (green, fail, routing, push failure, race retry, tmux-safe status capture)\n'
+ "$ROOT/owner/VM Results W2.txt")" -eq 1 ]] || fail "W2 report lost or duplicated W2 branch record"
+assert_file_not_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=w2/sample-branch'
+assert_file_not_contains "$ROOT/owner/VM Results W2.txt" 'BRANCH=w1/sample-branch'
 
 # 5. An intentional report-only branch rewrite is fetched safely by a clone
 #    that still has the old remote-tracking ref. Existing report contents are
