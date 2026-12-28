@@ -591,7 +591,23 @@ run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "
 fetch_reports "$ROOT/owner"
 contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=RUN_NOT_STARTED'
 contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
+not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
+not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT=1'
 [[ "$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 2.txt')" == "$W2_BEFORE" ]] || fail 'missing W1 branch changed Result 2'
+
+# 4c. A stale branch SHA is downgraded even if the summary says PASS.
+new_fixture stale-sha new
+ROOT="$TMP_ROOT/stale-sha"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS
+sed -i '0,/ACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/s//ACTUAL=cccccccccccccccccccccccccccccccccccccccc/' "$ROOT/vm_test.log"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/stale-sha.out"
+contains "$ROOT/stale-sha.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'EXPECTED_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+contains "$ROOT/owner/VM Result 1.txt" 'ACTUAL_SHA=cccccccccccccccccccccccccccccccccccccccc'
+contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
+contains "$ROOT/owner/VM Result 1.txt" 'PUBLISHER_GUARD=PASS_SUMMARY_DOWNGRADED_DUE_TO_MISSING_OR_MISMATCHED_STAGE_REF'
 
 # 4c. A stale branch SHA is downgraded even if the summary says PASS.
 new_fixture stale-sha new
@@ -712,6 +728,14 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_EXIT=$?'
   [[ "$(grep -Fc 'if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"' "$TMP_ROOT/owner-command.txt")" -eq 1 ]] || fail 'owner command must run vm_test once'
 fi
+if [[ -f "$AGENTS_FILE" ]]; then
+  awk '/^S0 SYNC\\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
+  contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 1.txt'"
+  contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 2.txt'"
+  not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W1.txt"'
+  not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W2.txt"'
+fi
+
 if [[ -f "$AGENTS_FILE" ]]; then
   awk '/^S0 SYNC\\./ {inside=1} /^S1 MERGE PHASE/ {inside=0} inside {print}' "$AGENTS_FILE" > "$TMP_ROOT/s0-sync.txt"
   contains "$TMP_ROOT/s0-sync.txt" "git fetch origin vm-results && git show origin/vm-results:'VM Result 1.txt'"
