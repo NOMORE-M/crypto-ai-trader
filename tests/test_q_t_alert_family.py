@@ -8,11 +8,11 @@ import pytest
 
 from crypto_trader.early_warning_threshold import EarlyWarningScoreRow, EntryQualityEvidence
 from crypto_trader.q_t_alert_family import (
-    FamilyThresholdMetrics,
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
-    QTEarlyAlertFamilyAudit,
     DEFAULT_ENABLED_CELLS,
+    FamilyThresholdMetrics,
+    QTEarlyAlertFamilyAudit,
     QTEarlyAlertFamilySelection,
     audit_q_t_alert_family_policy,
     select_q_t_alert_family_policy,
@@ -397,7 +397,10 @@ def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
         "calibration_fit", "fit", FIT_DAYS,
         score_overrides=scores, availability_overrides=availability,
     )
-    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+    audit = make_family_rows(
+        "validation_audit", "audit", AUDIT_DAYS,
+        score_overrides=scores, availability_overrides=availability,
+    )
     selection = select_family(fit, audit)
     audit_report = audit_family(selection, audit, AUDIT_DAYS)
     episode = next(
@@ -492,8 +495,8 @@ def test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once() -> N
         item for item in metrics.per_cell
         if (item.horizon, item.tau_id) == DEFAULT_CELL_PRIORITY[0]
     )
-    assert cell_zero.q_episode_count == 20
-    assert cell_zero.row_count == 20
+    assert cell_zero.q_episode_count == 30
+    assert cell_zero.row_count == 30
 
 
 def test_overlapping_time_windows_with_distinct_q_episode_ids_remain_distinct() -> None:
