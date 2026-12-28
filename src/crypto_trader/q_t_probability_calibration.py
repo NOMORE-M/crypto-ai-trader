@@ -8,12 +8,13 @@ model artifact.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from hashlib import sha256
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Literal
 
 from .early_warning_threshold import DEFAULT_EARLY_THRESHOLD_GRID, EarlyWarningScoreRow
 from .q_t_alert_family import DEFAULT_ENABLED_CELLS
@@ -283,15 +284,15 @@ def _validate_day_manifests(
             raise ValueError(f"{partition} requires at least one complete UTC day.")
         frozen[partition] = days
     for index, partition in enumerate(PARTITIONS):
-        days = set(frozen[partition])
-        weeks = {_week(day) for day in days}
+        partition_days = set(frozen[partition])
+        partition_weeks = {_week(day) for day in partition_days}
         for later in PARTITIONS[index + 1:]:
             other_days = set(frozen[later])
-            if days & other_days:
+            if partition_days & other_days:
                 raise ValueError("Complete UTC days must be disjoint across every partition.")
-            if weeks & {_week(day) for day in other_days}:
+            if partition_weeks & {_week(day) for day in other_days}:
                 raise ValueError("A UTC Monday-Sunday week cannot be shared across partitions.")
-            if days and other_days and max(days) >= min(other_days):
+            if partition_days and other_days and max(partition_days) >= min(other_days):
                 raise ValueError(
                     "The probability-calibration blocks must be strictly chronological."
                 )
@@ -381,7 +382,7 @@ def _temperature_gradient(
                     sum(
                         (
                             probability * (logit - true_logit)
-                            for probability, logit in zip(probs, item.logits)
+                            for probability, logit in zip(probs, item.logits, strict=True)
                         ),
                         _ZERO,
                     )
@@ -882,7 +883,7 @@ def select_q_t_alert_family_policy_after_calibration(
     result: QTProbabilityCalibrationResult,
     *,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
-) -> "QTEarlyAlertFamilySelection":
+) -> QTEarlyAlertFamilySelection:
     """Run the unchanged family selector on the frozen, later threshold_fit block."""
     if (
         result.status != "CALIBRATED"
