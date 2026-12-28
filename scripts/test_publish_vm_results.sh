@@ -110,7 +110,11 @@ PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
 ===== main =====
 EXPECTED=$main_sha
 ACTUAL=$main_sha
-ALL_STAGES=PASS
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_w1_execution_failure - main baseline W1 failure
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - main baseline W2 failure
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
 ===== w1/sample-branch =====
 EXPECTED=$w1sha
 ACTUAL=$w1sha
