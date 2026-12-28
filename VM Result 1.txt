@@ -3852,3 +3852,190 @@ FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserv
 PYTEST_FAILURE_SUMMARY_END
 ============================================================
 
+============================================================
+RUN_ID=20261228T232912Z-1344468
+UTC_TIMESTAMP=2026-12-28T23:29:12Z
+REPORT_WORKER=W1
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main [worker-isolated-branch]
+INVOCATION_MAIN_SHA=fb37eff0c017508676502c1c6c44c3d25cef3bbf
+VM_INVOCATION_EXIT_STATUS=1
+PRECHECK_STATUS=PASS
+DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist
+DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot
+DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation
+DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py
+DIAGNOSTIC_UNKNOWN_PATH_POLICY=omit_from_worker_summaries; full_log_retained_locally
+FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
+FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=53
+FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0
+W1_BASELINE_CAPTURE_STATUS=PASS
+W1_BASELINE_FAILURE_COUNT=53
+W1_BASELINE_NEW_FAILURE_COUNT=0
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_W2_SHA_PINS=PASS
+PUBLISHER_PRECHECK_STAGE_VM_BRANCH_ARGUMENTS=PASS:main=1,w1=1,w2=1
+PUBLISHER_PRECHECK_STAGE_VM_WORKTREE_CLEAN=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_CANDIDATE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_W2_RUNNER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_W2_RUNNER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_CANDIDATE_W2_RUNNER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_CANDIDATE_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS
+BRANCH=w1/early-warning-actionability-scorecard-20261228
+EXPECTED_SHA=8575f3fe9019877fb7727e479ae3f43dcea8eae8
+ACTUAL_SHA=8575f3fe9019877fb7727e479ae3f43dcea8eae8
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=unknown
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=3
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_THRESHOLD_RUFF=PASS
+STAGE_THRESHOLD_PYTEST=PASS
+STAGE_SCORECARD_RUFF=PASS
+STAGE_SCORECARD_MYPY=PASS
+STAGE_SCORECARD_PYTEST=PASS
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+WORKER_SCOPED_EVIDENCE_BEGIN
+WORKER_SCOPED_EVIDENCE_END
+STAGE_EXECUTION_EVIDENCE_BEGIN
+RUN_STAGE_COMMAND_THRESHOLD_RUFF=ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py 
+RUN_STAGE_EXIT_CODE_THRESHOLD_RUFF=0
+RUN_STAGE_COMMAND_THRESHOLD_PYTEST=pytest tests/test_early_warning_threshold.py 
+RUN_STAGE_EXIT_CODE_THRESHOLD_PYTEST=0
+RUN_STAGE_COUNTS_THRESHOLD_PYTEST COLLECTED=42 PASSED=42 FAILED=0 SKIPPED=0 ERRORS=0
+RUN_STAGE_COMMAND_SCORECARD_RUFF=ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py 
+RUN_STAGE_EXIT_CODE_SCORECARD_RUFF=0
+RUN_STAGE_COMMAND_SCORECARD_MYPY=mypy scripts/qt_actionability_scorecard.py 
+RUN_STAGE_EXIT_CODE_SCORECARD_MYPY=0
+RUN_STAGE_COMMAND_SCORECARD_PYTEST=env PYTHONPATH=/tmp/crypto-ai-trader-vm-test.FgUjIN/worktrees/w1--early-warning-actionability-scorecard-20261228 pytest scripts/test_qt_actionability_scorecard.py 
+RUN_STAGE_EXIT_CODE_SCORECARD_PYTEST=0
+RUN_STAGE_COUNTS_SCORECARD_PYTEST COLLECTED=42 PASSED=42 FAILED=0 SKIPPED=0 ERRORS=0
+RUN_STAGE_COMMAND_REPOSITORY_RUFF=ruff check src tests 
+RUN_STAGE_EXIT_CODE_REPOSITORY_RUFF=1
+RUN_STAGE_COUNTS_REPOSITORY_RUFF COLLECTED=15 PASSED=unknown FAILED=unknown SKIPPED=unknown ERRORS=15
+RUN_STAGE_COMMAND_MYPY=mypy 
+RUN_STAGE_EXIT_CODE_MYPY=1
+RUN_STAGE_COUNTS_MYPY COLLECTED=34 PASSED=unknown FAILED=unknown SKIPPED=unknown ERRORS=34
+RUN_STAGE_COMMAND_FULL_PYTEST=pytest --cov=crypto_trader --cov-report=term-missing 
+RUN_STAGE_EXIT_CODE_FULL_PYTEST=1
+RUN_STAGE_COUNTS_FULL_PYTEST COLLECTED=1174 PASSED=1145 FAILED=28 SKIPPED=1 ERRORS=0
+RUN_STAGE_COMMAND_RUNNER_FAIL_CLOSED_REGRESSION=bash scripts/test_run_tests_fail_closed.sh 
+RUN_STAGE_EXIT_CODE_RUNNER_FAIL_CLOSED_REGRESSION=0
+RUN_STAGE_COMMAND_QUOTE_PILOT_RUFF=ruff check scripts/quote_pilot_report.py scripts/test_quote_pilot_report.py 
+RUN_STAGE_EXIT_CODE_QUOTE_PILOT_RUFF=0
+RUN_STAGE_COMMAND_QUOTE_PILOT_PYTEST=pytest scripts/test_quote_pilot_report.py 
+RUN_STAGE_EXIT_CODE_QUOTE_PILOT_PYTEST=0
+RUN_STAGE_COUNTS_QUOTE_PILOT_PYTEST COLLECTED=19 PASSED=19 FAILED=0 SKIPPED=0 ERRORS=0
+STAGE_EXECUTION_EVIDENCE_END
+DIAGNOSTICS_BEGIN
+tests/test_early_warning_threshold.py .................................. [ 80%]
+scripts/test_qt_actionability_scorecard.py ............................. [ 69%]
+    --> tests/test_binance_spot_adapter.py:1566:101
+src/crypto_trader/exchanges/binance/spot.py:630: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:634: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:638: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:642: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:646: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:650: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:654: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:659: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:665: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:670: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:678: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:683: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:688: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1144: error: Item "None" of "SymbolRules | None" has no attribute "maximum_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1145: error: Item "None" of "SymbolRules | None" has no attribute "maximum_exchange_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1146: error: Item "None" of "SymbolRules | None" has no attribute "maximum_position"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1165: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1166: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_bid_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1169: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1170: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1172: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1173: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1179: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1187: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1232: error: Item "None" of "SymbolRules | None" has no attribute "validate_order"  [union-attr]
+src/crypto_trader/trading_execution.py:2257: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/trading_execution.py:2283: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+tests/test_binance_spot_adapter.py ..................................... [ 11%]
+tests/test_cleanup_branches.py .                                         [ 15%]
+tests/test_early_warning_threshold.py .................................. [ 20%]
+tests/test_exchange_adapters.py ................                         [ 23%]
+tests/test_exchange_state.py .............                               [ 24%]
+tests/test_spot_accumulation.py ...............                          [ 73%]
+tests/test_trading_execution.py ........................................ [ 88%]
+tests/test_trading_execution.py:3424: 
+tests/test_trading_execution.py:141: TypeError
+tests/test_trading_execution.py:4617: AssertionError
+tests/test_trading_execution.py:5675: AssertionError
+tests/test_trading_execution.py:5675: AssertionError
+tests/test_trading_execution.py:5714: AssertionError
+tests/test_trading_execution.py:5761: AssertionError
+tests/test_trading_execution.py:5832: AssertionError
+tests/test_trading_execution.py:5925: AssertionError
+tests/test_trading_execution.py:5978: AssertionError
+tests/test_trading_execution.py:6016: AssertionError
+tests/test_trading_execution.py:6149: AssertionError
+tests/test_trading_execution.py:6567: AssertionError
+src/crypto_trader/early_warning_threshold.py         687     61    91%   90, 96, 100, 106, 108, 146, 148, 161, 169, 175, 182, 192, 194, 198, 203, 208, 214, 221, 228, 234, 241, 246, 257, 283, 305, 307, 309, 311, 450, 465, 467, 469, 479, 481, 529, 539, 571, 590, 592, 678, 680, 812, 828, 1101, 1110, 1116, 1264, 1277, 1287, 1289, 1322, 1383, 1386, 1390, 1399, 1407, 1427, 1447, 1456, 1467, 1473
+src/crypto_trader/exchanges/__init__.py                0      0   100%
+src/crypto_trader/exchanges/base.py                  422     57    86%   62, 82, 85, 105, 107, 114, 118-120, 132, 135, 141, 204, 210, 216, 222, 228, 239, 245, 251, 255, 261, 267, 271, 275, 280, 285, 287, 301, 356, 421-422, 425, 467, 534, 545, 547, 549, 552, 559, 561, 563, 656, 658, 660, 674, 711, 715, 717, 724, 726, 744, 746, 784-785, 809, 812
+src/crypto_trader/exchanges/binance/__init__.py        2      0   100%
+src/crypto_trader/exchanges/binance/spot.py         1256    275    78%   78, 88, 109, 115, 154, 160, 163, 165, 192, 194, 196, 200, 203, 205, 209, 211, 228, 230, 232, 234, 238, 244, 264, 266, 268, 270, 306, 308, 310, 312, 314, 316, 327, 335, 338, 395-396, 404-405, 420-422, 432-434, 439-450, 466-485, 523, 531, 540, 560, 566, 699, 761-762, 765-766, 777, 782, 787-788, 798, 829, 842-843, 858, 861, 863, 869-870, 924, 931, 946-949, 952, 957, 972, 979, 1008, 1020, 1062, 1068-1069, 1113, 1121, 1123, 1126
+src/crypto_trader/exchanges/mock.py                  382     69    82%   95-96, 99-100, 110-111, 125-126, 133-134, 152, 158, 185, 188, 201, 233, 235, 247, 250, 289-290, 299, 312-316, 318, 379, 387, 447, 465, 504, 512, 531, 553, 561, 598, 603, 609, 642, 647, 656, 659, 661, 665, 675, 678, 688, 707, 754, 788, 793, 798, 804-809, 840, 850, 868-872, 885-886, 894
+src/crypto_trader/exchanges/paper.py                  96     21    78%   97, 114-120, 123-141, 144-145, 185, 203, 215, 246
+src/crypto_trader/exchanges/state.py                 170     17    90%   115, 123, 145, 151, 174, 255, 258, 409, 412-413, 415, 421, 424, 430, 436, 442, 448
+src/crypto_trader/trading_execution.py              2459    347    86%   111, 133, 141, 143, 162, 188, 202, 204, 207, 211, 213, 223, 291, 296, 301, 313, 339, 352, 354, 356, 358, 372, 382, 393, 397, 417, 419, 424, 426, 428, 471, 475, 483, 485, 494, 510, 549-550, 695, 876-877, 889, 907-909, 915-916, 920-922, 924, 928-929, 931, 968, 972, 980, 984, 995, 1009, 1029, 1052, 1087, 1098, 1105, 1203, 1212, 1215, 1225, 1442, 1452-1453, 1714, 1847, 1853, 1918, 2006-2036, 2086, 2088, 2090, 2092, 2120-2130, 2
+FAILED tests/test_trading_execution.py::test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs
+FAILED tests/test_trading_execution.py::test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[unknown-unknown]
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[complete-fail]
+FAILED tests/test_trading_execution.py::test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection
+FAILED tests/test_trading_execution.py::test_partial_fills_link_distinct_filter_evaluations_across_restart
+FAILED tests/test_trading_execution.py::test_fill_rejects_venue_filter_evaluation_older_than_its_quote
+FAILED tests/test_trading_execution.py::test_venue_filter_fidelity_environment_setting_is_explicit_and_validated
+FAILED tests/test_trading_execution.py::test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder
+FAILED tests/test_trading_execution.py::test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable
+FAILED tests/test_trading_execution.py::test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only
+FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserve_pre_submission_quote
+scripts/test_quote_pilot_report.py ...................                   [100%]
+scripts/test_quote_pilot_report.py ...................                   [100%]
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+FAILED tests/test_trading_execution.py::test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs
+FAILED tests/test_trading_execution.py::test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[unknown-unknown]
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[complete-fail]
+FAILED tests/test_trading_execution.py::test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection
+FAILED tests/test_trading_execution.py::test_partial_fills_link_distinct_filter_evaluations_across_restart
+FAILED tests/test_trading_execution.py::test_fill_rejects_venue_filter_evaluation_older_than_its_quote
+FAILED tests/test_trading_execution.py::test_venue_filter_fidelity_environment_setting_is_explicit_and_validated
+FAILED tests/test_trading_execution.py::test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder
+FAILED tests/test_trading_execution.py::test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable
+FAILED tests/test_trading_execution.py::test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only
+FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserve_pre_submission_quote
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
