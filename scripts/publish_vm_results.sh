@@ -14,7 +14,7 @@ Usage:
     [--precheck-status PASS|FAIL|NOT_RUN]
 
 The script never modifies the current checkout. It appends in a detached
-worktree of origin/vm-results and pushes one commit containing both reports.
+worktree of the report-only vm-results branch and pushes only the two report files.
 USAGE
 }
 
@@ -385,7 +385,7 @@ PUBLISH_COMMIT=""
 ATTEMPT=1
 
 while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
-    FETCH_OUTPUT="$(git -C "$REPO_ROOT" fetch --no-tags origin refs/heads/vm-results:refs/remotes/origin/vm-results 2>&1)"
+    FETCH_OUTPUT="$(git -C "$REPO_ROOT" fetch --no-tags origin +refs/heads/vm-results:refs/remotes/origin/vm-results 2>&1)"
     FETCH_EXIT=$?
     if [[ "$FETCH_EXIT" -ne 0 ]]; then
         PUBLISH_DETAIL="fetch_vm_results_failed"
@@ -393,11 +393,9 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
     fi
 
     REMOTE_HEAD="$(git -C "$REPO_ROOT" rev-parse --verify refs/remotes/origin/vm-results 2>/dev/null)"
-    ADVERTISED_HEAD="$(git -C "$REPO_ROOT" ls-remote --heads origin refs/heads/vm-results 2>/dev/null | awk 'NR == 1 {print $1}')"
-    if [[ -z "$REMOTE_HEAD" || "$REMOTE_HEAD" != "$ADVERTISED_HEAD" ]]; then
-        PUBLISH_DETAIL="vm_results_remote_ref_missing_or_moved_during_fetch"
-        ATTEMPT=$((ATTEMPT + 1))
-        continue
+    if [[ -z "$REMOTE_HEAD" ]]; then
+        PUBLISH_DETAIL="vm_results_remote_ref_missing_after_fetch"
+        break
     fi
 
     WORKTREE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vm-results-publish.XXXXXX")"
@@ -412,6 +410,13 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
         git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
         break
     fi
+    EXPECTED_REPORT_TREE_FILES="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+    REPORT_TREE_FILES="$(git -C "$WORKTREE_DIR" ls-tree -r --name-only HEAD | LC_ALL=C sort)"
+    if [[ "$REPORT_TREE_FILES" != "$EXPECTED_REPORT_TREE_FILES" ]]; then
+        PUBLISH_DETAIL="vm_results_branch_contains_unexpected_paths"
+        git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+        break
+    fi
 
     # Append in the fetched worktree. Re-fetch/rebuild on a non-fast-forward
     # retry so concurrent reports are preserved and our run is appended once.
@@ -422,6 +427,12 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
 
     if ! git -C "$WORKTREE_DIR" add -- 'VM Results W1.txt' 'VM Results W2.txt'; then
         PUBLISH_DETAIL="git_add_failed_for_report_files"
+        git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
+        break
+    fi
+    STAGED_FILES="$(git -C "$WORKTREE_DIR" diff --cached --name-only | LC_ALL=C sort)"
+    if [[ "$STAGED_FILES" != "$EXPECTED_REPORT_TREE_FILES" ]]; then
+        PUBLISH_DETAIL="staged_paths_are_not_exactly_the_two_worker_reports"
         git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
         break
     fi
