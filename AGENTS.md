@@ -174,52 +174,72 @@ only when their exact remote refs exist. Always use `--no-merge`.
 clear
 W1_BRANCH="w1/vm-results-publisher-20261228"
 VM_LOG="/tmp/vm_test.log"
+VM_RAW_LOG="/tmp/vm_test.raw.log"
 CANDIDATE_DIR=""
 SHELL_CHECK_STATUS="PASS"
 PUBLISH_EXIT="NOT_RUN"
 VM_TEST_EXIT="NOT_RUN"
 MAIN_SHA=""
 VM_BRANCHES=()
-if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BRANCH"; then
+if git switch main && git pull --ff-only origin main && git fetch origin && git fetch origin "$W1_BRANCH"; then
   MAIN_SHA="$(git rev-parse HEAD)"
   VM_BRANCHES=(main "$W1_BRANCH")
-  for W2_BRANCH in     "w2/qt-labeler-restore-api-20261228"     "w2/partial-entry-protection-recovery-order-20261228"; do
-    W2_REMOTE_SHA="$(git ls-remote --heads origin "refs/heads/$W2_BRANCH" | awk 'NR == 1 {print $1}')"
-    if [[ -n "$W2_REMOTE_SHA" ]]; then
-      VM_BRANCHES+=("$W2_BRANCH")
-      git fetch origin "$W2_BRANCH"
-    fi
-  done
-  printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
-  VM_COMMAND="${VM_COMMAND% }"
-  if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-vm-results-candidate.XXXXXX)" &&
-     mkdir -p "$CANDIDATE_DIR/scripts" &&
-     git show "origin/$W1_BRANCH:AGENTS.md" > "$CANDIDATE_DIR/AGENTS.md" &&
-     git show "origin/$W1_BRANCH:scripts/publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/publish_vm_results.sh" &&
-     git show "origin/$W1_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then
-    if ! bash -n scripts/run_tests.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash -n scripts/vm_test.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash -n scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash -n "$CANDIDATE_DIR/scripts/publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash -n "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
-    if ! bash "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then SHELL_CHECK_STATUS="FAIL"; fi
+  if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-vm-results-candidate.XXXXXX)" && mkdir -p "$CANDIDATE_DIR/scripts" && git show "origin/$W1_BRANCH:AGENTS.md" > "$CANDIDATE_DIR/AGENTS.md" && git show "origin/$W1_BRANCH:scripts/publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/publish_vm_results.sh" && git show "origin/$W1_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"; then
+    PRECHECK_LOG="$CANDIDATE_DIR/precheck.log"
+    : > "$PRECHECK_LOG"
+    printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
+    run_precheck() {
+      local stage="$1"
+      shift
+      if "$@"; then
+        printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$stage" >> "$PRECHECK_LOG"
+      else
+        CHECK_EXIT=$?
+        printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$stage" "$CHECK_EXIT" >> "$PRECHECK_LOG"
+        SHELL_CHECK_STATUS="FAIL"
+      fi
+    }
+    for W2_BRANCH in "w2/qt-labeler-restore-api-20261228" "w2/partial-entry-protection-recovery-order-20261228"; do
+      W2_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$W2_BRANCH" 2>/dev/null)"
+      W2_REF_EXIT=$?
+      W2_ID="${W2_BRANCH//[^A-Za-z0-9]/_}"
+      if [[ "$W2_REF_EXIT" -eq 0 && -n "$W2_REF_OUTPUT" ]]; then
+        VM_BRANCHES+=("$W2_BRANCH")
+        printf 'PUBLISHER_PRECHECK_STAGE_W2_REF_%s=PASS\n' "$W2_ID" >> "$PRECHECK_LOG"
+      elif [[ "$W2_REF_EXIT" -eq 2 ]]; then
+        printf 'PUBLISHER_PRECHECK_STAGE_W2_REF_%s=SKIP:remote_branch_absent\n' "$W2_ID" >> "$PRECHECK_LOG"
+      else
+        printf 'PUBLISHER_PRECHECK_STAGE_W2_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$W2_ID" "$W2_REF_EXIT" >> "$PRECHECK_LOG"
+        SHELL_CHECK_STATUS="FAIL"
+      fi
+    done
+    run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
+    run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
+    run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
+    run_precheck BASH_N_PUBLISHER bash -n "$CANDIDATE_DIR/scripts/publish_vm_results.sh"
+    run_precheck BASH_N_PUBLISHER_HARNESS bash -n "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"
+    run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
+    run_precheck PUBLISHER_HARNESS bash "$CANDIDATE_DIR/scripts/test_publish_vm_results.sh"
+    printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
+    VM_COMMAND="${VM_COMMAND% }"
 
     if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
-      if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_LOG" 2>&1; then
+      if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
         VM_TEST_EXIT=0
       else VM_TEST_EXIT=$?
       fi
+      cat "$PRECHECK_LOG" "$VM_RAW_LOG" > "$VM_LOG"
     else
       VM_TEST_EXIT=126
       {
+        cat "$PRECHECK_LOG"
         printf 'SHELL_CHECKS=FAIL\n'
         printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
         printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
       } > "$VM_LOG"
     fi
 
-    if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"         --log "$VM_LOG"         --test-exit "$VM_TEST_EXIT"         --main-sha "$MAIN_SHA"         --command "$VM_COMMAND"         --precheck-status "$SHELL_CHECK_STATUS"; then
+    if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh" --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
       PUBLISH_EXIT=0
     else PUBLISH_EXIT=$?
     fi
@@ -238,18 +258,19 @@ fi
 ```
 
 The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to
-`VM Results W2.txt`, in one commit on the dedicated `vm-results`
-branch. It keeps test status and publication status independent:
+only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`,
+in one commit on the dedicated `vm-results` branch. It records shell
+prechecks separately from the runner's per-stage statuses and keeps test
+status and publication status independent:
 - `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failure was
   successfully recorded; it is not a test PASS.
 - `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed.
   The publisher prints the local report directory and full log path.
 - A moved report ref is handled by bounded fetch/rebuild retry and a normal
   non-force push. Prior records are preserved; no report is overwritten.
-- `/tmp/vm_test.log` is retained, and the publisher also copies the full
-  log and both report outputs into a unique
-  `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
+- `/tmp/vm_test.log` and `/tmp/vm_test.raw.log` are retained, and the
+  publisher also copies the final combined log and both report outputs into
+  a unique `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
 
 Workers fetch `origin/vm-results` and consume only their own named report.
 Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
