@@ -181,10 +181,11 @@ Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
 pipeline. Capture the VM invocation and each worker publication status
 independently.
 
-The active W1 branch is the candidate source for both the isolated publisher
-and its regression harness. Extract both from the same exact remote branch
-and test the candidate publisher before running VMware. After W1 merges and
-its branch is removed, use both scripts from freshly pulled `main`. The
+The active W1 branch is the candidate source for the isolated publisher,
+its publisher regression harness, the W1 branch runner and its fail-closed
+regression harness. Extract these from the same exact remote branch. Run the
+candidate fail-closed harness and publisher harness before VMware. After W1
+merges and its branch is removed, use the freshly pulled `main` copies. The
 publisher must be invoked twice after the single shared `vm_test.sh` run:
 once with `--worker W1`, then once with `--worker W2`. Each invocation writes
 only its own numbered report file.
@@ -223,16 +224,27 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   done
 
   HARNESS_BRANCH="w1/early-warning-actionability-scorecard-20261228"
+  CANDIDATE_RUN_TESTS_PATH="scripts/run_tests.sh"
+  CANDIDATE_FAIL_CLOSED_HARNESS_PATH="scripts/test_run_tests_fail_closed.sh"
   if git cat-file -e "origin/$HARNESS_BRANCH:scripts/publish_vm_results.sh" 2>/dev/null &&
-     git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null; then
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/run_tests.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/test_run_tests_fail_closed.sh" 2>/dev/null &&
+     git cat-file -e "origin/$HARNESS_BRANCH:scripts/vm_test.sh" 2>/dev/null; then
     CANDIDATE_PUBLISHER_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/candidate-vm-publisher.XXXXXX")"
     if mkdir -p "$CANDIDATE_PUBLISHER_ROOT/scripts" &&
        git show "origin/$HARNESS_BRANCH:scripts/publish_vm_results.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/publish_vm_results.sh" &&
        git show "origin/$HARNESS_BRANCH:scripts/test_publish_vm_results.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/test_run_tests_fail_closed.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_fail_closed.sh" &&
+       git show "origin/$HARNESS_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh" &&
        git show "origin/$HARNESS_BRANCH:AGENTS.md" > "$CANDIDATE_PUBLISHER_ROOT/AGENTS.md"; then
       PUBLISHER_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/publish_vm_results.sh"
       PUBLISHER_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_publish_vm_results.sh"
+      CANDIDATE_RUN_TESTS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/run_tests.sh"
+      CANDIDATE_FAIL_CLOSED_HARNESS_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/test_run_tests_fail_closed.sh"
       printf 'PUBLISHER_SOURCE=active_w1_candidate:%s\n' "$HARNESS_BRANCH"
+      printf 'RUNNER_HARNESS_SOURCE=active_w1_candidate:%s\n' "$HARNESS_BRANCH"
     else
       PUBLISHER_READY="0"
       SHELL_CHECK_STATUS="FAIL"
@@ -240,6 +252,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     fi
   else
     printf 'PUBLISHER_SOURCE=main\n'
+    printf 'RUNNER_HARNESS_SOURCE=main\n'
   fi
 
   : > "$PRECHECK_LOG"
@@ -258,6 +271,9 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
   run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
   run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
+  run_precheck BASH_N_CANDIDATE_RUN_TESTS bash -n "$CANDIDATE_RUN_TESTS_PATH"
+  run_precheck BASH_N_CANDIDATE_FAIL_CLOSED_HARNESS bash -n "$CANDIDATE_FAIL_CLOSED_HARNESS_PATH"
+  run_precheck CANDIDATE_FAIL_CLOSED_HARNESS bash "$CANDIDATE_FAIL_CLOSED_HARNESS_PATH"
   run_precheck BASH_N_PUBLISHER bash -n "$PUBLISHER_PATH"
   run_precheck BASH_N_PUBLISHER_HARNESS bash -n "$PUBLISHER_HARNESS_PATH"
   run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
