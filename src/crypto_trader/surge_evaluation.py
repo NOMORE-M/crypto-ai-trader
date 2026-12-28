@@ -2547,24 +2547,19 @@ def _surge_target_interval_context(
         and row.target_touch_lower_bound_at is not None
         and row.target_touch_upper_bound_at is not None
     ]
-    definite_rows = [
-        row for row in target_rows
-        if (
-            row.outcome_start_at is not None
-            and row.target_touch_upper_bound_at is not None
-            and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
-        )
-    ]
-    ambiguous_rows = [
-        row for row in target_rows
-        if (
-            row.outcome_start_at is not None
-            and row.target_touch_lower_bound_at is not None
-            and row.target_touch_upper_bound_at is not None
-            and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
-            < row.target_touch_upper_bound_at
-        )
-    ]
+    definite_rows: list[SurgeCohortRow] = []
+    ambiguous_rows: list[SurgeCohortRow] = []
+    for row in target_rows:
+        outcome_start = row.outcome_start_at
+        lower = row.target_touch_lower_bound_at
+        upper = row.target_touch_upper_bound_at
+        if outcome_start is None or lower is None or upper is None:
+            continue
+        deadline = outcome_start + tau
+        if upper <= deadline:
+            definite_rows.append(row)
+        elif lower <= deadline < upper:
+            ambiguous_rows.append(row)
     is_early_event = bool(definite_rows)
     is_censored = not is_early_event and bool(ambiguous_rows)
     target_row = (
@@ -3208,14 +3203,17 @@ def _assess_event_execution_fill(
         timing = "AMBIGUOUS"
     else:
         timing = "LATE"
+    entry_average_unit_value = (
+        entry.average_unit_value if entry is not None else None
+    )
     cap_respected = bool(
-        replay is not None and entry is not None and entry.average_unit_value is not None
-        and entry.average_unit_value <= replay.entry_cap_per_unit
+        replay is not None and entry_average_unit_value is not None
+        and entry_average_unit_value <= replay.entry_cap_per_unit
     )
     entry_value = (
-        entry.average_unit_value
+        entry_average_unit_value
         if (
-            entry is not None and entry.average_unit_value is not None
+            entry_average_unit_value is not None
             and entry_complete and timing == "EARLY"
             and event.first_warning_available_at is not None
             and event.warning_timing_certainty == "EARLY" and cap_respected
