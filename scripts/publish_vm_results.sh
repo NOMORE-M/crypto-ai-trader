@@ -88,8 +88,8 @@ diagnostic_path_owner() {
 diagnostic_path_from_line() {
   local value="$1"
   if [[ "$value" =~ (src|tests|scripts)/[A-Za-z0-9_./-]+ ]]; then
-    value="\${BASH_REMATCH[0]}"
-    printf '%s' "\${value%%:*}"
+    value="${BASH_REMATCH[0]}"
+    printf '%s' "${value%%:*}"
   fi
 }
 
@@ -136,7 +136,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ -n "$ACTIVE" ]]; then
     diagnostic_path="$(diagnostic_path_from_line "$line")"
     if worker_owns_diagnostic_line "$diagnostic_path"; then
-      n="\${DIAGCOUNT[$CURRENT]:-0}"
+      n="${DIAGCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'; DIAGCOUNT["$CURRENT"]=$((n+1)); fi
     fi
   fi
@@ -156,7 +156,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$ACTIVE" == FULL_PYTEST && "$line" =~ ^(FAILED|ERROR)[[:space:]] ]]; then
     failure_path="$(diagnostic_path_from_line "$line")"
     if worker_owns_diagnostic_line "$failure_path"; then
-      n="\${PYCOUNT[$CURRENT]:-0}"
+      n="${PYCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 160 ]]; then PYFAIL["$CURRENT"]+="$(safe_line "$line")"$'\n'; PYCOUNT["$CURRENT"]=$((n+1)); fi
     fi
   fi
