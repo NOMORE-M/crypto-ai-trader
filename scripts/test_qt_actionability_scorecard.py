@@ -5,7 +5,6 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-
 from scripts.qt_actionability_scorecard import (
     AfterCostOutcome,
     CandidateQualityFrontier,
