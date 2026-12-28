@@ -127,9 +127,20 @@ Rules that keep the lanes independent:
 
 ## 4. THE TASK LOOP (every task, in this order)
 
-S0 SYNC. `git fetch`. Read this file, the README status blocks, your
-   coordination file, the other worker's file, and handoffs addressed to
-   you. Run the branch audit (section 8, branch lifecycle).
+S0 SYNC. `git fetch`, then fetch `origin/vm-results`. Read this file,
+   the README status blocks, your coordination file, the other worker's
+   coordination file, and handoffs addressed to you. Read only your own
+   VM report: Worker 1 reads `origin/vm-results:"VM Results W1.txt"`;
+   Worker 2 reads `origin/vm-results:"VM Results W2.txt"`. Never inspect,
+   consume, copy or depend on the other worker's report. If the report
+   branch/file cannot be fetched, evidence is UNAVAILABLE; do not invent or
+   infer a PASS. Accept a branch result only when its exact branch name
+   matches your active branch, EXPECTED_SHA equals ACTUAL_SHA and the
+   current remote branch head, FINAL_BRANCH_RESULT=PASS,
+   ALL_STAGES=PASS and the relevant run's precheck/VM command succeeded.
+   Reject missing, stale, wrong-branch or wrong-SHA records. A local
+   owner-supplied VM log/report may be used only when the owner explicitly
+   provides it in the current task. Run the branch audit (section 8).
 S1 MERGE PHASE. If the task prompt contains a VM RESULTS block, handle YOUR
    branches only (section 6): merge each branch that has
    `PASS: <branch> at <sha>` when the PR head still equals `<sha>`. For a
@@ -146,85 +157,106 @@ command.
 
 ## 5. THE OWNER'S TEST COMMAND
 
-Give the owner exactly one fenced block. The VERY FIRST LINE of its FIRST
-command is `clear`. `clear` appears nowhere else: not in later commands,
-not in later blocks.
+Give the owner exactly one fenced block. Its first line is `clear`. The
+block must be run at the existing interactive prompt in the owner's current
+tmux pane. It must not use `set -e`, `exit`, `exec`, `logout` or a
+status-propagating pipeline. Test and publication exit codes are captured
+separately; a later successful publisher must never relabel a failed test.
 
-The wrapper and runner used for validation must come from the current W1
-fail-closed PR branch, while the code under test remains each exact detached
-target branch. The command below fetches the W1 branch and extracts its candidate
-`vm_test.sh`, `run_tests.sh` and regression harness into a temporary
-directory. It runs `bash -n` against all three and executes the seven-case
-harness before VMware. It sets only `VM_MAIN_RUNNER_OVERRIDE`: main runs
-the candidate runner for a fair baseline comparison, while the W1 detached
-worktree runs its own `scripts/run_tests.sh` without a branch override.
-This directly exercises the branch-local runner path. The candidate runner
-receives `REPO_ROOT` for each detached worktree; it does not replace the
-target branch's source or tests.
+The owner command runs current `main`, the active W1 candidate and any
+listed W2 candidate branches that still exist remotely. It captures the
+exact invocation main SHA and exact branch list. The publisher then appends
+shared main evidence to both reports, W1 branches only to the W1 report,
+and W2 branches only to the W2 report, in one commit/push on
+`vm-results`. Run with `--no-merge`; this task never authorizes merging
+or deleting tested branches.
 
 ```
 clear
-W1_BRANCH="w1/vm-validation-fail-closed-20261228"
-CANDIDATE_DIR=""
-if git switch main && git pull --ff-only origin main && git fetch origin "$W1_BRANCH"; then
-  if CANDIDATE_DIR="$(mktemp -d /tmp/crypto-ai-trader-w1-candidate.XXXXXX)" &&
-     git show "origin/$W1_BRANCH:scripts/vm_test.sh" > "$CANDIDATE_DIR/vm_test.sh" &&
-     git show "origin/$W1_BRANCH:scripts/run_tests.sh" > "$CANDIDATE_DIR/run_tests.sh" &&
-     git show "origin/$W1_BRANCH:scripts/test_run_tests_fail_closed.sh" > "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
-    if bash -n "$CANDIDATE_DIR/run_tests.sh" &&
-       bash -n "$CANDIDATE_DIR/test_run_tests_fail_closed.sh" &&
-       bash -n "$CANDIDATE_DIR/vm_test.sh" &&
-       bash "$CANDIDATE_DIR/test_run_tests_fail_closed.sh"; then
-      printf 'SHELL_CHECKS=PASS\n'
-      if VM_MAIN_RUNNER_OVERRIDE="$CANDIDATE_DIR/run_tests.sh" \
-         bash "$CANDIDATE_DIR/vm_test.sh" --no-merge main "$W1_BRANCH" > /tmp/vm_test.log 2>&1; then
-        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-        printf 'VM_COMMAND=COMPLETED\n'
-      else
-        grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-        grep -A32 '^FAIL:' /tmp/vm_test.log || true
-        printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
-      fi
-      printf 'Candidate wrapper/runner/harness retained at %s\n' "$CANDIDATE_DIR"
+W1_BRANCH="w1/vm-results-publisher-20261228"
+VM_LOG="/tmp/vm_test.log"
+SHELL_CHECK_STATUS="PASS"
+PUBLISH_EXIT="NOT_RUN"
+VM_TEST_EXIT="NOT_RUN"
+MAIN_SHA=""
+VM_BRANCHES=()
+if git switch main && git pull --ff-only origin main && git fetch origin; then
+  MAIN_SHA="$(git rev-parse HEAD)"
+  VM_BRANCHES=(main "$W1_BRANCH")
+  for W2_BRANCH in     "w2/qt-labeler-restore-api-20261228"     "w2/partial-entry-protection-recovery-order-20261228"; do
+    W2_REMOTE_SHA="$(git ls-remote --heads origin "refs/heads/$W2_BRANCH" | awk 'NR == 1 {print $1}')"
+    if [[ -n "$W2_REMOTE_SHA" ]]; then
+      VM_BRANCHES+=("$W2_BRANCH")
+    fi
+  done
+  printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
+  VM_COMMAND="${VM_COMMAND% }"
+
+  if ! bash -n scripts/run_tests.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash -n scripts/vm_test.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash -n scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash -n scripts/publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash -n scripts/test_publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash scripts/test_run_tests_fail_closed.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+  if ! bash scripts/test_publish_vm_results.sh; then SHELL_CHECK_STATUS="FAIL"; fi
+
+  if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
+    if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_LOG" 2>&1; then
+      VM_TEST_EXIT=0
     else
-      printf 'SHELL_CHECKS=FAIL; VMware validation was not started.\n'
+      VM_TEST_EXIT=$?
     fi
   else
-    printf 'CANDIDATE_EXTRACTION_FAILED: validation was not run; tmux shell remains open.\n'
+    VM_TEST_EXIT=126
+    {
+      printf 'SHELL_CHECKS=FAIL\n'
+      printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
+      printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
+    } > "$VM_LOG"
   fi
-  printf 'Full output retained at /tmp/vm_test.log\n'
+
+  if bash scripts/publish_vm_results.sh       --log "$VM_LOG"       --test-exit "$VM_TEST_EXIT"       --main-sha "$MAIN_SHA"       --command "$VM_COMMAND"       --precheck-status "$SHELL_CHECK_STATUS"; then
+    PUBLISH_EXIT=0
+  else
+    PUBLISH_EXIT=$?
+  fi
+  grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
+  printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
+  printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
+  printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
+  printf 'Full VM log retained at %s\n' "$VM_LOG"
 else
-  printf 'GIT_SYNC_FAILED: validation was not run; tmux shell remains open.\n'
+  printf 'GIT_SYNC_FAILED=1; publisher was not run because main SHA is unavailable.\n'
 fi
 ```
 
-**tmux preservation is mandatory.** Run the block at an existing interactive
-shell prompt inside the user's current tmux pane; never launch it as a
-one-shot tmux pane command. The test runner may return non-zero internally,
-but its status is captured by the `if` branch and must not propagate as the
-outer shell command status. Protect every optional `grep` with `|| true`.
-Never append `exit`, `exec`, `logout`, `&& exit`, `set -e` or a non-zero
-status-propagating pipeline. Do not clear/remove `/tmp/vm_test.log` after
-validation. The log is authoritative even when the summary filter finds no
-PASS/FAIL lines.
+Publisher status is separate from test status:
+- `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failed test
+  result was successfully published. It is not a test PASS.
+- `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed;
+  the publisher prints the local report directory and retained full log.
+  Never claim remote publication in this case.
+- The publisher fetches the latest `vm-results` ref, appends to both files
+  in a detached worktree, and performs a normal non-force push. On a moved
+  remote head it re-fetches and rebuilds with bounded retries. It never
+  overwrites a prior report.
+- `/tmp/vm_test.log` is retained. The publisher also copies the full log
+  and both local report outputs into a unique
+  `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
 
-- For PR #509 acceptance, the listed batch validates the pinned main
-  baseline and the active W1 fail-closed branch only. W2 branches are
-  validated separately in their own lane and are not acceptance inputs for
-  this W1 infrastructure exception. Replace the W1 branch name only when
-  the active branch changes. Always use `--no-merge`; validation is read-only.
-- Tell the owner in one line: "Paste the output into both worker chats as
-  `VM RESULTS:` at the start of the next task."
-- A fully green batch prints exact `PASS:` lines and `ALL_BRANCHES=PASS`.
-  Any repository Ruff, mypy, environment or full-pytest failure remains a
-  failure; never hide or reclassify it.
-- Evidence runs: real-data evaluation needs the VM. Only when the task prompt
-  contains `EVIDENCE: ON` may you add ONE extra line,
-  `bash scripts/evidence_run.sh <id>`, to the same block. The first evidence
-  id is `towns-case` (section 14, W2-2): the reference-case replay. That
-  script must be read-only, use its own gitignored data directory, never open
-  the owner's stores, and print a compact result. Otherwise results needing
-  owner data stay "none produced" and are not requested.
+Workers fetch `origin/vm-results` and consume only their named report.
+They must reject any report whose branch name or exact SHA does not match
+the current remote ref. A missing or stale report is UNAVAILABLE, never a
+PASS. Do not ask the owner to paste VM output into both chats once a
+successful publication has been confirmed; until then, explicit owner
+supplied logs are the only fallback.
+
+A fully green test run prints exact `PASS:` lines and
+`ALL_BRANCHES=PASS`. Preserve the existing fail-closed runner semantics.
+This report publisher is transport only; it does not authorize data
+capture, training, promotion, testnet or live activity.
+
+```
 
 ## 6. MERGING (worker-owned)
 
