@@ -177,6 +177,9 @@ assert_file_contains "$W2_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failur
 assert_file_not_contains "$W2_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
 assert_file_contains "$W2_FILE" 'PYTEST_FAILURE_SUMMARY_END'
 assert_file_contains "$W2_FILE" 'VM_TEST_EXIT_STATUS=0'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "vm-results branch contains paths beyond the two report text files"
 after_count="$("$REAL_GIT" -C "$ROOT/owner" rev-list --count origin/vm-results)"
 [[ "$after_count" -eq $((before_count + 1)) ]] || fail "green run did not publish both reports in one commit"
 changed_files="$("$REAL_GIT" -C "$ROOT/owner" diff-tree --no-commit-id --name-only -r origin/vm-results | sort | tr '\n' ' ')"
@@ -271,7 +274,36 @@ assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
 [[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run record"; }
 [[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run record"; }
 
-# 5. Tmux safety: inspect only the first owner-command block in AGENTS.md.
+# 5. An intentional report-only branch rewrite is fetched safely by a clone
+#    that still has the old remote-tracking ref. Existing report contents are
+#    retained, and the next publication remains limited to the two text files.
+new_fixture rewrite
+ROOT="$TMP_ROOT/rewrite"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
+"$REAL_GIT" clone "$ROOT/remote.git" "$ROOT/rewriter" >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" config user.name "Report Branch Reset"
+"$REAL_GIT" -C "$ROOT/rewriter" config user.email "report-reset@example.invalid"
+"$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/rewriter" rm -rf . >/dev/null 2>&1
+printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
+printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
+"$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
+"$REAL_GIT" -C "$ROOT/rewriter" commit -m 'reset report-only root' >/dev/null
+"$REAL_GIT" -C "$ROOT/rewriter" push --force origin HEAD:refs/heads/vm-results >/dev/null 2>&1
+run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 0 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
+assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
+"$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
+"$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'preserved earlier W1 history'
+assert_file_contains "$ROOT/owner/VM Results W2.txt" 'preserved earlier W2 history'
+report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
+expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+[[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
+
+# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
 #    It must capture both statuses in if branches and avoid shell-terminating
 #    directives in the interactive block.
 AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
@@ -291,7 +323,7 @@ if [[ -f "$AGENTS_FILE" ]]; then
         fail "owner command does not capture test exit status"
 fi
 
-# 6. The safe caller pattern preserves the failure codes but leaves its
+# 7. The safe caller pattern preserves the failure codes but leaves its
 #    interactive parent shell with a zero status.
 set +e
 bash -c '
