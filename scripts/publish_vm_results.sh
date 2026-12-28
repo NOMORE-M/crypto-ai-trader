@@ -63,6 +63,41 @@ safe_line() {
   fi
   printf '%s' "${v:0:500}"
 }
+
+
+# Explicit worker ownership allowlist for diagnostic paths. The onset
+# observability implementation is identical on both active branches and is
+# deliberately classified SHARED, then omitted from both worker summaries.
+diagnostic_path_owner() {
+  case "$1" in
+    src/crypto_trader/q_t_onset_observability.py)
+      printf 'SHARED'
+      ;;
+    src/crypto_trader/early_warning_threshold.py|tests/test_early_warning_threshold.py|scripts/qt_actionability_scorecard.py|scripts/test_qt_actionability_scorecard.py|src/crypto_trader/trading_execution.py|tests/test_trading_execution.py|src/crypto_trader/exchanges/*|tests/test_binance_spot_adapter.py|tests/test_exchange_*.py|tests/test_spot_accumulation.py|tests/test_cleanup_branches.py)
+      printf 'W1'
+      ;;
+    src/crypto_trader/q_t_alert_family.py|tests/test_q_t_alert_family.py|tests/test_q_t_onset_observability.py|src/crypto_trader/q_t_probability_calibration.py|tests/test_q_t_probability_calibration.py|src/crypto_trader/q_t_scaling.py|tests/test_q_t_scaling.py|src/crypto_trader/surge_evaluation.py|tests/test_surge_evaluation.py)
+      printf 'W2'
+      ;;
+    *)
+      printf 'UNKNOWN'
+      ;;
+  esac
+}
+
+diagnostic_path_from_line() {
+  local value="$1"
+  if [[ "$value" =~ (src|tests|scripts)/[A-Za-z0-9_./-]+ ]]; then
+    value="\${BASH_REMATCH[0]}"
+    printf '%s' "\${value%%:*}"
+  fi
+}
+
+worker_owns_diagnostic_line() {
+  local candidate_path="$1"
+  [[ -n "$candidate_path" ]] || return 1
+  [[ "$(diagnostic_path_owner "$candidate_path")" == "$WORKER" ]]
+}
 while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" =~ ^=====[[:space:]](.+)[[:space:]]=====$ ]]; then
     CURRENT="${BASH_REMATCH[1]}" ACTIVE=""
@@ -98,9 +133,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+_DETAIL)=([^[:cntrl:]]*)$ ]]; then
     STAGEOUT["$CURRENT"]+="$line"$'\n'; continue
   fi
-  if [[ -n "$ACTIVE" && "$line" =~ ^(src|tests|scripts)/[A-Za-z0-9_./-]+:[0-9]+(:[0-9]+)?:[[:space:]]|^(ERROR|FAILED|E[[:space:]])[[:space:]]|^=+ ]]; then
-    n="${DIAGCOUNT[$CURRENT]:-0}"
-    if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'; DIAGCOUNT["$CURRENT"]=$((n+1)); fi
+  if [[ -n "$ACTIVE" ]]; then
+    diagnostic_path="$(diagnostic_path_from_line "$line")"
+    if worker_owns_diagnostic_line "$diagnostic_path"; then
+      n="\${DIAGCOUNT[$CURRENT]:-0}"
+      if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'; DIAGCOUNT["$CURRENT"]=$((n+1)); fi
+    fi
   fi
 done < "$LOG_FILE"
 
@@ -116,8 +154,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" =~ ^RUN_STAGE=FULL_PYTEST[[:space:]]COMMAND= ]]; then ACTIVE="FULL_PYTEST"; continue; fi
   if [[ "$line" =~ ^RUN_STAGE= ]]; then ACTIVE=""; continue; fi
   if [[ "$ACTIVE" == FULL_PYTEST && "$line" =~ ^(FAILED|ERROR)[[:space:]] ]]; then
-    n="${PYCOUNT[$CURRENT]:-0}"
-    if [[ "$n" -lt 160 ]]; then PYFAIL["$CURRENT"]+="$(safe_line "$line")"$'\n'; PYCOUNT["$CURRENT"]=$((n+1)); fi
+    failure_path="$(diagnostic_path_from_line "$line")"
+    if worker_owns_diagnostic_line "$failure_path"; then
+      n="\${PYCOUNT[$CURRENT]:-0}"
+      if [[ "$n" -lt 160 ]]; then PYFAIL["$CURRENT"]+="$(safe_line "$line")"$'\n'; PYCOUNT["$CURRENT"]=$((n+1)); fi
+    fi
   fi
 done < "$LOG_FILE"
 
@@ -141,6 +182,11 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   printf '============================================================\n'
   printf 'RUN_ID=%s\nUTC_TIMESTAMP=%s\nREPORT_WORKER=%s\n' "$RUN_ID" "$STAMP" "$WORKER"
   printf 'VM_COMMAND=%s\nINVOCATION_MAIN_SHA=%s\nVM_INVOCATION_EXIT_STATUS=%s\nPRECHECK_STATUS=%s\n' "$SAFE_COMMAND" "$MAIN_SHA" "$TEST_EXIT" "$PRECHECK_STATUS"
+  printf 'DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist\n'
+  printf 'DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot\n'
+  printf 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation\n'
+  printf 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py\n'
+  printf 'DIAGNOSTIC_UNKNOWN_PATH_POLICY=omit_from_worker_summaries; full_log_retained_locally\n'
   printf '%s' "$PRECHECK"
   printf 'BRANCH=%s\nEXPECTED_SHA=%s\nACTUAL_SHA=%s\n' "$SELECTED" "${EXPECTED[$SELECTED]:-not-reported}" "${ACTUAL[$SELECTED]:-not-reported}"
   result="${STATUS[$SELECTED]:-FAIL}" final_sha="${FINALSHA[$SELECTED]:-not-tested}" stages="${STAGES[$SELECTED]:-NOT_REPORTED}"
