@@ -410,7 +410,7 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
         git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
         break
     fi
-    EXPECTED_REPORT_TREE_FILES="$(printf '%s\\n' 'VM Results W1.txt' 'VM Results W2.txt')"
+    EXPECTED_REPORT_TREE_FILES="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
     REPORT_TREE_FILES="$(git -C "$WORKTREE_DIR" ls-tree -r --name-only HEAD | LC_ALL=C sort)"
     if [[ "$REPORT_TREE_FILES" != "$EXPECTED_REPORT_TREE_FILES" ]]; then
         PUBLISH_DETAIL="vm_results_branch_contains_unexpected_paths"
