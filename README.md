@@ -97,8 +97,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** [PR #512](https://github.com/NOMORE-M/crypto-ai-trader/pull/512) is merged under its collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 DRAFT:** Q_t evaluator source/test repairs are in review. The latest owner run is recorded in [W2 coordination](docs/coordination/W2.md).
-- **Latest exact-head validation:** W2-scoped Ruff and all four focused Q_t modules passed; the four modules totalled 170 passing tests. W2-scoped mypy failed with four errors, but the published worker report omitted the diagnostic lines needed to identify them.
+- **W2 #514 ACTIVE / PR #519 DRAFT:** Q_t evaluator source/test repairs are in review. The latest owner run and subsequent documentation-only commits are recorded in [W2 coordination](docs/coordination/W2.md).
+- **Latest owner validation:** At its run-time branch tip, W2-scoped Ruff and all four focused Q_t modules passed; the four modules totalled 170 passing tests. Subsequent branch commits only refreshed documentation. Scoped mypy failed with four errors, but the published worker report omitted the diagnostic lines needed to identify them; final exact-head validation remains pending.
 - **Baseline and repository status:** the same-run W2 failure-name comparison found 21 baseline names and 0 new W2 names. Repository Ruff, mypy and full pytest still fail; this is not repository-green or task acceptance.
 - **Next gate:** retain the W2-scoped mypy diagnostics in Result 2, repair only demonstrated W2 issues, then rerun the exact-head scoped and repository checks. #514 remains NOT ACCEPTED; do not start downstream W2 work yet.
 - **Scope and safety:** no W1-owned implementation or scripts were edited. The frozen Q_t inputs and evaluation contract remain in force. No market-data capture/replay, owner-local data, model training, calibration fitting, threshold selection, promotion, testnet or live activity.
