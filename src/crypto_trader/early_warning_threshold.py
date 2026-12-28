@@ -31,6 +31,15 @@ _BOOTSTRAP_SEED = 450
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 
+
+def _duration_seconds(value: timedelta) -> Decimal:
+    """Convert a timedelta to exact Decimal seconds without a float round-trip."""
+    return (
+        Decimal(value.days * 86_400 + value.seconds)
+        + Decimal(value.microseconds) / Decimal(1_000_000)
+    )
+
+
 Partition = Literal[
     "probability_calibration_fit",
     "threshold_fit",
@@ -321,6 +330,8 @@ class ThresholdMetrics:
     median_cost_complete_after_cost_return: Decimal | None
     cost_complete_detection_count: int
     naive_breakout_episode_count: int
+    naive_breakout_detected_early_event_count: int
+    naive_breakout_false_alert_episode_count: int
     legacy_full_horizon_0_70_detected_early_event_count: int
     legacy_full_horizon_0_70_false_alert_episode_count: int
 
@@ -1038,6 +1049,10 @@ def _threshold_metrics(
             Decimal(str(median(complete_returns))) if complete_returns else None
         ),
         cost_complete_detection_count=cost_complete_count,
+        naive_breakout_episode_count=(
+            sum(event.naive_detected for event in early_events)
+            + sum(event.naive_false_alert for event in episodes)
+        ),
         naive_breakout_detected_early_event_count=sum(
             event.naive_detected for event in early_events
         ),
