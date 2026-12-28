@@ -15,15 +15,15 @@ from crypto_trader.ai_prediction_decision import (
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
-    FourStateSurgeProbabilities,
     QT_EARLY_FORECAST_SCHEMA_ID,
     QT_EARLY_FORECAST_SCHEMA_VERSION,
     QT_EVENT_EVALUATION_SCHEMA_ID,
     QT_EVENT_EVALUATION_SCHEMA_VERSION,
+    FourStateSurgeProbabilities,
+    QTEarlyForecastObservation,
     SurgeCohortRow,
     SurgeEvaluationConfig,
     SurgeExecutionQuoteEvent,
-    QTEarlyForecastObservation,
     SurgeForecastObservation,
     SurgeSymbolSeries,
     _conditional_outcome_state,
@@ -1882,6 +1882,14 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
         target=outcome == "late_target_only",
         target_index=18 if outcome == "late_target_only" else 14,
     )
+    if outcome == "late_target_only":
+        candles = list(series.candles)
+        # End the quiet episode before the target; otherwise the target candle
+        # itself becomes a later Q row whose own tau window contains the touch.
+        candles[17] = make_candle(
+            series.instrument, 17, "100.5", "102.4", "100", "102"
+        )
+        series = replace(series, candles=tuple(candles))
     if outcome == "stop_first":
         candles = list(series.candles)
         candles[14] = make_candle(
