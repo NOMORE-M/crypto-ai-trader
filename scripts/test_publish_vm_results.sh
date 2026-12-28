@@ -114,6 +114,7 @@ RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_trading_execution.py::test_w1_execution_failure - main baseline W1 failure
 FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - main baseline W2 failure
 STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 ALL_STAGES=FAIL
 ===== w1/sample-branch =====
 EXPECTED=$w1sha
@@ -143,6 +144,7 @@ FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - 
 FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
 ERROR src/crypto_trader/q_t_onset_observability.py::test_shared_onset_source_failure - AssertionError: shared source
 STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 STAGE_FAILURE_COUNT=3
 ALL_STAGES=FAIL
 ===== w2/sample-branch =====
@@ -173,6 +175,7 @@ FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - 
 FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
 ERROR src/crypto_trader/q_t_onset_observability.py::test_shared_onset_source_failure - AssertionError: shared source
 STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 STAGE_FAILURE_COUNT=3
 ALL_STAGES=FAIL
 ===== Summary =====
@@ -193,6 +196,7 @@ ACTUAL=$main_sha
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_trading_execution.py::test_baseline_w1_failure - main baseline detail
 STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 ALL_STAGES=FAIL
 ===== w1/sample-branch =====
 EXPECTED=$w1sha
@@ -200,6 +204,7 @@ ACTUAL=$w1sha
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_trading_execution.py::test_baseline_w1_failure - same W1 baseline detail
 STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
 ALL_STAGES=FAIL
 ===== Summary =====
 FAIL: main at $main_sha (exit 1)
