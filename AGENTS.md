@@ -441,7 +441,13 @@ one-time root migration is lease-guarded; normal worker appends use ordinary
 non-force pushes with bounded retry. A worker append must prove that its
 staged path and commit diff contain exactly its selected numbered file and
 that the counterpart report blob is unchanged. The full VM log remains local
-under `/tmp`; publication status never changes test status.
+under `/tmp`; publication status never changes test status. The publisher
+derives each worker's baseline capture status and counts only when the same-run
+main and selected-worker full-pytest sections are present; otherwise those
+fields remain `NOT_AVAILABLE` / `unknown`. Each precheck command's combined
+stdout/stderr, exact command and exit code are retained locally in
+`/tmp/vm_publisher_precheck.details.log`; only summary status lines enter the
+Git report.
 ## 6. MERGING (worker-owned)
 
 Merge your own PR when ALL are true:
