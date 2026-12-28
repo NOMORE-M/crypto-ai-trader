@@ -912,3 +912,69 @@ def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() 
     assert set(candidate.metrics.onset_support.values()) == {
         ScorecardSupportStatus.NOT_EVALUABLE
     }
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        (
+            "definitely_early_warning_recall",
+            Decimal("0.5"),
+            "not_evaluable_onset_must_hide_recall_metrics",
+        ),
+        (
+            "actionable_entry_recall",
+            Decimal("0.5"),
+            "not_evaluable_onset_must_hide_recall_metrics",
+        ),
+        (
+            "complete_fill_eq_p50",
+            Decimal("0.2"),
+            "not_evaluable_onset_must_hide_eq_and_fill_coverage",
+        ),
+        (
+            "complete_fill_eq_p75",
+            Decimal("0.2"),
+            "not_evaluable_onset_must_hide_eq_and_fill_coverage",
+        ),
+        (
+            "complete_fill_eq_p90",
+            Decimal("0.2"),
+            "not_evaluable_onset_must_hide_eq_and_fill_coverage",
+        ),
+        (
+            "cost_complete_coverage_among_warnings",
+            Decimal("0.5"),
+            "not_evaluable_onset_must_hide_eq_and_fill_coverage",
+        ),
+    ],
+)
+def test_not_evaluable_onset_cannot_expose_recall_or_eq_metrics(
+    field: str,
+    value: Decimal,
+    reason: str,
+) -> None:
+    all_episodes = _candidate_episodes("withheld-metric")
+    episodes = all_episodes[:5] + all_episodes[50:55]
+    report = summarize_qt_onset_observability(
+        episodes,
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
+    assert all(
+        stratum.support_status is QTOnsetSupportStatus.NOT_EVALUABLE
+        for stratum in report.strata
+    )
+    forged_stratum = replace(report.strata[0], **{field: value})
+    forged_report = replace(
+        report,
+        strata=(forged_stratum, report.strata[1]),
+    )
+
+    with pytest.raises(ScorecardError, match=reason):
+        build_candidate_quality_frontier(
+            candidate_id="withheld-metric",
+            population_fingerprint=POPULATION,
+            onset_report=forged_report,
+            family_false_alert=_family_evidence(),
+            complete_fill_intent_evidence=_intent_evidence(episodes),
+        )
