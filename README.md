@@ -93,6 +93,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
+## Worker 1 status — synthetic warning/actionability scorecard
+
+<!-- W1-STATUS -->
+- **W1 #487 ACTIVE:** [PR #521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) implements the Stage 1 synthetic/read-only scorecard, keeping definitely-early warning recall distinct from actionable-entry recall and requiring complete-fill intent evidence.
+- **Validation:** focused threshold and scorecard gates last passed on an earlier code head; the latest owner invocation stopped at the candidate publisher-harness precheck, before branch tests. Exact-head VMware validation remains required. Repository-wide Ruff, mypy and full pytest remain FAIL; the known baseline is not waived.
+- **Next:** pass the candidate publisher integration harness, then validate the current exact branch head with the owner command. Keep #486 and #517 queued until #487 is accepted.
+- **Safety:** synthetic/read-only only. No market-data capture, model fitting or selection, promotion, testnet or live trading; issue #94 remains OPEN / NOT ACCEPTED.
+<!-- /W1-STATUS -->
+
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
