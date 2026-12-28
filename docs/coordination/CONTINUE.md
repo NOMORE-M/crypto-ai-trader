@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 28 December 2026, 02:36 UTC
+Last reconciled: 28 December 2026 (W1 precheck recovery and exact-head refresh)
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -72,12 +72,15 @@ Data gate: issue #347 still admits zero exact historical ordinary-crypto Q_t row
 ### ACTIVE: #487 / draft PR #521 — warning/actionability scorecard and all 41 threshold repairs
 
 - Branch: `w1/early-warning-actionability-scorecard-20261228`.
-- Current exact head: `84fdef0f2272c364ef44272be85ccd5308a62c2d`.
-- Live compare to main `151f08ce5978b205a853c943301e7158371eb900`: **39 ahead / 1 behind**; merge base is `1be77042f187a71d39e69ce698eeb75b4273270c`. It must safely sync the newest shared-ledger commit before acceptance. PR #521 remains DRAFT.
-- The code/docs add the synthetic warning/actionability scorecard, repair the required fill-evidence fixtures and target interval fixtures, add the threshold-failure root-cause inventory and retain the fail-closed runner additions. No market-origin data is used.
-- Owner VM run `20261228T023102Z-1001626` tested a stale W1 head (`79cd257...`), not current `84fdef...`. On that old W1 head, threshold Ruff and scorecard Ruff passed, but scorecard mypy failed and scorecard pytest failed (exit 2); full suite had 34 failing test names. The current W1 head has no exact-head test or VM result. Hosted Actions run `52210020510` stopped at repository Ruff, so mypy/pytest were skipped.
-- Required before acceptance: all 41 `tests/test_early_warning_threshold.py` cases pass; all 25 scorecard tests pass; explicit Ruff and mypy on every changed W1 Python file pass (including scorecard script); full pytest shows no threshold failure names and no new test failure names versus current main; exact-head owner VMware report is published. Update the PR body/status with the current head and exact evidence. Keep PR draft until every gate is met.
-- The W1 branch contains an outdated one-line edit to this shared `CONTINUE.md`; preserve the newer current-main ledger when syncing. Keep W1 implementation history in `docs/coordination/W1.md` and issue/PR, not as an old cross-worker SHA snapshot here.
+- Current exact head: `e318dcd279edcdc11a0acd99cdbdd7f233923995` (PR #521; DRAFT/open/mergeable).
+- Current main: `2c2230995f707df90265e956bc8b474a294054f2`; live compare: **49 ahead / 0 behind**, merge base equals current main.
+- The implementation remains synthetic-only: separate definitely-early warning and actionable-entry recall, typed complete-fill intent/expiry/all-slice evidence, exact H/tau/onset decomposition, minimum-lead (R(m)), and no-loss-to-baseline constrained scorecard. Threshold fixture/type repairs and the 42-test threshold / 25-test scorecard gates remain part of the acceptance set.
+- Last W1 report `20261228T030116Z-1004660` is a precheck failure: publisher harness exit 128, `VM_TEST_EXIT_STATUS=126`, `BRANCH=RUN_NOT_STARTED`. No W1 or W2 branch validation occurred. Publication success did not make tests PASS.
+- Publisher harness fixes are on this branch at `763061222350e0cd9acf438adba2b5be74594ff9`. Since main still has the broken harness, section 5 in this branch extracts the corrected harness from the active W1 ref into a temporary directory, pairs it with the publisher and `AGENTS.md` from main, and runs it before the normal main/W1/W2 no-merge VM matrix. After merge and branch deletion, it falls back to main's harness.
+- An isolated `bash -n` check passed for the new extraction block. The full corrected publisher harness, 42 threshold tests, 25 scorecard tests, changed-W1 Ruff/mypy, full pytest failure-name comparison and exact-head VMware run remain unverified.
+- Required before acceptance: all 42 threshold tests and all 25 scorecard tests pass; changed-W1 Ruff and mypy have zero findings; the ten-scenario fail-closed harness passes; full pytest has no threshold failures or new names versus current main; exact-head owner VMware validation is published. Keep PR #521 draft; no #509 infrastructure-only exception applies.
+- The latest research-lead queue decision requires the shared GitHub coordination cleanup only after both #487/#521 and #514/#519 have independently met their acceptance gates and are merged. Do not advance to #486 until that cleanup is completed.
+- Main `CONTINUE.md` content is preserved except for this W1-owned active-status refresh. No market rows, candidate selection, fitting/calibration, validation/test access, owner-local data/runtime/store, credentials, capture/backfill, training, promotion, testnet or live activity.
 
 ### NEXT: #486 — buy-pressure / price-response diagnostic
 
