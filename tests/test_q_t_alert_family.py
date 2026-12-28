@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from crypto_trader.early_warning_threshold import EarlyWarningScoreRow, EntryQualityEvidence
+from crypto_trader.early_warning_threshold import EntryQualityEvidence, EarlyWarningScoreRow
 from crypto_trader.q_t_alert_family import (
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
