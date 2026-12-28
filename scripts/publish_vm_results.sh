@@ -276,7 +276,6 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   fi
   printf 'FINAL_BRANCH_RESULT=%s\nBRANCH_RUNNER_EXIT_STATUS=%s\nALL_STAGES=%s\nSTAGE_FAILURE_COUNT=%s\n' "$result" "${EXITCODE[$SELECTED]:-unknown}" "$stages" "${FAILCOUNT[$SELECTED]:-unknown}"
   printf '%s' "${STAGEOUT[$SELECTED]:-STAGE_RECORD=UNAVAILABLE$'\n'}"
-  printf '%s' "${STAGEOUT[$SELECTED]:-STAGE_RECORD=UNAVAILABLE$'\n'}"
   printf 'WORKER_SCOPED_EVIDENCE_BEGIN\n'
   printf '%s' "${WORKER_EVIDENCE[$SELECTED]:-}"
   printf 'WORKER_SCOPED_EVIDENCE_END\n'
