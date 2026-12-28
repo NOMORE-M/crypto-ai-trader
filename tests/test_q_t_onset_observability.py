@@ -396,7 +396,9 @@ def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None
     assert metrics.complete_fill_count == 1
     assert metrics.actionable_entry_count == 0
     assert metrics.filled_not_actionable_warning_count == 1
-    assert metrics.complete_fill_eq_values == (Decimal("0.34"),)
+    # EQ distributions remain suppressed until the frozen support floor passes.
+    assert metrics.complete_fill_eq_values == ()
+    assert metrics.complete_fill_eq_p50 is None
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
     ] == 1
@@ -422,10 +424,9 @@ def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
     assert metrics.complete_fill_count == 2
     assert metrics.actionable_entry_count == 0
     assert metrics.filled_not_actionable_warning_count == 2
-    assert metrics.complete_fill_eq_values == (
-        Decimal("0.20"),
-        Decimal("0.20"),
-    )
+    # The one-day fixture is below the support floor; do not expose EQ samples.
+    assert metrics.complete_fill_eq_values == ()
+    assert metrics.complete_fill_eq_p50 is None
 
 
 def test_all_early_event_categories_reconcile_without_merging_unknowns() -> None:
@@ -548,7 +549,17 @@ def test_support_floor_is_applied_separately_to_each_onset_type() -> None:
 
 def test_incomplete_cohort_day_events_are_excluded_from_each_subtype_denominator() -> None:
     incomplete_start = BASE + timedelta(days=90)
-    episode = make_episode("incomplete-day", start=incomplete_start)
+    base_episode = make_episode("incomplete-day")
+    episode = replace(
+        base_episode,
+        episode_start_feature_as_of=incomplete_start,
+        target_touch_lower_bound_at=incomplete_start + timedelta(minutes=20),
+        target_touch_upper_bound_at=incomplete_start + timedelta(minutes=20),
+        target_window_deadline_at=incomplete_start + timedelta(minutes=35),
+        first_feature_available_at=incomplete_start + timedelta(minutes=5),
+        first_forecast_available_at=incomplete_start + timedelta(minutes=6),
+        first_definitely_early_warning_available_at=incomplete_start + timedelta(minutes=7),
+    )
     report = summarize_qt_onset_observability(
         (episode,), complete_eligible_utc_days=complete_days()
     )
