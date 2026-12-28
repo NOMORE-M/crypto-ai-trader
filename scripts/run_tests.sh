@@ -24,6 +24,7 @@ run_stage() {
     shift 2
 
     if ! command -v "$executable" >/dev/null 2>&1; then
+        printf 'RUN_STAGE_EXIT=%s EXIT_CODE=127\\n' "$stage"
         record_stage "$stage" "FAIL" "missing_required_executable:$executable"
         return 0
     fi
@@ -33,6 +34,7 @@ run_stage() {
     printf '\n'
     "$@"
     local stage_exit=$?
+    printf 'RUN_STAGE_EXIT=%s EXIT_CODE=%s\\n' "$stage" "$stage_exit"
     if [[ "$stage_exit" -eq 0 ]]; then
         record_stage "$stage" "PASS"
     else
