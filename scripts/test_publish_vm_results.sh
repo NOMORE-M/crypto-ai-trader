@@ -238,8 +238,14 @@ collected 4 items
 RUN_STAGE_EXIT=SCORECARD_PYTEST EXIT_CODE=1
 STAGE_SCORECARD_PYTEST=FAIL
 STAGE_W1_SCOPED_RUFF=PASS
+W1_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/early_warning_threshold.py scripts/qt_actionability_scorecard.py
+W1_SCOPED_RUFF_EXIT_CODE=0
 STAGE_W1_SCOPED_MYPY=PASS
+W1_SCOPED_MYPY_COMMAND=mypy scripts/qt_actionability_scorecard.py
+W1_SCOPED_MYPY_EXIT_CODE=0
 STAGE_W2_SCOPED_RUFF=FAIL
+W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py
+W2_SCOPED_RUFF_EXIT_CODE=1
 STAGE_W1_BASELINE_CAPTURE=PASS
 W1_BASELINE_CAPTURE_STATUS=PASS
 W1_BASELINE_FAILURE_COUNT=1
@@ -472,6 +478,10 @@ contains "$ROOT/w1-evidence.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W1_SCOPED_RUFF=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/early_warning_threshold.py scripts/qt_actionability_scorecard.py'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_SCOPED_RUFF_EXIT_CODE=0'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_SCOPED_MYPY_COMMAND=mypy scripts/qt_actionability_scorecard.py'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_SCOPED_MYPY_EXIT_CODE=0'
 contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W1_SCOPED_MYPY=PASS'
 contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W1_BASELINE_CAPTURE=PASS'
 contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=PASS'
@@ -493,6 +503,8 @@ run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "
 contains "$ROOT/w2-evidence.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_RUFF=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_RUFF_EXIT_CODE=1'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_MYPY=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_BASELINE_CAPTURE=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ALERT_FAMILY=PASS'
@@ -533,6 +545,35 @@ not_contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W1_SCOPED_RUFF'
 not_contains "$ROOT/owner/VM Result 2.txt" 'W1_BASELINE_FAILURE_COUNT'
 [[ "$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')" == "$W1_BLOB_BEFORE" ]] || fail 'W2 scoped evidence append changed Result 1 counterpart blob'
 [[ "$(tree_names "$ROOT/owner" HEAD)" == "$(printf '%s\n' 'VM Result 1.txt' 'VM Result 2.txt')" ]] || fail 'scoped evidence fixture changed report tree'
+
+# 5b. A worker full-pytest run without any main branch section is NOT_AVAILABLE.
+new_fixture no-main-section new
+ROOT="$TMP_ROOT/no-main-section"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== w1/sample-branch =====
+EXPECTED=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_worker_failure_without_main - worker failure
+1 failed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: w1/sample-branch at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/no-main.out"
+contains "$ROOT/no-main.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=w1/sample-branch'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=NOT_AVAILABLE'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=unknown'
+contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
+not_contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=main'
 
 # 5. A baseline comparison is NOT_AVAILABLE when main's full pytest never ran.
 new_fixture comparison-unavailable new
@@ -745,4 +786,4 @@ set -e
 [[ "$CALLER_EXIT" -eq 0 ]] || fail 'worker publication status capture propagated failure'
 contains "$TMP_ROOT/status.out" 'W1=1 W2=1'
 
-printf 'PASS: worker-isolated vm-results publisher regression harness (migration, W1/W2 one-path commits, failure, missing worker, push retention, concurrency, stale-root refresh, tmux-safe status capture)\n'
+printf 'PASS: worker-isolated vm-results publisher regression harness (worker-scoped stage/exit/count metadata, W1/W2 one-path commits, baseline PASS/FAIL/NOT_AVAILABLE, no-main and RUN_NOT_STARTED, stale SHA, push retention, concurrency and tmux-safe status capture)\n'
