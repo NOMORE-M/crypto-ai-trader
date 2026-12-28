@@ -263,7 +263,11 @@ ALL_STAGES=FAIL
 EXPECTED=$w2sha
 ACTUAL=$w2sha
 STAGE_W2_SCOPED_RUFF=PASS
+W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py
+W2_SCOPED_RUFF_EXIT_CODE=0
 STAGE_W2_SCOPED_MYPY=PASS
+W2_SCOPED_MYPY_COMMAND=mypy src/crypto_trader/q_t_alert_family.py
+W2_SCOPED_MYPY_EXIT_CODE=0
 STAGE_W2_FOCUSED_ALERT_FAMILY=PASS
 STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS
 STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS
@@ -498,13 +502,17 @@ contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0'
 contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_NEW_FAILURE_COUNT=0'
 contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
+not_contains "$ROOT/owner/VM Result 1.txt" 'W2_SCOPED_RUFF_COMMAND='
+not_contains "$ROOT/owner/VM Result 1.txt" 'W2_SCOPED_MYPY_COMMAND='
 not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT'
 run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-evidence.out"
 contains "$ROOT/w2-evidence.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_RUFF=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py'
-contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_RUFF_EXIT_CODE=1'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_RUFF_EXIT_CODE=0'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_MYPY_COMMAND=mypy src/crypto_trader/q_t_alert_family.py'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_SCOPED_MYPY_EXIT_CODE=0'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_MYPY=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_BASELINE_CAPTURE=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ALERT_FAMILY=PASS'
