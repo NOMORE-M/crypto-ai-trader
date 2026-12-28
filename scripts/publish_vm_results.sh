@@ -185,20 +185,20 @@ fi
 WORKER_BASELINE_COMPARISON="NOT_AVAILABLE"
 WORKER_BASELINE_FAILURE_COUNT="unknown"
 WORKER_NEW_FAILURE_COUNT="unknown"
-if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "\${SEEN[main]:-}" && -n "\${SEEN[$SELECTED]:-}" ]]; then
+if [[ "$SELECTED" != "RUN_NOT_STARTED" && -n "${SEEN[main]:-}" && -n "${SEEN["$SELECTED"]:-}" ]]; then
   declare -A MAIN_WORKER_FAILURES=()
-  for failure_key in "\${!PYFAIL_SET[@]}"; do
+  for failure_key in "${!PYFAIL_SET[@]}"; do
     if [[ "$failure_key" == main::* ]]; then
-      failure_name="\${failure_key#main::}"
+      failure_name="${failure_key#main::}"
       MAIN_WORKER_FAILURES["$failure_name"]=1
     fi
   done
-  WORKER_BASELINE_FAILURE_COUNT="\${#MAIN_WORKER_FAILURES[@]}"
+  WORKER_BASELINE_FAILURE_COUNT="${#MAIN_WORKER_FAILURES[@]}"
   WORKER_NEW_FAILURE_COUNT=0
-  for failure_key in "\${!PYFAIL_SET[@]}"; do
+  for failure_key in "${!PYFAIL_SET[@]}"; do
     if [[ "$failure_key" == "$SELECTED"::* ]]; then
-      failure_name="\${failure_key#"$SELECTED"::}"
-      if [[ -z "\${MAIN_WORKER_FAILURES[$failure_name]:-}" ]]; then
+      failure_name="${failure_key#"$SELECTED"::}"
+      if [[ -z "${MAIN_WORKER_FAILURES[$failure_name]:-}" ]]; then
         WORKER_NEW_FAILURE_COUNT=$((WORKER_NEW_FAILURE_COUNT + 1))
       fi
     fi
