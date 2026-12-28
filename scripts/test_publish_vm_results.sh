@@ -64,7 +64,11 @@ PUBLISHER_PRECHECK_STAGE_BASH_N=PASS
 ===== main =====
 EXPECTED=$main_sha
 ACTUAL=$main_sha
-ALL_STAGES=PASS
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_w1_execution_failure - main baseline W1 failure
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - main baseline W2 failure
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
 ===== w1/sample-branch =====
 EXPECTED=$w1sha
 ACTUAL=$w1sha
@@ -127,9 +131,9 @@ STAGE_MYPY=FAIL
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_early_warning_threshold.py::test_w1_threshold_failure - AssertionError: W1 threshold
 FAILED scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure - AssertionError: W1 scorecard
-FAILED tests/test_trading_execution.py::test_w1_execution_failure - AssertionError: W1 execution
+FAILED tests/test_trading_execution.py::test_w1_execution_failure - AssertionError: W1 execution (same main baseline)
 FAILED tests/test_binance_spot_adapter.py::test_w1_binance_failure - AssertionError: W1 Binance
-FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family (same main baseline)
 FAILED tests/test_q_t_onset_observability.py::test_w2_onset_failure - AssertionError: W2 onset
 FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - AssertionError: W2 calibration
 FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
@@ -261,6 +265,9 @@ W1_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w1-scope.out" | tail -n 
 contains "$W1_REPORT" 'DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist'
 contains "$W1_REPORT" 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py'
 contains "$W1_REPORT" 'DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot'
+contains "$W1_REPORT" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=FAIL'
+contains "$W1_REPORT" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
+contains "$W1_REPORT" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=3'
 contains "$W1_REPORT" 'STAGE_REPOSITORY_RUFF=FAIL'
 contains "$W1_REPORT" 'STAGE_MYPY=FAIL'
 contains "$W1_REPORT" 'STAGE_FULL_PYTEST=FAIL'
@@ -290,6 +297,9 @@ fetch_reports "$ROOT/owner"
 W2_REPORT="$ROOT/owner/VM Result 2.txt"
 W2_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w2-scope.out" | tail -n 1)"
 contains "$W2_REPORT" 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation'
+contains "$W2_REPORT" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=FAIL'
+contains "$W2_REPORT" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
+contains "$W2_REPORT" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=3'
 contains "$W2_REPORT" 'STAGE_REPOSITORY_RUFF=FAIL'
 contains "$W2_REPORT" 'STAGE_MYPY=FAIL'
 contains "$W2_REPORT" 'STAGE_FULL_PYTEST=FAIL'
