@@ -372,6 +372,8 @@ def _frontier(
         candidate_id=candidate_id,
         population_fingerprint=POPULATION,
         onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
         family_false_alert=family or _family_evidence(),
         complete_fill_intent_evidence=intent_evidence,
         after_cost_outcomes=after_cost,
@@ -609,6 +611,8 @@ def test_partial_intent_timestamps_remain_execution_unknown() -> None:
         candidate_id=candidate_id,
         population_fingerprint=POPULATION,
         onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
         family_false_alert=_family_evidence(),
         complete_fill_intent_evidence=tuple(evidence),
     )
@@ -648,7 +652,64 @@ def test_complete_fill_requires_order_intent_evidence_for_every_fill() -> None:
             candidate_id="missing-intent",
             population_fingerprint=POPULATION,
             onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
             family_false_alert=_family_evidence(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "mutate"),
+    [
+        ("source_row_id", lambda item: "foreign-source-row"),
+        ("replay_id", lambda item: "foreign-replay"),
+        (
+            "fill_slice_available_at",
+            lambda item: (item.fill_slice_available_at[0] + timedelta(seconds=1),),
+        ),
+        (
+            "forecast_available_at",
+            lambda item: item.forecast_available_at + timedelta(seconds=1),
+        ),
+        (
+            "warning_available_at",
+            lambda item: item.warning_available_at + timedelta(seconds=1),
+        ),
+        (
+            "maximum_entry_unit_cost",
+            lambda item: item.maximum_entry_unit_cost + Decimal("1"),
+        ),
+        (
+            "fee_rounding_provenance_id",
+            lambda item: "foreign-fee-rounding-proof",
+        ),
+    ],
+)
+def test_complete_fill_intent_sidecar_must_match_source_episode(
+    field: str,
+    mutate,
+) -> None:
+    candidate_id = f"sidecar-mismatch-{field}"
+    episodes = _candidate_episodes(candidate_id)
+    report = summarize_qt_onset_observability(
+        episodes,
+        complete_eligible_utc_days=COMPLETE_DAYS,
+    )
+    evidence = list(_intent_evidence(episodes))
+    evidence[0] = replace(evidence[0], **{field: mutate(evidence[0])})
+
+    with pytest.raises(
+        ScorecardError,
+        match="complete_fill_intent_not_bound_to_onset_episode",
+    ):
+        build_candidate_quality_frontier(
+            candidate_id=candidate_id,
+            population_fingerprint=POPULATION,
+            onset_report=report,
+            onset_episodes=episodes,
+            complete_eligible_utc_days=COMPLETE_DAYS,
+            family_false_alert=_family_evidence(),
+            complete_fill_intent_evidence=tuple(evidence),
         )
 
 
@@ -782,8 +843,9 @@ def test_complete_fill_boundary_keeps_all_fills_but_requires_strict_gates() -> N
 
 
 def test_scorecard_refuses_to_pool_distinct_horizon_tau_cells() -> None:
+    episodes = _candidate_episodes("multi-cell", extra_variant=True)
     report = summarize_qt_onset_observability(
-        _candidate_episodes("multi-cell", extra_variant=True),
+        episodes,
         complete_eligible_utc_days=COMPLETE_DAYS,
     )
     with pytest.raises(ScorecardError, match="one_exact_h_tau"):
@@ -791,6 +853,8 @@ def test_scorecard_refuses_to_pool_distinct_horizon_tau_cells() -> None:
             candidate_id="multi-cell",
             population_fingerprint=POPULATION,
             onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
             family_false_alert=_family_evidence(),
         )
 
@@ -813,6 +877,8 @@ def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() 
                 episodes,
                 complete_eligible_utc_days=COMPLETE_DAYS,
             ),
+            onset_episodes=episodes,
+            complete_eligible_utc_days=COMPLETE_DAYS,
             family_false_alert=_family_evidence(),
             complete_fill_intent_evidence=_intent_evidence(episodes),
             after_cost_outcomes=duplicate,
@@ -867,6 +933,8 @@ def test_family_day_denominator_must_match_the_exact_onset_cohort_days() -> None
             candidate_id="day-mismatch",
             population_fingerprint=POPULATION,
             onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
             family_false_alert=mismatched_family,
             complete_fill_intent_evidence=_intent_evidence(episodes),
         )
@@ -930,6 +998,8 @@ def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() 
         candidate_id="under-supported",
         population_fingerprint=POPULATION,
         onset_report=report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
         family_false_alert=_family_evidence(),
         complete_fill_intent_evidence=_intent_evidence(episodes),
     )
@@ -1014,6 +1084,8 @@ def test_not_evaluable_onset_cannot_expose_recall_or_eq_metrics(
             candidate_id="withheld-metric",
             population_fingerprint=POPULATION,
             onset_report=forged_report,
+undefinedonset_episodes=episodes,
+undefinedcomplete_eligible_utc_days=COMPLETE_DAYS,
             family_false_alert=_family_evidence(),
             complete_fill_intent_evidence=_intent_evidence(episodes),
         )
