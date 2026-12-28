@@ -67,6 +67,8 @@ write_log() {
     local w2_sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     local main_stage="$status"
     cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N=PASS
 ===== main =====
 EXPECTED=$main_sha
 ACTUAL=$main_sha
@@ -163,6 +165,7 @@ assert_file_contains "$W2_FILE" 'BRANCH=w2/sample-branch'
 assert_file_not_contains "$W2_FILE" 'BRANCH=w1/sample-branch'
 assert_file_contains "$W1_FILE" 'FINAL_BRANCH_RESULT=PASS'
 assert_file_contains "$W1_FILE" 'STAGE_REPOSITORY_RUFF=PASS'
+assert_file_contains "$W1_FILE" 'PUBLISHER_PRECHECK_STAGE_BASH_N=PASS'
 assert_file_contains "$W2_FILE" 'VM_TEST_EXIT_STATUS=0'
 after_count="$("$REAL_GIT" -C "$ROOT/owner" rev-list --count origin/vm-results)"
 [[ "$after_count" -eq $((before_count + 1)) ]] || fail "green run did not publish both reports in one commit"
