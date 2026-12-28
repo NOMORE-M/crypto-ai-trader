@@ -53,6 +53,8 @@ fi
 declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
 declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
+declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
+declare -a RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
 safe_line() {
@@ -124,26 +126,65 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" =~ ^ACTUAL=([0-9a-fA-F]{40})$ ]]; then ACTUAL["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
   if [[ "$line" =~ ^ALL_STAGES=(PASS|FAIL)$ ]]; then STAGES["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
   if [[ "$line" =~ ^STAGE_FAILURE_COUNT=([0-9]+)$ ]]; then FAILCOUNT["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
-  if [[ "$line" =~ ^RUN_STAGE=([A-Z0-9_]+)[[:space:]]COMMAND= ]]; then
-    ACTIVE="${BASH_REMATCH[1]}"
+  if [[ "$line" =~ ^RUN_STAGE=([A-Z0-9_]+)[[:space:]]COMMAND=(.*)$ ]]; then
+    ACTIVE="\${BASH_REMATCH[1]}"
+    run_key="$CURRENT::$ACTIVE"
+    if [[ -z "\${RUN_COMMAND[$run_key]+present}" ]]; then RUN_KEYS+=("$run_key"); fi
+    RUN_COMMAND["$run_key"]="\${BASH_REMATCH[2]}"
     if [[ "$ACTIVE" == "FULL_PYTEST" ]]; then FULLPYTEST_RUN["$CURRENT"]=1; fi
     continue
   fi
+  if [[ "$line" =~ ^RUN_STAGE_EXIT=([A-Z0-9_]+)[[:space:]]EXIT_CODE=([0-9]+)$ ]]; then
+    RUN_EXIT["$CURRENT::\${BASH_REMATCH[1]}"]="\${BASH_REMATCH[2]}"
+    continue
+  fi
   if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+)=(PASS|FAIL|SKIP)$ ]]; then
+    stage_name="\${BASH_REMATCH[1]#STAGE_}"
+    case "$stage_name" in
+      W1_*|W2_*) [[ "$stage_name" == "$WORKER"_* ]] || { ACTIVE=""; continue; } ;;
+    esac
     STAGEOUT["$CURRENT"]+="$line"$'\n'
-    [[ "$ACTIVE" != "${BASH_REMATCH[1]#STAGE_}" ]] || ACTIVE=""
+    [[ "$ACTIVE" != "$stage_name" ]] || ACTIVE=""
     continue
   fi
   if [[ "$line" =~ ^(STAGE_[A-Z0-9_]+_DETAIL)=([^[:cntrl:]]*)$ ]]; then
+    detail_stage="\${BASH_REMATCH[1]#STAGE_}"
+    case "$detail_stage" in
+      W1_*|W2_*) [[ "$detail_stage" == "$WORKER"_* ]] || continue ;;
+    esac
     STAGEOUT["$CURRENT"]+="$line"$'\n'; continue
   fi
+  if [[ "$line" =~ ^(W1|W2)_[A-Z0-9_]+=[^[:cntrl:]]*$ ]]; then
+    [[ "\${BASH_REMATCH[1]}" == "$WORKER" ]] && WORKER_EVIDENCE["$CURRENT"]+="$(safe_line "$line")"$'\n'
+    continue
+  fi
+  if [[ "$line" =~ ^FULL_PYTEST_WORKER_BASELINE_[A-Z0-9_]+=[^[:cntrl:]]*$ ]]; then
+    WORKER_EVIDENCE["$CURRENT"]+="RUNNER_REPORTED_$line"$'\n'
+    continue
+  fi
   if [[ -n "$ACTIVE" ]]; then
+    run_key="$CURRENT::$ACTIVE"
+    if [[ "$line" =~ collected[[:space:]]([0-9]+)[[:space:]]items? ]]; then
+      RUN_COLLECTED["$run_key"]="\${BASH_REMATCH[1]}"
+    fi
+    summary_seen=0
+    if [[ "$line" =~ ([0-9]+)[[:space:]]+passed ]]; then RUN_PASSED["$run_key"]="\${BASH_REMATCH[1]}"; summary_seen=1; fi
+    if [[ "$line" =~ ([0-9]+)[[:space:]]+failed ]]; then RUN_FAILED["$run_key"]="\${BASH_REMATCH[1]}"; summary_seen=1; fi
+    if [[ "$line" =~ ([0-9]+)[[:space:]]+skipped ]]; then RUN_SKIPPED["$run_key"]="\${BASH_REMATCH[1]}"; summary_seen=1; fi
+    if [[ "$line" =~ ([0-9]+)[[:space:]]+errors? ]]; then RUN_ERRORS["$run_key"]="\${BASH_REMATCH[1]}"; summary_seen=1; fi
+    if [[ "$summary_seen" -eq 1 ]]; then
+      summary_total=$((
+        \${RUN_PASSED[$run_key]:-0} + \${RUN_FAILED[$run_key]:-0} +
+        \${RUN_SKIPPED[$run_key]:-0} + \${RUN_ERRORS[$run_key]:-0}
+      ))
+      if [[ -z "\${RUN_COLLECTED[$run_key]:-}" ]]; then RUN_COLLECTED["$run_key"]="$summary_total"; fi
+    fi
     diagnostic_path="$(diagnostic_path_from_line "$line")"
     if worker_owns_diagnostic_line "$diagnostic_path"; then
-      n="${DIAGCOUNT[$CURRENT]:-0}"
+      n="\${DIAGCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'; DIAGCOUNT["$CURRENT"]=$((n+1)); fi
     fi
-  fi
+  fi  fi
 done < "$LOG_FILE"
 
 # Extract full-pytest failure names within branch-local sections only.
@@ -235,6 +276,24 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   fi
   printf 'FINAL_BRANCH_RESULT=%s\nBRANCH_RUNNER_EXIT_STATUS=%s\nALL_STAGES=%s\nSTAGE_FAILURE_COUNT=%s\n' "$result" "${EXITCODE[$SELECTED]:-unknown}" "$stages" "${FAILCOUNT[$SELECTED]:-unknown}"
   printf '%s' "${STAGEOUT[$SELECTED]:-STAGE_RECORD=UNAVAILABLE$'\n'}"
+  printf '%s' "\${STAGEOUT[$SELECTED]:-STAGE_RECORD=UNAVAILABLE$'\n'}"
+  printf 'WORKER_SCOPED_EVIDENCE_BEGIN\n'
+  printf '%s' "\${WORKER_EVIDENCE[$SELECTED]:-}"
+  printf 'WORKER_SCOPED_EVIDENCE_END\n'
+  printf 'STAGE_EXECUTION_EVIDENCE_BEGIN\n'
+  for run_key in "\${RUN_KEYS[@]}"; do
+    [[ "$run_key" == "$SELECTED::"* ]] || continue
+    run_stage_name="\${run_key#"$SELECTED"::}"
+    run_command="$(safe_line "\${RUN_COMMAND[$run_key]}")"
+    printf 'RUN_STAGE_COMMAND_%s=%s\n' "$run_stage_name" "$run_command"
+    printf 'RUN_STAGE_EXIT_CODE_%s=%s\n' "$run_stage_name" "\${RUN_EXIT[$run_key]:-unknown}"
+    if [[ -n "\${RUN_COLLECTED[$run_key]:-}" || -n "\${RUN_PASSED[$run_key]:-}" || -n "\${RUN_FAILED[$run_key]:-}" || -n "\${RUN_SKIPPED[$run_key]:-}" || -n "\${RUN_ERRORS[$run_key]:-}" ]]; then
+      printf 'RUN_STAGE_COUNTS_%s COLLECTED=%s PASSED=%s FAILED=%s SKIPPED=%s ERRORS=%s\n' \
+        "$run_stage_name" "\${RUN_COLLECTED[$run_key]:-unknown}" "\${RUN_PASSED[$run_key]:-unknown}" \
+        "\${RUN_FAILED[$run_key]:-unknown}" "\${RUN_SKIPPED[$run_key]:-unknown}" "\${RUN_ERRORS[$run_key]:-unknown}"
+    fi
+  done
+  printf 'STAGE_EXECUTION_EVIDENCE_END\n'
   if [[ -n "${DIAG[$SELECTED]:-}" ]]; then printf 'DIAGNOSTICS_BEGIN\n%sDIAGNOSTICS_END\n' "${DIAG[$SELECTED]}"; else printf 'DIAGNOSTICS=none_selected_from_log\n'; fi
   if [[ -n "${PYFAIL[$SELECTED]:-}" ]]; then printf 'PYTEST_FAILURE_SUMMARY_BEGIN\n%sPYTEST_FAILURE_SUMMARY_END\n' "${PYFAIL[$SELECTED]}"; else printf 'PYTEST_FAILURE_SUMMARY=none_selected_from_log\n'; fi
   printf '============================================================\n\n'
