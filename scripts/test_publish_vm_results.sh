@@ -267,7 +267,7 @@ if [[ -f "$AGENTS_FILE" ]]; then
     if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
         fail "owner command contains a tmux-terminating directive"
     fi
-    grep -Fq 'if bash scripts/publish_vm_results.sh' "$TMP_ROOT/owner-command.txt" ||
+    grep -Fq 'if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"' "$TMP_ROOT/owner-command.txt" ||
         fail "owner command does not call publisher in a status-safe if branch"
     grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
         fail "owner command does not capture publisher exit status"
