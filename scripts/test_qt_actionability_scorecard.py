@@ -351,10 +351,13 @@ def _frontier(
         expired_episode_ids=expired_intent_ids,
         late_slice_episode_ids=late_slice_ids,
     )
+    intent_by_episode = {
+        value.q_episode_id: value for value in intent_evidence
+    }
     after_cost = tuple(
         AfterCostOutcome(
             item.q_episode_id,
-            f"after-cost-{item.q_episode_id}",
+            intent_by_episode[item.q_episode_id].replay_id,
             Decimal("0.02"),
             f"cost-proof-{item.q_episode_id}",
             entry_cost_complete=True,
@@ -362,10 +365,7 @@ def _frontier(
             fee_rounding_complete=True,
         )
         for item in complete_events
-        if next(
-            value for value in intent_evidence
-            if value.q_episode_id == item.q_episode_id
-        ).intent_is_valid
+        if intent_by_episode[item.q_episode_id].intent_is_valid
     )
     return build_candidate_quality_frontier(
         candidate_id=candidate_id,
@@ -740,6 +740,38 @@ def test_after_cost_evidence_rejects_duplicate_physical_episode_or_replay_ids() 
             after_cost_outcomes=duplicate,
         )
 
+
+
+def test_after_cost_outcome_must_match_verified_intent_replay_id() -> None:
+    episodes = _candidate_episodes("replay-mismatch")
+    intent_evidence = _intent_evidence(episodes)
+    first_intent = intent_evidence[0]
+    after_cost = (
+        AfterCostOutcome(
+            first_intent.q_episode_id,
+            "wrong-replay-id",
+            Decimal("0.02"),
+            "cost-proof",
+            entry_cost_complete=True,
+            exit_cost_complete=True,
+            fee_rounding_complete=True,
+        ),
+    )
+    with pytest.raises(
+        ScorecardError,
+        match="after_cost_outcome_has_expired_or_unverified_intent",
+    ):
+        build_candidate_quality_frontier(
+            candidate_id="replay-mismatch",
+            population_fingerprint=POPULATION,
+            onset_report=summarize_qt_onset_observability(
+                episodes,
+                complete_eligible_utc_days=COMPLETE_DAYS,
+            ),
+            family_false_alert=_family_evidence(),
+            complete_fill_intent_evidence=intent_evidence,
+            after_cost_outcomes=after_cost,
+        )
 
 
 def test_family_day_denominator_must_match_the_exact_onset_cohort_days() -> None:
