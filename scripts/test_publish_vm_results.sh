@@ -208,6 +208,74 @@ ALL_BRANCHES=FAIL
 LOG
 }
 
+write_worker_scoped_evidence_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+12 passed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=0
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+RUN_STAGE=THRESHOLD_PYTEST COMMAND=pytest tests/test_early_warning_threshold.py
+collected 3 items
+3 passed in 0.01s
+RUN_STAGE_EXIT=THRESHOLD_PYTEST EXIT_CODE=0
+STAGE_THRESHOLD_PYTEST=PASS
+RUN_STAGE=SCORECARD_PYTEST COMMAND=pytest scripts/test_qt_actionability_scorecard.py
+collected 4 items
+1 failed, 3 passed in 0.02s
+RUN_STAGE_EXIT=SCORECARD_PYTEST EXIT_CODE=1
+STAGE_SCORECARD_PYTEST=FAIL
+STAGE_W1_SCOPED_RUFF=PASS
+STAGE_W1_SCOPED_MYPY=PASS
+STAGE_W2_SCOPED_RUFF=FAIL
+W1_BASELINE_CAPTURE_STATUS=PASS
+W1_BASELINE_FAILURE_COUNT=53
+W1_BASELINE_NEW_FAILURE_COUNT=0
+FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
+FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=53
+FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited baseline
+53 failed in 2.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w2/sample-branch =====
+EXPECTED=$w2sha
+ACTUAL=$w2sha
+STAGE_W2_SCOPED_RUFF=PASS
+STAGE_W2_SCOPED_MYPY=PASS
+STAGE_W2_FOCUSED_ALERT_FAMILY=PASS
+STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS
+STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS
+STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS
+W2_BASELINE_CAPTURE_STATUS=PASS
+W2_BASELINE_FAILURE_COUNT=21
+W2_BASELINE_NEW_FAILURE_COUNT=0
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited baseline
+21 failed in 2.20s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $main_sha (exit 1)
+FAIL: w1/sample-branch at $w1sha (exit 1)
+FAIL: w2/sample-branch at $w2sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
@@ -368,6 +436,50 @@ contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0'
 contains "$ROOT/owner/VM Result 1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
 not_contains "$ROOT/owner/VM Result 1.txt" 'BRANCH=main'
+
+# 4b. Selected-worker scoped overrides, exact stage exits, pytest counts and
+#     baseline-capture metadata survive the report without cross-lane leakage.
+new_fixture scoped-evidence new
+ROOT="$TMP_ROOT/scoped-evidence"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+write_worker_scoped_evidence_log "$ROOT/vm_test.log" "$MAIN_SHA"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-evidence.out"
+contains "$ROOT/w1-evidence.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
+contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W1_SCOPED_RUFF=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W1_SCOPED_MYPY=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_CAPTURE_STATUS=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_BASELINE_FAILURE_COUNT=53'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COMMAND_THRESHOLD_PYTEST=pytest tests/test_early_warning_threshold.py'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_EXIT_CODE_THRESHOLD_PYTEST=0'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COUNTS_THRESHOLD_PYTEST COLLECTED=3 PASSED=3 FAILED=0'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COMMAND_SCORECARD_PYTEST=pytest scripts/test_qt_actionability_scorecard.py'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_EXIT_CODE_SCORECARD_PYTEST=1'
+contains "$ROOT/owner/VM Result 1.txt" 'RUN_STAGE_COUNTS_SCORECARD_PYTEST COLLECTED=4 PASSED=3 FAILED=1'
+contains "$ROOT/owner/VM Result 1.txt" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS'
+contains "$ROOT/owner/VM Result 1.txt" 'ALL_STAGES=FAIL'
+not_contains "$ROOT/owner/VM Result 1.txt" 'STAGE_W2_SCOPED_RUFF'
+not_contains "$ROOT/owner/VM Result 1.txt" 'W2_BASELINE_FAILURE_COUNT'
+run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-evidence.out"
+contains "$ROOT/w2-evidence.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_RUFF=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_SCOPED_MYPY=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ALERT_FAMILY=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_CAPTURE_STATUS=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_FAILURE_COUNT=21'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_COMMAND_FULL_PYTEST=pytest --cov=crypto_trader'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_EXIT_CODE_FULL_PYTEST=1'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_COUNTS_FULL_PYTEST COLLECTED=21 PASSED=0 FAILED=21'
+contains "$ROOT/owner/VM Result 2.txt" 'ALL_STAGES=FAIL'
+not_contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W1_SCOPED_RUFF'
+not_contains "$ROOT/owner/VM Result 2.txt" 'W1_BASELINE_FAILURE_COUNT'
+[[ "$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')" == "$W1_BLOB_BEFORE" ]] || fail 'W2 scoped evidence append changed Result 1 counterpart blob'
+[[ "$(tree_names "$ROOT/owner" HEAD)" == "$(printf '%s\n' 'VM Result 1.txt' 'VM Result 2.txt')" ]] || fail 'scoped evidence fixture changed report tree'
 
 # 5. A baseline comparison is NOT_AVAILABLE when main's full pytest never ran.
 new_fixture comparison-unavailable new
