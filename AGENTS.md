@@ -190,7 +190,7 @@ only when their exact remote refs exist. Always use `--no-merge`.
 
 ```
 clear
-W1_BRANCH="w1/vm-results-publisher-20261228"
+W1_BRANCH="w1/early-warning-actionability-scorecard-20261228"
 VM_LOG="/tmp/vm_test.log"
 VM_RAW_LOG="/tmp/vm_test.raw.log"
 CANDIDATE_DIR=""
