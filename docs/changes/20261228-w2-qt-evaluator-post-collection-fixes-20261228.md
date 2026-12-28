@@ -1,5 +1,5 @@
 # Change — W2 Q_t post-collection evaluator repair (2026-12-28)
-- #514: fix onset fraction validation, report-field assertion, family fixture counts and audit overrides.
+- #514: fix onset fraction/report field, support-gated EQ visibility, valid incomplete-day fixture, family counts and audit overrides.
 - Fix probability split day-variable typing, cross-partition duplicate fixture and regex case.
 - Preserve exact disjoint UTC-day/week and physical-episode validation.
 - Fix surge interval, forecast-availability, tau-identity and conservative-lead test fixtures.
