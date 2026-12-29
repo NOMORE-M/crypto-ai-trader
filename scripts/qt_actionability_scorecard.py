@@ -266,6 +266,7 @@ def identify_paired_minimum_lead_cohort(
         return ()
     horizon = episodes[0].horizon_name
     tau = episodes[0].tau_id
+    minimum_lead = episodes[0].minimum_lead
     seen: set[str] = set()
     results: list[PairedLeadIdentificationResult] = []
     for episode in episodes:
@@ -273,6 +274,8 @@ def identify_paired_minimum_lead_cohort(
             raise ScorecardError("paired_lead_duplicate_physical_episode")
         if episode.horizon_name != horizon or episode.tau_id != tau:
             raise ScorecardError("paired_lead_cohort_mixes_horizon_or_tau")
+        if episode.minimum_lead != minimum_lead:
+            raise ScorecardError("paired_lead_cohort_mixes_minimum_lead")
         seen.add(episode.q_episode_id)
         results.append(paired_minimum_lead_identification(episode))
     return tuple(results)

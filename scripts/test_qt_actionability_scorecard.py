@@ -1374,6 +1374,18 @@ def test_paired_minimum_lead_cohort_rejects_duplicate_cell_episode_rows() -> Non
         identify_paired_minimum_lead_cohort((episode, duplicate_cell))
 
 
+def test_paired_minimum_lead_cohort_rejects_mixed_minimum_lead() -> None:
+    episode = _paired_lead_episode(episode_id="q-1")
+    other_minimum = replace(
+        episode,
+        q_episode_id="q-2",
+        minimum_lead=timedelta(minutes=10),
+    )
+
+    with pytest.raises(ScorecardError, match="paired_lead_cohort_mixes_minimum_lead"):
+        identify_paired_minimum_lead_cohort((episode, other_minimum))
+
+
 def test_paired_minimum_lead_cohort_rejects_mixed_horizon_or_tau() -> None:
     episode = _paired_lead_episode(episode_id="q-1")
     other_cell = replace(episode, q_episode_id="q-2", tau_id="another_tau")
