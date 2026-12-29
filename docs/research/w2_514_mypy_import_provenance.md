@@ -103,3 +103,8 @@ PR #519 remains OPEN/DRAFT and #514 remains NOT ACCEPTED while the existing scop
 ## Cross-worker handoff
 
 The formal W1 action and Result-1-only routing request are recorded in [H-W2-to-W1-025](../coordination/handoffs/H-W2-to-W1-025-mypy-import-provenance.md).
+
+
+## Subsequent owner-batch blocker
+
+The next combined attempt, Result 2 run `20261229T091858Z-1713324`, stopped before VMware because the W1 candidate publisher regression harness exited 1. This is separate from the mypy import diagnosis. No current W2 test or type-check result was produced by that attempt. Formal W1 follow-up is H-W2-to-W1-026.
