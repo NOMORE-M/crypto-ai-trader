@@ -305,19 +305,19 @@ The W2 active work order is [PR #519 comment 8190201156](https://github.com/NOMO
 Do not start broad GitHub cleanup while #521/#519 remain active. After acceptance, perform one controlled tidy pass: align README/CONTINUE/W1/W2/PR bodies, replace repetitive stale status narratives with a current checkpoint plus immutable run history, standardise labels/owners, close only proven superseded issues with links, verify one branch per worker, and remove only branches proven merged/stale. Preserve report digests and all provenance.
 
 
-## 10. W1 current checkpoint — focused repairs and W2 label gate committed; local validation pending (30 December 2026)
+## 10. W1 current checkpoint — focused repair committed; local validation pending (30 December 2026)
 
 This W1 update preserves canonical shared sections 1-9 and all W2 coordination/history. It records W1-only evidence. Refresh live refs and consume only W1 Result 1 on every continuation.
 
 ### Current W1 refs and status
 - Main / PR base: `3de94755c0a3a64038a2a8a507d84f04809083a4`.
-- W1 branch `w1/early-warning-actionability-scorecard-20261228`; current PR #521 head `a242bdba00cba45700785762ada6387d4b9b4ebb` (316 ahead / 0 behind; merge base equals main). PR #521 / issue #487 remain OPEN / DRAFT / ACTIVE / NOT ACCEPTED / unmerged.
-- Only one active W1 implementation branch exists. No force-push, second branch, merge or cleanup is permitted before acceptance. The branch is in Worker 1's lane; no W2 source/test changes were made.
+- Latest W1 executable/test head: `a242bdba00cba45700785762ada6387d4b9b4ebb` (316 ahead / 0 behind; merge base equals current main). This snapshot's parent branch tip was docs/status commit `731c2ce3a5f1611390a6fc0ad184b2e1435da72e`; the current status-only update changes no executable/test files. PR #521 / issue #487 remain OPEN / DRAFT / ACTIVE / NOT ACCEPTED / unmerged.
+- One active W1 implementation branch only. W1 has not inspected Result 2 or W2 implementation/test files. No merge, force-push or branch cleanup.
 
 ### Latest W1 evidence — Result 1 only
-Latest W1 report remains run `20261229T170143Z-1808961`, tested SHA `8e4b471ff2d7034d3d3c0012d93be346acac149d` exactly against invocation main `3de94755c0a3a64038a2a8a507d84f04809083a4`. Prechecks passed and W1 ran.
+Latest W1 report remains run `20261229T170143Z-1808961`, report blob `6e860b41c5f25180a8f5e87bd514bb6c6fb31270`, tested SHA `8e4b471ff2d7034d3d3c0012d93be346acac149d` exactly against invocation main `3de94755c0a3a64038a2a8a507d84f04809083a4`. Prechecks passed and W1 ran.
 - Threshold Ruff/pytest: PASS, 42/42.
-- Scorecard Ruff: FAIL, one finding (the exact Ruff diagnostic line is not present in the published Result 1).
+- Scorecard Ruff: FAIL, one finding; the published Result 1 lacks the exact Ruff diagnostic line.
 - Scorecard mypy: FAIL, two `datetime | None` comparison errors at `scripts/qt_actionability_scorecard.py:221,223`.
 - Scorecard pytest: FAIL, 86/87; `test_paired_minimum_lead_genuine_no_warning_is_not_unknown` failed at test line 1267.
 - Fail-closed runner and quote-pilot 19/19: PASS. Same-run W1 full-pytest baseline: PASS, 53 existing / 0 new.
@@ -325,14 +325,14 @@ Latest W1 report remains run `20261229T170143Z-1808961`, tested SHA `8e4b471ff2d
 
 ### W1 ordered work package
 1. **DONE:** #487 Stage 1 evidence matrix and tested-code provenance reconciliation.
-2. **IMPLEMENTED / OWNER VALIDATION PENDING:** paired minimum-lead closed-form helper. Current commit narrows optional cutoffs for mypy and changes the NO_WARNING test interval to cross the cutoff; it preserves strict endpoints, true NO_WARNING versus UNKNOWN and NOT_EVALUABLE.
-3. **IMPLEMENTED / OWNER VALIDATION PENDING:** #486 synthetic-only buy-pressure decomposition, ten synthetic tests and cited formula/falsification note; no new vector/schema/production input.
-4. **DONE — DESIGN ONLY:** #454 single-bar / persistence / CUSUM stopping-rule package. No detector or operating point was selected.
-5. **IMPLEMENTED / LOCAL HARNESS VALIDATION PENDING:** W1-owned W2 scoped runner now includes `W2_FOCUSED_QT_LABELS` for `tests/test_q_t_labels.py`. The runner regression checks count propagation and a deliberately failing label test; publisher parsing writes its module counts and diagnostics only to Result 2, with explicit W2 path ownership.
+2. **IMPLEMENTED / LOCAL VALIDATION PENDING:** paired minimum-lead closed-form helper. Optional cutoff values are now explicitly narrowed for mypy; the NO_WARNING test interval now crosses the strict five-minute cutoff. Strict endpoints, true NO_WARNING versus UNKNOWN and NOT_EVALUABLE remain unchanged.
+3. **IMPLEMENTED / OWNER VALIDATION PENDING:** #486 synthetic-only buy-pressure decomposition, ten synthetic tests and formula/falsification note; no production/vector/schema change.
+4. **DONE — DESIGN ONLY:** #454 single-bar / persistence / CUSUM design packet. No detector or operating point selected.
+5. **IMPLEMENTED / LOCAL HARNESS VALIDATION PENDING:** W1-owned W2 scoped runner adds `W2_FOCUSED_QT_LABELS` for `tests/test_q_t_labels.py`; publisher maps stage counts into Result 2 and applies explicit W2-only diagnostic ownership. Runner and publisher regression fixtures cover count propagation, a failing label gate and Result 1 isolation. No W2 implementation/test source was changed.
 
 ### Sync repair, validation boundary and restrictions
-The previous owner attempt stopped before VMware because `git switch main` failed while local `main` was checked out in the primary worktree. The W1 branch already contains current main (316/0); no merge/rebase is needed. Section 5 fetches directly into `refs/remotes/origin/main` and resolves `MAIN_SHA` from that ref. Its regression contract rejects local-main switching/pulling. Relevant commits: `586e83c0a8018d0beadc136f84b2b51194db7c70`, `65dee5ac3abf507b16b176b9bf8d5f4e04667ed8`, and current source/test head `a242bdba00cba45700785762ada6387d4b9b4ebb`.
+The prior owner attempt stopped before VMware because `git switch main` failed while local `main` was checked out in the primary worktree. W1 already contained current main; no merge/rebase was required. Section 5 now fetches into `refs/remotes/origin/main` and resolves `MAIN_SHA` there. Its regression contract rejects local-main switching/pulling.
 
-No shell syntax, candidate harness, project tests or VM run is claimed for the current head: this execution runtime has no mounted worker checkout and GitHub DNS is unavailable to its shell. Next W1 action is to execute candidate shell syntax and the runner/publisher/fail-closed regression harnesses in the worker checkout. Only after they pass should the exact-head Section 5 `--no-merge` owner batch be issued. Do not accept older Result 1 as current code evidence. Do not read Result 2.
+This runtime has no mounted worker checkout and its shell cannot resolve GitHub. No candidate syntax, runner/publisher/fail-closed harness, Ruff, mypy, pytest or VMware run is claimed for the current executable/test head. Next W1 action is to run those candidate syntax/regression prechecks in the worker checkout. Only after they pass should the exact-head Section 5 `--no-merge` owner batch be issued. Do not treat the 17:01 Result 1 as validation for later commits. Read W1 Result 1 only.
 
-Frozen constraints: no market/validation/test rows, capture/backfill, candidate/threshold selection or fitting, new features/indicators/signals/labels/schema, production integration, training, promotion, testnet or live activity. Preserve B=0.1 unique false physical `q_episode_id` episodes per complete eligible UTC day, one family first warning, exact H/tau, strict forecast availability / target lower-bound timing, and UNKNOWN distinct from NO_WARNING. #347 has zero admitted exact historical rows; empirical performance is NOT_EVALUABLE. #94 OPEN / NOT ACCEPTED; TOWNS locked.
+Frozen constraints: no market/validation/test rows, capture/backfill, candidate/threshold selection/fitting, new indicators/features/signals/labels/schema, production integration, training, promotion, testnet or live activity. Preserve B=0.1 unique false physical `q_episode_id` episodes per complete eligible UTC day, exact H/tau, strict availability/target-lower-bound timing, and UNKNOWN distinct from NO_WARNING. #347 has zero admitted exact historical rows; empirical performance is NOT_EVALUABLE. #94 OPEN / NOT ACCEPTED; TOWNS locked.
