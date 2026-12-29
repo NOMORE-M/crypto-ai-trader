@@ -177,12 +177,27 @@ ALL_STAGES=FAIL
 EXPECTED=$w2sha
 ACTUAL=$w2sha
 STAGE_ENV_PREFLIGHT=PASS
+RUN_STAGE=REPOSITORY_RUFF COMMAND=ruff check src tests
+src/crypto_trader/q_t_alert_family.py:12:1: E501 W2 alert-family Ruff detail
+STAGE_REPOSITORY_RUFF=FAIL
+RUN_STAGE_EXIT=REPOSITORY_RUFF EXIT_CODE=1
+RUN_STAGE=MYPY COMMAND=mypy
+src/crypto_trader/q_t_probability_calibration.py:22: error: W2 calibration mypy detail
+src/crypto_trader/q_t_scaling.py:23: error: W2 scaling mypy detail
+RUN_STAGE_EXIT=MYPY EXIT_CODE=1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
 RUN_STAGE=W2_SCOPED_RUFF COMMAND=ruff check
 STAGE_W2_SCOPED_RUFF=FAIL
-RUN_STAGE=FULL_PYTEST COMMAND=pytest
-FAILED tests/test_w2_fixture.py::test_w2_failure - W2 failure
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family (same main baseline)
+FAILED tests/test_q_t_onset_observability.py::test_w2_onset_failure - AssertionError: W2 onset
+FAILED tests/test_q_t_probability_calibration.py::test_w2_calibration_failure - AssertionError: W2 calibration
+FAILED tests/test_surge_evaluation.py::test_w2_surge_failure - AssertionError: W2 surge
+ERROR src/crypto_trader/q_t_onset_observability.py::test_shared_onset_source_failure - AssertionError: shared source
 STAGE_FULL_PYTEST=FAIL
 RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FAILURE_COUNT=3
 ALL_STAGES=FAIL
 ===== Summary =====
 FAIL: main at $main_sha (exit 1)
