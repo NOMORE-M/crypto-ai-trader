@@ -1176,6 +1176,11 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh"'
   contains "$TMP_ROOT/owner-command.txt" 'VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH'
   contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA=$W2_EXPECTED_SHA'
+  # Support invocation from a linked W1 worktree when local main is checked out elsewhere.
+  contains "$TMP_ROOT/owner-command.txt" '+refs/heads/main:refs/remotes/origin/main'
+  contains "$TMP_ROOT/owner-command.txt" 'refs/remotes/origin/main^{commit}'
+  not_contains "$TMP_ROOT/owner-command.txt" 'git switch main'
+  not_contains "$TMP_ROOT/owner-command.txt" 'git pull --ff-only origin main'
   contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
   contains "$TMP_ROOT/owner-command.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL'
   contains "$TMP_ROOT/owner-command.txt" 'PUBLISHER_HARNESS_FAILURE_CASE='
