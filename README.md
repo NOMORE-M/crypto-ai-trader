@@ -96,17 +96,18 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic/read-only Stage 1 separates definitely-early warning recall from actionable-entry recall and binds intent/fill evidence to exact #489 source episodes.
-- **Latest owner Result 1:** run `20261229T053504Z-1466053` tested W1 code head `910f8cc10c08a76b2c30171c84d3e83dbaab062d` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. All prechecks, publisher harness, fail-closed harnesses and W2 scoped-runner harness passed.
-- **Focused W1 gates PASS:** threshold Ruff + pytest 42/42; scorecard Ruff + mypy + pytest 42/42; runner fail-closed regression; quote-pilot Ruff + pytest 19/19. Same-run full-pytest baseline comparison PASS: 53 existing W1-owned failures / 0 new.
-- **Global status remains FAIL:** repository Ruff 15 findings; repository mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; no repository-green or #487 acceptance.
-- **Mypy provenance:** 27 W1-owned signatures (25 Binance Spot, 2 trading execution) are lead-classified legacy #457 debt; queued in #522 after #521 acceptance. Seven other global mypy errors are outside W1 report scope. Current main/W1 blobs match for both source files and their tests.
-- **Baseline inventory boundary:** Result 1 publishes 53 baseline / 0 new, but not the 53 node IDs or first-introducing commits. The worker-visible report lists 12 current trading-execution failures; the remaining baseline inventory is not inferred.
-- **Lead disposition:** focused synthetic Stage 1 GO; PR #521 HOLD / NOT ACCEPTED until repository-wide required stages are green. Keep OPEN / DRAFT.
-- **Next:** the documentation status refresh needs one final Section 5 run at the new branch head; W1 will consume only Result 1. Keep #522 queued; do not start it.
-- **Safety:** synthetic/read-only only. No market data, fitting, selection, threshold promotion, testnet or live trading; #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
-- **Cross-lane dependency handoff:** W1 recorded H-W1-to-W2-024 for main's undefined `_ONE` in the shared onset validator; W1 will not extend that shared module and will remove its branch-local duplicate after the W2-owned fix lands on main. #521 remains unaccepted.
-- **Baseline inventory completed:** Result 1 historical main run `20261228T004527Z-986665` yielded 53 unique W1-owned failure node IDs (41 threshold / 12 execution); W1.md records all IDs, exact main-source presence, W1 refactoring differences and patch-verified introducing commits. Current-main source presence is not a fresh current-main failure run. The same-run main/W1 mypy signature comparison remains outstanding.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
+- **Current refs:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; W1 branch/PR head `1cea454e48b507b1248c2185f5a40ffca1a17649` (205 ahead / 0 behind).
+- **Latest owner Result 1:** run `20261229T064156Z-1541413` tested prior head `089446561007d09c8b7ae9b13d4b8c5edd2f3070`, not the current head. It is stale for current acceptance.
+- **Prior focused checks PASS at that prior SHA:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed regression; quote-pilot Ruff + 19/19; same-run full-pytest baseline 53 / 0 new W1-owned failures.
+- **Prior global status FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Aggregate FAIL is not #487 acceptance.
+- **New W1 mypy comparator:** current publisher compares exact W1-owned `path:line[:column]:error-message` signatures between main and W1 in the same VM log. Result 1 receives counts only; main, shared and W2 diagnostic text is not published. Harness includes same-signature PASS and mismatch FAIL cases. These new edits have not yet been run.
+- **Next owner gate:** run the candidate W1 publisher harness before VMware; after the standard Section 5 mainline publisher, run the candidate W1 publisher on the same retained VM log so Result 1 contains the comparator. Require exact current SHA and a non-NOT_AVAILABLE signature comparison; read only Result 1.
+- **Baseline inventory complete:** W1.md records the 53 historical node IDs, main definition presence, W1 refactor differences and introducing commits where verified. This is provenance, not a current-main failure rerun.
+- **Mypy debt:** 27 W1-owned signatures from #457 remain queued in #522 after #521 acceptance. Do not start #522.
+- **Lead disposition:** focused synthetic Stage 1 GO at an earlier SHA; #521 HOLD / NOT ACCEPTED until exact-head gates and aggregate required stages satisfy acceptance.
+- **Cross-lane handoff:** H-W1-to-W2-024 records main's undefined shared onset `_ONE`; W1 will not modify W2-owned source and will remove its duplicate fix only after W2's correction reaches main. W1 has not read Result 2.
+- **Safety / queue:** keep #521 OPEN / DRAFT; no merge, cleanup, #486/#517/#522, indicators, market data, model fitting/selection, threshold promotion, testnet or live trading. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 <!-- /W1-STATUS -->
 
 ## Worker 2 status — surge timing and point-in-time evaluation
