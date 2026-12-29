@@ -96,15 +96,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED:** synthetic-only warning/actionability scorecard and threshold repairs. No market-row inspection, indicator changes, fitting, candidate/threshold selection, validation/test use, model promotion, trading, testnet or live activity.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **W1 harness fixture correction:** commit `b4d2c280880a592f5a2f40430e7778900818ea38`; harness blob `74e8aa100ce9fc08ae63eec0415d87f49da8a289`.
-- **Latest fresh harness attempt:** exact pre-fix harness blob `fb3994857b81df86a8e05fc9c9b7023c171f94f4` exited 1 at the local-log assertion for “SHARED onset mypy detail”. The two fixture diagnostics now use that marker; explicit W1/W2 report-negative assertions remain. GitHub read-back verifies the correction; no post-fix shell execution is claimed.
-- **Local execution limitation:** this runtime has no repository checkout and `git ls-remote https://github.com/NOMORE-M/crypto-ai-trader.git HEAD` exited 128 because github.com could not be resolved. Candidate `bash -n` and publisher harness commands are therefore NOT_RUN here.
-- **Latest W1 owner report:** `20261229T095113Z-1715344` in `vm-results:VM Result 1.txt` is PRECHECK FAIL / VM exit 126 / `BRANCH=RUN_NOT_STARTED`; expected/actual SHA are not reported and no project branch stages ran. Reject this as acceptance evidence.
-- **Previous W1 project-code evidence:** run `20261229T081039Z-1682703` tested `0d6b6e7b2d468c6a187457bd0a4717818552ed1b` (threshold 42/42, scorecard 42/42, quote-pilot 19/19, same-run 53 baseline / 0 new W1 failures). Historical only; it does not test the current head.
-- **Repository-wide status remains FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. No repository-green claim.
-- **Next gate:** execute candidate publisher / fail-closed prechecks on the corrected exact harness; only after PASS, run one combined Section 5 `--no-merge` batch at exact current refs and consume only Result 1. #486 and #517 remain queued behind #487 acceptance.
-- **Disposition:** keep #521 OPEN / DRAFT / NOT ACCEPTED. No merge, cleanup, W2/shared source edit or downstream work.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED:** synthetic-only warning/actionability scorecard and threshold repairs. Market-row inspection, candidate/threshold selection, validation/test use, indicators, training, promotion, trading, testnet and live activity remain blocked.
+- **Live refs at refresh:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; W1 branch `5889b4746f257014f7068897cf7413bc2e8228db` before this documentation-only update. `vm-results` ref `b1f9e50e6deff050e9019787b6eb68a8fa0a405f`.
+- **Latest W1 Result 1:** run `20261229T105839Z-1724153` (2026-12-29 10:58:39 UTC), report blob `9c29c66b0981d48607a6784e21e66ca67062dace`. PRECHECK FAIL; publisher regression harness exit 1. Git sync, SHA pins, branch argument counts, clean worktree, shell syntax, fail-closed harness and W2-scoped runner harness passed.
+- **Invocation boundary:** VM exit 126; `BRANCH=RUN_NOT_STARTED`; expected/actual SHA not reported; no branch project stages or same-run baseline ran. The publisher's `STAGE_WORKER_BRANCH_SELECTION=FAIL` marker is the fail-closed result of the absent branch section because the precheck stopped before VMware; it is not the underlying publisher-harness assertion.
+- **Unresolved diagnostic:** Result 1 does not include the failing publisher-harness assertion. The exact output is retained in the owner's `/tmp/vm_publisher_precheck.details.log` under `PRECHECK_STAGE=PUBLISHER_HARNESS EXIT_CODE=1`. Current harness blob `74e8aa100ce9fc08ae63eec0415d87f49da8a289`; publisher blob `4a6bf793b0df48280f8c0a732e6ce10ee7c1c3f2`. No speculative source change made.
+- **Previous project-code evidence:** run `20261229T081039Z-1682703` tested `0d6b6e7b2d468c6a187457bd0a4717818552ed1b` (threshold 42/42, scorecard 42/42, quote-pilot 19/19, same-run 53 baseline / 0 new W1 failures). Historical only; it does not test the current head.
+- **Repository-wide gates remain FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
+- **Next gate:** inspect the retained exact harness failure; fix only the demonstrated W1-owned publisher/harness defect; rerun shell syntax and integration prechecks. Only after all pass, run one combined Section 5 `--no-merge` batch at exact refs and consume only Result 1. #486 and #517 remain queued behind #487 acceptance.
+- **Disposition:** keep #521 OPEN / DRAFT / NOT ACCEPTED. No merge, cleanup, W2/shared source edits or downstream work.
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
