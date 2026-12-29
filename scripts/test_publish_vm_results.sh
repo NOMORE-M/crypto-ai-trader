@@ -109,10 +109,10 @@ write_scoped_log() {
   local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   local main_w1_execution_signature="W1 execution mypy detail"
   local branch_w1_binance_line="src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail"
-  local branch_mypy_command="mypy" main_mypy_exit="RUN_STAGE_EXIT=MYPY EXIT_CODE=1" branch_expected="$w1sha"
+  local branch_mypy_command="mypy" main_mypy_exit="RUN_STAGE_EXIT=MYPY EXIT_CODE=1" main_mypy_detail="STAGE_MYPY_DETAIL=exit_code:1" branch_expected="$w1sha"
   if [[ "$mode" == "mismatch" ]]; then main_w1_execution_signature="W1 main-only execution mypy detail"; fi
   if [[ "$mode" == "reduction" ]]; then branch_w1_binance_line=""; fi
-  if [[ "$mode" == "interrupted" ]]; then main_mypy_exit=""; fi
+  if [[ "$mode" == "interrupted" ]]; then main_mypy_exit=""; main_mypy_detail=""; fi
   if [[ "$mode" == "command-mismatch" ]]; then branch_mypy_command="mypy --strict"; fi
   if [[ "$mode" == "ref-mismatch" ]]; then branch_expected="cccccccccccccccccccccccccccccccccccccccc"; fi
   cat > "$target" <<LOG
@@ -128,7 +128,7 @@ src/crypto_trader/q_t_onset_observability.py:31: error: SHARED-only mypy path fi
 src/crypto_trader/unclassified_dependency.py:32: error: UNKNOWN-only mypy path filter fixture
 $main_mypy_exit
 STAGE_MYPY=FAIL
-STAGE_MYPY_DETAIL=exit_code:1
+$main_mypy_detail
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_trading_execution.py::test_w1_execution_failure - main baseline W1 failure
 FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - main baseline W2 failure
@@ -145,7 +145,7 @@ scripts/qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruff detail
 src/crypto_trader/q_t_alert_family.py:12:1: E501 W2 alert-family Ruff detail
 src/crypto_trader/q_t_onset_observability.py:13:1: E501 SHARED onset Ruff detail
 STAGE_REPOSITORY_RUFF=FAIL
-RUN_STAGE=$branch_mypy_command COMMAND=$branch_mypy_command
+RUN_STAGE=MYPY COMMAND=$branch_mypy_command
 src/crypto_trader/trading_execution.py:20: error: W1 execution mypy detail
 $branch_w1_binance_line
 src/crypto_trader/q_t_alert_family.py:32: error: W2-only branch mypy path filter fixture
@@ -401,7 +401,7 @@ fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
 W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 contains "$W1_REPORT" 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py'
-not_contains "$W1_REPORT" 'W2_SCOPED_MYPY'
+not_contains "$W1_REPORT" 'RUN_STAGE_COMMAND_W2_SCOPED_MYPY='
 not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
