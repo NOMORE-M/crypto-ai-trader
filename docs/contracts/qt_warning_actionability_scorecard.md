@@ -204,8 +204,8 @@ For reference and challenger warning availabilities `a_R` and `a_C`, the paired 
 
 Let `k_R = a_R + m` and `k_C = a_C + m`. When both policies have warnings:
 - If `a_C = a_R`, the sharp interval is `[0,0]`.
-- If the challenger is earlier (`a_C < a_R`), its only possible advantage is on `T in (k_C,k_R]`. Return `[0,1]` iff `U > k_C` and `L <= k_R`; otherwise return `[0,0]`.
-- If the challenger is later (`a_C > a_R`), its only possible disadvantage is on `T in (k_R,k_C]`. Return `[-1,0]` iff `U > k_R` and `L <= k_C`; otherwise return `[0,0]`.
+- If the challenger is earlier (`a_C < a_R`), its only possible advantage is on `T in (k_C,k_R]`. Return `[0,0]` if `U <= k_C` or `L > k_R`; return `[1,1]` if `L > k_C` and `U <= k_R`; otherwise return `[0,1]`.
+- If the challenger is later (`a_C > a_R`), its only possible disadvantage is on `T in (k_R,k_C]`. Return `[0,0]` if `U <= k_R` or `L > k_C`; return `[-1,-1]` if `L > k_R` and `U <= k_C`; otherwise return `[-1,0]`.
 
 A genuine `NO_WARNING` is a valid policy outcome and has `g=0` for every feasible `T`. For a challenger-only warning, return `[0,0]` if `U <= k_C`, `[1,1]` if `L > k_C`, and `[0,1]` if the interval straddles the cutoff. For a reference-only warning, return `[0,0]` if `U <= k_R`, `[-1,-1]` if `L > k_R`, and `[-1,0]` if the interval straddles the cutoff. If both have no warning, return `[0,0]`. This must not be confused with UNKNOWN/missing warning evidence.
 
