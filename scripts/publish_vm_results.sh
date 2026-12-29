@@ -359,15 +359,17 @@ if [[ "$WORKER" == "W1" && "$SELECTED" != "RUN_NOT_STARTED" ]]; then
         "${RUN_COMMAND[$main_mypy_key]}" == "${RUN_COMMAND[$branch_mypy_key]}" &&
         -n "${RUN_EXIT[$main_mypy_key]:-}" &&
         -n "${RUN_EXIT[$branch_mypy_key]:-}" &&
-        "${RUN_EXIT[$main_mypy_key]}" =~ ^[0-9]+$ &&
-        "${RUN_EXIT[$branch_mypy_key]}" =~ ^[0-9]+$ &&
+        "${RUN_EXIT[$main_mypy_key]}" =~ ^(0|1)$ &&
+        "${RUN_EXIT[$branch_mypy_key]}" =~ ^(0|1)$ &&
         "${STAGE_STATUS[$main_mypy_key]:-}" =~ ^(PASS|FAIL)$ &&
         "${STAGE_STATUS[$branch_mypy_key]:-}" =~ ^(PASS|FAIL)$ &&
         "${EXPECTED[main]:-}" =~ ^[0-9a-fA-F]{40}$ &&
         "${EXPECTED[main]:-}" == "${ACTUAL[main]:-}" &&
         "${ACTUAL[main]:-}" == "$MAIN_SHA" &&
+        "${FINALSHA[main]:-}" == "${ACTUAL[main]:-}" &&
         "${EXPECTED[$SELECTED]:-}" =~ ^[0-9a-fA-F]{40}$ &&
-        "${EXPECTED[$SELECTED]:-}" == "${ACTUAL[$SELECTED]:-}" ]]; then
+        "${EXPECTED[$SELECTED]:-}" == "${ACTUAL[$SELECTED]:-}" &&
+        "${FINALSHA[$SELECTED]:-}" == "${ACTUAL[$SELECTED]:-}" ]]; then
     declare -A MAIN_W1_MYPY_SIGNATURES=() BRANCH_W1_MYPY_SIGNATURES=()
     for signature_key in "${!MYPY_W1_SIGNATURE_SET[@]}"; do
       if [[ "$signature_key" == "main::"* ]]; then

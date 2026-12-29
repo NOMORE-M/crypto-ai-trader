@@ -113,6 +113,7 @@ write_scoped_log() {
   if [[ "$mode" == "mismatch" ]]; then main_w1_execution_signature="W1 main-only execution mypy detail"; fi
   if [[ "$mode" == "reduction" ]]; then branch_w1_binance_line=""; fi
   if [[ "$mode" == "interrupted" ]]; then main_mypy_exit=""; main_mypy_detail=""; fi
+  if [[ "$mode" == "exit-127" ]]; then main_mypy_exit="RUN_STAGE_EXIT=MYPY EXIT_CODE=127"; main_mypy_detail="STAGE_MYPY_DETAIL=exit_code:127"; fi
   if [[ "$mode" == "command-mismatch" ]]; then branch_mypy_command="mypy --strict"; fi
   if [[ "$mode" == "ref-mismatch" ]]; then branch_expected="cccccccccccccccccccccccccccccccccccccccc"; fi
   cat > "$target" <<LOG
@@ -546,7 +547,7 @@ contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_PATH=src/crypto_trader/exchanges/binanc
 not_contains "$W1_REPORT" 'W1 Binance mypy detail'
 
 # Missing exit, command mismatch and ref mismatch must leave comparison NOT_AVAILABLE.
-for mode in interrupted command-mismatch ref-mismatch; do
+for mode in interrupted command-mismatch ref-mismatch exit-127; do
   write_scoped_log "$ROOT/mypy-$mode.log" "$MAIN_SHA" "$mode"
   run_publisher "$ROOT/owner" W1 "$ROOT/mypy-$mode.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-mypy-$mode.out"
   contains "$ROOT/w1-mypy-$mode.out" 'RESULTS_PUBLISH=PASS'
