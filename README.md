@@ -97,7 +97,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 is merged under collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; W2 branch/PR head `06a34827db7cc3b71599158d3f39f63b1444d307`; W1 publisher branch `1dbe5342741e7a7afd6f88bd4d8fcd681bc93585`.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; owner-tested W2 code head `06a34827db7cc3b71599158d3f39f63b1444d307`; current W2 branch tip is a documentation-only descendant of that tested code head. W1 publisher branch `1dbe5342741e7a7afd6f88bd4d8fcd681bc93585`.
 - **Latest W2 owner evidence:** Result 2 run `20261229T081108Z-1697102` tested the W2 head exactly (`EXPECTED_SHA=ACTUAL_SHA=06a348...`). Prechecks and publisher/fail-closed/W2-runner harnesses PASS.
 - **Passed W2 gates:** scoped Ruff on nine Python paths; four focused modules separately (20/20, 26/26, 21/21, 103/103 = 170/170); same-run full-pytest baseline comparison (21 baseline / 0 new).
 - **Mypy ownership result:** five-source W2 scoped mypy still exits 1 with four diagnostics. Publisher now captures the stage accurately (`COLLECTED=4`, `ERRORS=4`): total 4, W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Other-worker paths/messages remain withheld from Result 2. The publisher capture defect is resolved, but the mypy process is still FAIL and #514 acceptance remains open pending a W1/research-lead decision on a worker-isolated type check or alternate acceptance rule. No W2 source fix is inferred.
