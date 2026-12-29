@@ -267,7 +267,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       : # deferred until the exact W2 stage evidence is validated
     elif worker_owns_diagnostic_line "$diagnostic_path"; then
       n="${DIAGCOUNT[$CURRENT]:-0}"
-      if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"
+      if [[ "$n" -lt 180 ]]; then
+        DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'
+        DIAGCOUNT["$CURRENT"]=$((n+1))
+      fi
+    fi
   fi
 done < "$LOG_FILE"
 
