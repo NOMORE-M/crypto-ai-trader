@@ -93,15 +93,14 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Worker 2 status — surge timing and point-in-time evaluation
+## Programme status — cleanup freeze
 
-<!-- W2-STATUS -->
-- **W2 #445–#500 DONE:** prior surge-evaluation, Q_t research, timing-contract, family-alert and calibration-firewall work is merged. Synthetic evaluator results remain correctness evidence, not market-performance evidence.
-- **W1 validation infrastructure integrated:** [PR #509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509) is merged with the narrow `INFRA_ACCEPTED_WITH_KNOWN_BASELINE` status. Its fail-closed runner preserves all Ruff/mypy/pytest failures; this is not a repository-green result.
-- **W2 #512 ACTIVE:** [PR #512](https://github.com/NOMORE-M/crypto-ai-trader/pull/512) restores the missing Q_t labeler public API and full-suite collection. The focused labeler checks pass; post-integration exact-head validation using the integrated fail-closed runner is the remaining acceptance step. The repository still has mapped residual W1/W2 test and static failures; no full-suite pass is claimed.
-- **W2 #514 NEXT:** after #512 is accepted and merged, repair the 21 W2-owned Q_t evaluator/surge test failures and static findings. Keep strict forecast availability, interval-censoring and episode identity.
-- **W2 #510 / #507:** [PR #510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) remains draft; its focused learning-application validation passed and the combined #510/#512 compatibility run introduced no additional failing test names. Revisit it after the #495 audit, as sequenced by the research lead.
-- **W2 #495 audit → #507/#510 → #484:** PR #502's synthetic method study is merged but issue #495 remains open for post-merge audit. After #514, complete that audit; then revisit #507/#510 and activate the immutable trial ledger/firewall in #484.
-- **Research limits:** EWT/Fano remains PROVISIONAL, arbitrary dependence NOT EVALUABLE and family false-alert budget B=0.1/day unchanged. #347 has zero admitted exact historical ordinary-crypto Q_t rows; empirical onset, warning/actionable recall, lead and EQ remain NOT EVALUABLE.
-- **Safety:** paper/synthetic and read-only diagnostics only. No owner data/runtime/store, public market-data capture, replay, training, calibration fitting, threshold selection, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
-<!-- /W2-STATUS -->
+<!-- PROGRAMME-STATUS -->
+- **Owner directive:** research and implementation are paused while the repository is consolidated. No new PRs, branches, issues, handoffs, indicators, features or task queues. Existing work is preserved.
+- **W1 #487 / PR #521:** OPEN / DRAFT / NOT ACCEPTED / frozen. Current PR head at last register: `4c01e8121a238043e698bdc23310b196b291907a`. Latest owner Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not the current implementation/test head. Threshold 42/42 and quote-pilot 19/19 passed; scorecard Ruff and mypy failed; scorecard tests 86/87. Repository Ruff/mypy/full pytest remain FAIL.
+- **W2 #514 / PR #519:** OPEN / DRAFT / NOT ACCEPTED / frozen. Current PR head at last register: `c49e65bcbf55d63866dd0ee59a43535197dc4c22`. Latest owner Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`. W2 scoped Ruff and four focused modules 170/170 passed; baseline 21 existing / 0 new passed; normal scoped mypy failed with four OTHER_WORKER diagnostics. The three Q_t label properties did not have a separately reported focused stage. Repository-wide checks remain FAIL.
+- **Other parked PRs:** #510, #359, #335 and #327 are preserved and not being advanced, merged, closed or deleted during the freeze.
+- **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
+- **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
+- **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
+<!-- /PROGRAMME-STATUS -->
