@@ -38,3 +38,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - Commit `3370328290ad2b27d4aef0474c69291325953bf4` walks the function stack to the top-level `main` frame and adds an exact nested-helper line self-test. A minimal isolated Bash reproduction passed; this does not count as a repository harness PASS.
 - Rerun the current Section 5 owner block. VMware remains gated on the complete publisher integration harness passing. W1 consumes Result 1 only; no W2 source or Result 2 inspection is requested.
 
+
+## Follow-up from the 12:53 UTC owner precheck
+
+- W1 Result 1 run `20261229T125348Z-1730503` failed the publisher harness precheck; the safe marker was `NOT_AVAILABLE`, VM exit 126, and `BRANCH=RUN_NOT_STARTED`. No W1 project tests ran.
+- Commits `386baecf16aff39d4ac85f3a862a7b2094575254` and `1c8719c4846541d8f2c12988253dad96f59e891d` add and correctly install an EXIT-trap fallback marker for non-zero harness exits that bypass explicit failure/ERR handlers. A dedicated fallback self-test is included.
+- An isolated Bash check confirms fallback marker emission and preserves a non-zero exit status. It is not a publisher-harness PASS.
+- Rerun the current Section 5 owner block. W1 consumes Result 1 only; no W2 source or Result 2 inspection is requested.
+

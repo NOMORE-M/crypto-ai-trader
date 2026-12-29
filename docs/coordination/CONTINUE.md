@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 publisher harness helper-call-site marker refinement committed; exact owner precheck rerun pending
+Last reconciled: 29 December 2026 — W1 publisher-harness abnormal-exit marker fallback committed; exact owner precheck rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -269,4 +269,17 @@ This W1 checkpoint supersedes earlier W1 refs and precheck records in section 8 
 - The failure marker's `LINE:27` identified the `contains()` helper's internal `fail()` call, not the assertion caller. Commit `3370328290ad2b27d4aef0474c69291325953bf4` walks the function stack to the top-level call site and adds a nested-helper marker regression check. A local isolated Bash reproduction passed direct and helper-wrapped call-site checks; the repository publisher harness has not yet been rerun.
 - Next gate: run the exact current `AGENTS.md` Section 5 block at live refs. The full publisher harness must pass before VMware starts. Then inspect only W1 Result 1 and require exact W1 head SHA, focused W1 checks and same-run proof-bearing baseline comparison. Keep PR #521 OPEN / DRAFT; #486/#517/#522 remain queued.
 - No market rows, threshold/candidate choice, new features/indicators, model fitting/training, validation/test reopening, testnet, live activity or cleanup is authorised.
+
+
+## 11. W1 current checkpoint — 29 December 2026, 12:53 UTC
+
+This W1 checkpoint supersedes earlier W1 branch and owner-precheck snapshots in sections 8–10. It records only W1 Result 1.
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 branch head: `1c8719c4846541d8f2c12988253dad96f59e891d`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
+- W2 branch ref fetched by the owner's previous combined batch: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. W1 has not inspected Result 2 or W2 implementation.
+- W1 Result 1 run `20261229T125348Z-1730503`, report blob `b3c9338d7548d67e8abc03a417633ea33b6c1d3a`: candidate syntax, fail-closed and W2 scoped-runner harness prechecks passed; publisher harness failed and the safe detail was `NOT_AVAILABLE`. VM exit 126 / `BRANCH=RUN_NOT_STARTED`; no W1 project stage or baseline comparison ran.
+- Cause of the remaining evidence gap: non-zero harness exits that bypass both explicit `fail()` and ERR handling had no marker. Commit `386baecf16aff39d4ac85f3a862a7b2094575254` adds an EXIT fallback plus a self-test; commit `1c8719c4846541d8f2c12988253dad96f59e891d` installs it before early exits and keeps cleanup errors from suppressing the marker. An isolated Bash test confirmed marker emission and exit-status preservation; the repository harness has not passed.
+- Next gate: run the exact current `AGENTS.md` Section 5 block at live refs. The entire publisher harness, including the abnormal-exit self-test, must pass before VMware starts. Then inspect W1 Result 1 only, verify exact current W1 head SHA, focused W1 checks and same-run baseline proof.
+- No market rows, candidate threshold selection, features/indicators, model fitting/training, validation/test reopening, testnet, live activity or branch cleanup.
 
