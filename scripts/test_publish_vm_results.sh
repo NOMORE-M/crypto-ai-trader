@@ -44,12 +44,13 @@ on_unhandled_failure() {
 cleanup_harness() {
   local exit_status="$?"
   trap - EXIT
-  if [[ -n "${TMP_ROOT:-}" ]]; then rm -rf "$TMP_ROOT"; fi
+  if [[ -n "${TMP_ROOT:-}" ]]; then rm -rf "$TMP_ROOT" >/dev/null 2>&1 || true; fi
   if [[ "$exit_status" -ne 0 && "$HARNESS_FAILURE_MARKER_EMITTED" -eq 0 ]]; then
     emit_failure_marker "$HARNESS_CASE_START_LINE"
   fi
   exit "$exit_status"
 }
+trap cleanup_harness EXIT
 trap 'status=$?; failure_line="${BASH_LINENO[0]:-${LINENO:-0}}"; trap - ERR; on_unhandled_failure "$status" "$failure_line"' ERR
 contains() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
 not_contains() { ! grep -Fq -- "$2" "$1" || fail "unexpected '$2' in $1"; }
@@ -72,7 +73,6 @@ fi
 [[ -f "$PUBLISHER" ]] || fail 'publisher script missing'
 [[ -f "$W2_SCOPED_RUNNER" ]] || fail 'W2 scoped runner missing'
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-vm-results-publisher.XXXXXX")"
-trap cleanup_harness EXIT
 REAL_GIT="$(command -v git)"
 
 # Verify the harness itself emits a safe fixture slug and source-line marker.
