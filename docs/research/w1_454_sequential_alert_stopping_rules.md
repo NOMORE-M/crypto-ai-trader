@@ -103,7 +103,7 @@ Reject persistence/CUSUM as an improvement if it only suppresses false alerts by
 - Jankovic, Fischer & Brannath (2026), online FWER under dependent test statistics: https://doi.org/10.1177/09622802261461776
 - Dandapanthula & Ramdas (2025), multi-stream sequential detection and error-over-patience: https://arxiv.org/abs/2501.04130
 - Halme & Koivunen (2026), multi-stream quickest detection and sparse/dense dependence structure: https://doi.org/10.3390/e28050566
-- Shekhar & Ramdas (2024), sequential change detection / average run length under the stated construction: https://proceedings.mlr.press/v235/shekh ar24a.html
+- Shekhar & Ramdas (2024), sequential change detection / average run length under the stated construction: https://proceedings.mlr.press/v235/shekhar24a.html
 
 ARL is expected stopping time under a particular null stream, not the same quantity as B=0.1 unique false physical Q episodes per complete eligible day. None of the listed results automatically guarantees control for overlapping Q rows, cross-symbol shocks, rolling baselines, overlapping H/tau cells and our family deduplication. Without a matching filtration and dependence-valid proof, label formal guarantees **NOT_TRANSFERABLE**.
 
