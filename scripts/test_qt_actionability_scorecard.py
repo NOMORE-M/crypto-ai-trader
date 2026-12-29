@@ -30,6 +30,12 @@ from scripts.qt_actionability_scorecard import (
     select_warning_first_candidate,
 )
 
+from scripts.buy_pressure_response_diagnostic import (
+    BuyPressureResponseEvidence,
+    BuyPressureStatus,
+    calculate_buy_pressure_response,
+)
+
 from crypto_trader.q_t_labels import QTOutcomeState
 from crypto_trader.q_t_onset_observability import (
     QTOnsetEpisode,
@@ -1427,3 +1433,215 @@ def test_paired_minimum_lead_reversed_target_interval_is_not_evaluable() -> None
 
     assert result.status is PairedLeadStatus.NOT_EVALUABLE
     assert result.reason == "target_touch_interval_invalid"
+
+
+def _buy_pressure_evidence(
+    *,
+    instrument_id: str = "SYNTHETIC-USD",
+    feature_row_id: str = "feature-row-1",
+    previous_close_row_id: str = "feature-row-0",
+    candle_open_at: datetime | None = datetime(2026, 3, 16, 10, 0, tzinfo=UTC),
+    candle_close_at: datetime | None = datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+    previous_close_available_at: datetime | None = datetime(
+        2026, 3, 16, 9, 59, tzinfo=UTC
+    ),
+    feature_available_at: datetime | None = datetime(
+        2026, 3, 16, 10, 5, 1, tzinfo=UTC
+    ),
+    feature_row_as_of: datetime | None = datetime(
+        2026, 3, 16, 10, 6, tzinfo=UTC
+    ),
+    open_price: Decimal | None = Decimal("100"),
+    high_price: Decimal | None = Decimal("101"),
+    low_price: Decimal | None = Decimal("99"),
+    close_price: Decimal | None = Decimal("100"),
+    previous_close: Decimal | None = Decimal("100"),
+    quote_volume: Decimal | None = Decimal("100"),
+    taker_buy_quote_volume: Decimal | None = Decimal("75"),
+) -> BuyPressureResponseEvidence:
+    return BuyPressureResponseEvidence(
+        instrument_id=instrument_id,
+        feature_row_id=feature_row_id,
+        previous_close_row_id=previous_close_row_id,
+        candle_open_at=candle_open_at,
+        candle_close_at=candle_close_at,
+        previous_close_available_at=previous_close_available_at,
+        feature_available_at=feature_available_at,
+        feature_row_as_of=feature_row_as_of,
+        open_price=open_price,
+        high_price=high_price,
+        low_price=low_price,
+        close_price=close_price,
+        previous_close=previous_close,
+        quote_volume=quote_volume,
+        taker_buy_quote_volume=taker_buy_quote_volume,
+    )
+
+
+def test_buy_pressure_flat_price_response_is_unrewarded_primary() -> None:
+    result = calculate_buy_pressure_response(_buy_pressure_evidence())
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.signed_buy_imbalance == Decimal("0.5")
+    assert result.close_to_close_return == Decimal(0)
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal("0.5")
+    assert (
+        result.accepted_component + result.unrewarded_component
+        == max(result.signed_buy_imbalance, Decimal(0))
+    )
+
+
+def test_buy_pressure_positive_close_response_decomposes_near_true_range() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            high_price=Decimal("110"),
+            low_price=Decimal("100"),
+            close_price=Decimal("110"),
+            open_price=Decimal("100"),
+        )
+    )
+    expected_fraction = Decimal("1.1").ln() / Decimal("0.1")
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.normalized_true_range == Decimal("0.1")
+    assert result.response_fraction == expected_fraction
+    assert result.accepted_component == Decimal("0.5") * expected_fraction
+    assert result.unrewarded_component == Decimal("0.5") - result.accepted_component
+    assert Decimal(0) < result.response_fraction < Decimal(1)
+
+
+def test_buy_pressure_negative_return_with_positive_imbalance_is_unrewarded() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("100"),
+            high_price=Decimal("100"),
+            low_price=Decimal("94"),
+            close_price=Decimal("95"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.close_to_close_return < Decimal(0)
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal("0.5")
+
+
+def test_buy_pressure_nonpositive_imbalance_has_no_positive_components() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(taker_buy_quote_volume=Decimal("40"))
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.signed_buy_imbalance == Decimal("-0.2")
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal(0)
+
+
+def test_buy_pressure_true_range_includes_previous_close_gap() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("110"),
+            high_price=Decimal("112"),
+            low_price=Decimal("109"),
+            close_price=Decimal("111"),
+            previous_close=Decimal("100"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.normalized_true_range == Decimal("0.12")
+
+
+def test_buy_pressure_zero_true_range_is_not_evaluable() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("100"),
+            high_price=Decimal("100"),
+            low_price=Decimal("100"),
+            close_price=Decimal("100"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == "zero_true_range"
+    assert result.accepted_component is None
+    assert result.unrewarded_component is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    (
+        ({"quote_volume": Decimal(0)}, "quote_volume_domain_invalid"),
+        ({"taker_buy_quote_volume": Decimal("-1")}, "quote_volume_domain_invalid"),
+        (
+            {"taker_buy_quote_volume": Decimal("101")},
+            "taker_buy_quote_volume_exceeds_quote_volume",
+        ),
+        ({"taker_buy_quote_volume": None}, "quote_volume_evidence_missing_or_non_finite"),
+        ({"high_price": None}, "ohlc_or_previous_close_missing_or_non_finite"),
+        ({"close_price": Decimal("102")}, "ohlc_geometry_invalid"),
+    ),
+)
+def test_buy_pressure_missing_or_invalid_inputs_fail_closed(
+    changes: dict[str, object],
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(_buy_pressure_evidence(**changes))
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+    assert result.accepted_component is None
+    assert result.unrewarded_component is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    (
+        ({"feature_available_at": None}, "point_in_time_availability_missing_or_naive"),
+        (
+            {"feature_row_as_of": datetime(2026, 3, 16, 10, 5, tzinfo=UTC)},
+            "point_in_time_availability_order_invalid",
+        ),
+        (
+            {
+                "previous_close_available_at": datetime(
+                    2026, 3, 16, 10, 1, tzinfo=UTC
+                )
+            },
+            "point_in_time_availability_order_invalid",
+        ),
+        ({"instrument_id": ""}, "row_or_instrument_identity_missing"),
+        ({"feature_row_id": ""}, "row_or_instrument_identity_missing"),
+    ),
+)
+def test_buy_pressure_past_only_timing_and_row_identity_fail_closed(
+    changes: dict[str, object],
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(_buy_pressure_evidence(**changes))
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+
+
+def test_buy_pressure_future_candle_append_does_not_change_feature_row_result() -> None:
+    feature = _buy_pressure_evidence()
+    future_candle = _buy_pressure_evidence(
+        feature_row_id="future-feature-row",
+        previous_close_row_id="feature-row-1",
+        candle_open_at=datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+        candle_close_at=datetime(2026, 3, 16, 10, 10, tzinfo=UTC),
+        previous_close_available_at=datetime(2026, 3, 16, 10, 5, 1, tzinfo=UTC),
+        feature_available_at=datetime(2026, 3, 16, 10, 10, 1, tzinfo=UTC),
+        feature_row_as_of=datetime(2026, 3, 16, 10, 11, tzinfo=UTC),
+        previous_close=Decimal("100"),
+        open_price=Decimal("101"),
+        high_price=Decimal("103"),
+        low_price=Decimal("100"),
+        close_price=Decimal("102"),
+    )
+    original_result = calculate_buy_pressure_response(feature)
+    appended_rows = (feature, future_candle)
+
+    assert calculate_buy_pressure_response(appended_rows[0]) == original_result
