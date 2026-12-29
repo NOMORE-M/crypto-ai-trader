@@ -18,7 +18,7 @@ The owner has paused research, implementation and task progression because GitHu
 
 - **No new PRs.** No new branches, issues, handoffs, worker tasks, features, indicators, model work, experiments or research.
 - W1 and W2 stop committing and preserve their current branches and PRs in place.
-- Do not rebase, merge, force-push, close or delete existing PRs or branches during this freeze.
+- Workers must not rebase, merge, force-push, close or delete existing PRs or branches. The research lead may close only a PR verified as parked/superseded, after posting a disposition comment; its unmerged branch must remain preserved. No active PR is to be closed and no branch deletion is authorised.
 - Do not create repeated READ-FIRST or status comments. No automatic queue advancement. The prior instruction to create one PR per cleanup item is retired.
 - The research lead is consolidating canonical docs and GitHub status directly on main. Historical coordination content is archived before replacement.
 - Resume worker activity only after explicit owner approval and a recorded release in `AGENTS.md` and this file.
