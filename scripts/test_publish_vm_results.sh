@@ -107,11 +107,20 @@ write_scoped_log() {
   local target="$1" main_sha="$2"
   local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  local main_w1_execution_signature="W1 execution mypy detail"
+  if [[ "${3:-match}" == "mismatch" ]]; then
+    main_w1_execution_signature="W1 main-only execution mypy detail"
+  fi
   cat > "$target" <<LOG
 PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
 ===== main =====
 EXPECTED=$main_sha
 ACTUAL=$main_sha
+RUN_STAGE=MYPY COMMAND=mypy
+src/crypto_trader/trading_execution.py:20: error: $main_w1_execution_signature
+src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_trading_execution.py::test_w1_execution_failure - main baseline W1 failure
 FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - main baseline W2 failure
@@ -135,6 +144,7 @@ src/crypto_trader/q_t_probability_calibration.py:22: error: W2 calibration mypy 
 src/crypto_trader/q_t_scaling.py:23: error: W2 scaling mypy detail
 src/crypto_trader/q_t_onset_observability.py:24: error: SHARED onset mypy detail
 STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_early_warning_threshold.py::test_w1_threshold_failure - AssertionError: W1 threshold
 FAILED scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure - AssertionError: W1 scorecard
@@ -486,6 +496,13 @@ contains "$W1_REPORT" 'early_warning_threshold.py:10:1: E501 W1 threshold Ruff d
 contains "$W1_REPORT" 'qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruff detail'
 contains "$W1_REPORT" 'trading_execution.py:20: error: W1 execution mypy detail'
 contains "$W1_REPORT" 'binance/spot.py:21: error: W1 Binance mypy detail'
+contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_POLICY=exact_path_line_column_error_message'
+contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=PASS'
+contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=2'
+contains "$W1_REPORT" 'W1_MYPY_BRANCH_SIGNATURE_COUNT=2'
+contains "$W1_REPORT" 'W1_MYPY_COMMON_SIGNATURE_COUNT=2'
+contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=0'
+contains "$W1_REPORT" 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=0'
 contains "$W1_REPORT" 'tests/test_early_warning_threshold.py::test_w1_threshold_failure'
 contains "$W1_REPORT" 'scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure'
 contains "$W1_REPORT" 'tests/test_trading_execution.py::test_w1_execution_failure'
@@ -501,6 +518,21 @@ not_contains "$W1_REPORT" 'test_surge_evaluation.py::'
 not_contains "$W1_REPORT" 'src/crypto_trader/q_t_onset_observability.py:'
 contains "$W1_LOCAL_DIR/vm_test.log" 'SHARED onset Ruff detail'
 contains "$W1_LOCAL_DIR/vm_test.log" 'test_w2_surge_failure'
+
+# The same-run mypy comparison must fail closed when either side has a
+# different W1-owned signature; reports contain counts only, never main text.
+write_scoped_log "$ROOT/mypy-mismatch.log" "$MAIN_SHA" mismatch
+run_publisher "$ROOT/owner" W1 "$ROOT/mypy-mismatch.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-mypy-mismatch.out"
+contains "$ROOT/w1-mypy-mismatch.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W1_REPORT="$ROOT/owner/VM Result 1.txt"
+contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=FAIL'
+contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=2'
+contains "$W1_REPORT" 'W1_MYPY_BRANCH_SIGNATURE_COUNT=2'
+contains "$W1_REPORT" 'W1_MYPY_COMMON_SIGNATURE_COUNT=1'
+contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=1'
+contains "$W1_REPORT" 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=1'
+not_contains "$W1_REPORT" 'W1 main-only execution mypy detail'
 W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-scope.out"
 contains "$ROOT/w2-scope.out" 'RESULTS_PUBLISH=PASS'
