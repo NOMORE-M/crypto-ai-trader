@@ -223,8 +223,14 @@ VM_TEST_EXIT="NOT_RUN"
 MAIN_SHA=""
 VM_BRANCHES=()
 
-if git switch main && git pull --ff-only origin main && git fetch origin; then
-  MAIN_SHA="$(git rev-parse HEAD)"
+# The owner may run this from a linked W1 worktree while local main is
+# checked out in the primary worktree. Refresh the remote-tracking ref
+# directly; detached test worktrees do not require switching local main.
+if git fetch --no-tags origin \
+       +refs/heads/main:refs/remotes/origin/main &&
+   git fetch origin &&
+   MAIN_SHA="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null)" &&
+   [[ "$MAIN_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
   VM_BRANCHES=(main)
   for TASK_BRANCH in "w1/early-warning-actionability-scorecard-20261228" "w2/qt-evaluator-post-collection-fixes-20261228"; do
     TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
