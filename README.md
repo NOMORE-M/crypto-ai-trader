@@ -101,7 +101,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - **Latest W1 Result 1:** run `20261229T140742Z-1766411` (14:07:42 UTC). Precheck PASS; VM ran at the exact W1 SHA. Threshold Ruff/pytest PASS (42/42); actionability scorecard Ruff/mypy/pytest PASS (42/42); quote-pilot Ruff/pytest PASS (19/19); fail-closed runner regression PASS.
 - **Baseline:** W1 baseline capture PASS; 53 existing full-suite failures and 0 new failures versus main. The branch's no-new-mypy-signatures comparison passes: main 31, branch 27, common 27, main-only 4 in `src/crypto_trader/early_warning_threshold.py`, branch-only 0; resolution remains NEEDS_REVIEW.
 - **Repository-wide status:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Overall branch result FAIL (three repository-wide gates); this is not a repository-green or acceptance result.
-- **Next W1 step:** review W1-owned Ruff/mypy/pytest diagnostics and the four main-only threshold mypy signatures without changing W2/shared paths or relaxing gates. No market-row inspection, threshold/candidate selection, training, promotion, testnet or live activity.
+- **Mypy review:** read-only source comparison confirms the four main-only threshold signatures correspond to W1's `_duration_seconds` helper and two added `ThresholdMetrics` fields; main lacks these definitions. This corroborates the 4 main-only / 0 branch-only diff but does not override the report's NEEDS_REVIEW status or replace a dedicated threshold-file mypy run.
+- **Next W1 step:** review W1-owned Ruff/mypy/pytest diagnostics without changing W2/shared paths or relaxing gates. No market-row inspection, threshold/candidate selection, training, promotion, testnet or live activity.
 - **Disposition:** #487 remains ACTIVE; PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
 
 
