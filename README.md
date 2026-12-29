@@ -96,10 +96,12 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
-- **W2 #512 DONE:** [PR #512](https://github.com/NOMORE-M/crypto-ai-trader/pull/512) is merged under its collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 DRAFT:** Q_t evaluator source/test repairs remain under exact-head validation. The W2 branch has been safely synchronized with the latest main documentation commit; see [W2 coordination](docs/coordination/W2.md) for exact refs and evidence.
-- **Latest owner validation:** scoped Ruff passed on all nine W2 Python paths; all four focused Q_t modules passed (170 total). Scoped mypy still fails with four errors, but the latest Result 2 report retains only the error count, not the diagnostic lines. A new publisher test fixture exists on W1's branch, but actual report fidelity is not yet demonstrated.
-- **Baseline and repository status:** the latest same-run W2 failure-name comparison found 21 baseline names and 0 new W2 names. Repository Ruff, mypy and full pytest still fail; this is not repository-green or task acceptance.
-- **Next gate:** preserve the actual scoped-mypy diagnostics in Result 2, repair only demonstrated W2 issues, then repeat the exact-head checks. #514 remains NOT ACCEPTED; downstream W2 tasks remain parked.
-- **Scope and safety:** no W1-owned implementation or scripts were edited by W2. The frozen Q_t inputs and evaluation contract remain in force. No market-data capture/replay, owner-local data, model training, calibration fitting, threshold selection, promotion, testnet or live activity.
+- **W2 #512 DONE:** PR #512 is merged under collection-repair acceptance with known baseline; repository-wide quality remains non-green.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** current W2 head is 2c6364d80020e66ec478719b4bac8ac24a112810, based on main fb37eff0c017508676502c1c6c44c3d25cef3bbf.
+- **Latest owner report:** 20261229T004140Z-1425834 tested exact W2 head. Scoped Ruff PASS (nine paths); four focused modules PASS (20/20, 26/26, 21/21, 103/103 = 170/170); W2 same-run baseline comparison PASS (21 baseline / 0 new).
+- **Outstanding code gate:** scoped mypy FAIL, exit 1, four errors. Result 2 records the count but no actual diagnostic paths/messages. Do not guess or edit from the count; direct mypy is unavailable in the assistant runtime.
+- **Baseline inventory:** docs/research/w2_514_baseline_failure_inventory.md records the 21-node W2 #514 list, file-origin provenance and current-main test-definition checks. The Result 2 comparator exposes aggregate counts, not per-node main-side matches.
+- **Repository status:** repository Ruff, repository mypy and full pytest FAIL (1,120 passed / 53 failed / 1 skipped). This is not repository-green or #514 acceptance.
+- **Next gate:** W1 publisher must surface the scoped-mypy ownership/path counts (W2-owned vs SHARED vs UNKNOWN) or actual W2-owned diagnostics while preserving shared-path and cross-worker isolation. Then repair only demonstrated W2 issues and repeat exact-head validation.
+- **Scope and safety:** no W1 scripts/source were edited; no indicators, schema expansion, market data, owner data, model training, calibration fitting, threshold selection, promotion, testnet or live activity. #495/#507/#510/#484 remain parked.
 <!-- /W2-STATUS -->
