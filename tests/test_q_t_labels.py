@@ -670,8 +670,14 @@ def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
         "expected_ten_minute",
     ),
     (
-        (timedelta(minutes=4), timedelta(minutes=4), None, QTOutcomeState.EARLY_TARGET, QTOutcomeState.EARLY_TARGET),
-        (timedelta(minutes=9), timedelta(minutes=9), None, QTOutcomeState.LATE_TARGET, QTOutcomeState.EARLY_TARGET),
+        (
+            timedelta(minutes=4), timedelta(minutes=4), None,
+            QTOutcomeState.EARLY_TARGET, QTOutcomeState.EARLY_TARGET,
+        ),
+        (
+            timedelta(minutes=9), timedelta(minutes=9), None,
+            QTOutcomeState.LATE_TARGET, QTOutcomeState.EARLY_TARGET,
+        ),
         (timedelta(minutes=4), timedelta(minutes=6), None, None, QTOutcomeState.EARLY_TARGET),
         (None, None, timedelta(minutes=2), QTOutcomeState.STOP_FIRST, QTOutcomeState.STOP_FIRST),
         (None, None, None, QTOutcomeState.NO_EVENT, QTOutcomeState.NO_EVENT),
