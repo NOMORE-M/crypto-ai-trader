@@ -1,0 +1,25 @@
+# W1 → W2 handoff 028 — publisher-harness failure identity transport
+
+**Date:** 29 December 2026
+**W1 task:** #487 / PR #521
+**Status:** implementation committed; shell and owner validation pending; #521 remains OPEN / DRAFT / NOT ACCEPTED.
+
+## What changed
+- W1's publisher regression harness now emits a stable fixture slug and source line on failure.
+- The Section 5 owner command inspects only the failed `PUBLISHER_HARNESS` precheck output and transports the strict token `CASE:<slug>:LINE:<line>`. If either component is missing or invalid, it emits `NOT_AVAILABLE`.
+- `publish_vm_results.sh` recognises this dedicated marker only when publishing W1 and emits it in Result 1 outside the shared precheck block. Result 2 continues to show the generic publisher-harness precheck status only; it cannot expose the W1 detail marker.
+- Raw harness output, assertion text, temporary paths, environment values and credentials remain in the owner-local `/tmp/vm_publisher_precheck.details.log`. No free-form diagnostics are copied into either report.
+
+## Regression coverage added
+The W1 harness now covers case/line output, W1 Result 1 inclusion, Result 2 exclusion, missing/unsafe marker fallback to `NOT_AVAILABLE`, bounded field length, worker-specific report commit pathsets and unchanged counterpart blobs. These fixtures are **not yet executed**; static GitHub read-back is not a harness pass.
+
+## Refs and validation boundary
+- W1 transport commits: `333a774d6f19f6e2ce6151ce8a2b3e13fd065425`, `9ad6e76c666daf6c4c9ecb00d6499986258c0497`, `53ef561c5da46414f48528842d5b0abe5d26cffc`.
+- Main `b94895bd18df51c4ed620aa02b4fdc9062c90d91` is included as the second parent of W1 ledger-sync merge commit `f046c4e1057f1c5592670f0a182cfef78035e2cd`.
+- Latest W1 Result 1 remains `20261229T105839Z-1724153`; it is pre-change, with publisher harness precheck FAIL, VM exit 126 and `RUN_NOT_STARTED`. It does not validate the current W1 head.
+- No shell syntax, publisher harness or VMware execution is claimed as PASS. The next owner Section 5 run will run candidate syntax/harness prechecks first, then the one combined `--no-merge` owner batch only if those prechecks pass.
+
+W2 may independently consume Result 2 under its own lane. This handoff does not request W2 to inspect W1 implementation or run W2 tests. W1 continues to consume Result 1 only. No W2 implementation or report was inspected to prepare this handoff.
+
+## Mission boundary
+No indicators, features, schema/label/threshold changes, market-row access, candidate selection, fitting, training, validation/test reopening, testnet, live activity, branch cleanup or downstream #486/#517/#522 work is authorised before #487 acceptance.

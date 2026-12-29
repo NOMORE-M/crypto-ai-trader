@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026, 11:27 UTC
+Last reconciled: 29 December 2026 — W1 publisher-harness identity transport implemented; execution pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -201,11 +201,12 @@ This section is the active cross-worker truth and supersedes all earlier branch-
 - W1 code/test/publisher changes since its historical 08:10 tested head include publisher/harness changes, so that run is not current acceptance evidence. W2 compare from its 08:11 tested code SHA to its current head shows documentation-only changes, but the 10:58 run never validated the current head.
 
 ### Current W1 assignment — publisher diagnostics and #487 acceptance
-- Research-lead detailed task on PR #521: comment `8183915567`; issue #487 tracking note: `8183931719`.
-- Root cause of the repeated *diagnostic communication gap* is established from the source: Section 5 writes precheck command/output to owner-local `/tmp/vm_publisher_precheck.details.log`, while its published `VM_LOG` contains only summary exit markers. The publisher cannot include the assertion because it never receives the detail.
-- W1 must implement bounded/sanitised/case-ID precheck detail transport to Result 1 only; Result 2 must retain generic precheck status without W1 assertion text. Before the final acceptance run, sync the two current-main ledger commits into the W1 branch (no source conflict expected because only CONTINUE changed on main) and test the resulting exact head. Add synthetic tests for no leakage, secret redaction, path removal, size cap, NOT_AVAILABLE fallback, report-only pathset and unchanged counterpart blob. Preserve the existing worker-owned diagnostic allowlists and no-new-mypy-signature evidence rules.
-- After these tests pass, run one combined no-merge Section 5 invocation at exact live refs. Use the new Result 1 to diagnose the actual failing fixture; repair only that demonstrated issue, then complete exact-head validation.
-- Four main-only W1 mypy signatures remain NEEDS_REVIEW unless source resolution is established. Zero branch-only signatures count as no-new-regression only with complete same-command, exit, exact-ref and diagnostic-capture proof.
+- Research-lead detailed task: PR #521 comment `8183915567`; issue #487 tracking note: `8183931719`.
+- The diagnostic communication gap was confirmed in source: Section 5 retained precheck stdout/stderr in owner-local `/tmp/vm_publisher_precheck.details.log`, but the VM log sent to the publisher contained only generic summary status. The W1-only transport is now implemented in commits `333a774d6f19f6e2ce6151ce8a2b3e13fd065425`, `9ad6e76c666daf6c4c9ecb00d6499986258c0497` and `53ef561c5da46414f48528842d5b0abe5d26cffc`: fixture failure emits a bounded case slug and source line; Section 5 accepts only that grammar or `NOT_AVAILABLE`; the publisher emits the dedicated field in Result 1 only. Result 2 retains generic precheck status and no W1 detail.
+- Synthetic regression fixtures now cover the case/line marker, W1 Result 1 inclusion, Result 2 exclusion, malformed/missing fallback, credential/path non-disclosure, detail cap and one-report-file/counterpart-blob invariants. They have **not** been executed in this environment; GitHub blob read-back/static checks are not shell validation.
+- Current main `b94895bd18df51c4ed620aa02b4fdc9062c90d91` was folded into W1 as second parent `f046c4e1057f1c5592670f0a182cfef78035e2cd`. The three main commits since `fb37eff...` modified only this ledger.
+- Next W1 action: owner runs the current exact Section 5 block. Candidate shell syntax and publisher harness run first; only if all prechecks pass does the combined `--no-merge` main/W1/W2 VMware batch start. Use only Result 1. The last Result 1 (`20261229T105839Z-1724153`) is pre-change, failed at publisher harness exit 1, VM exit 126 / `RUN_NOT_STARTED`; it does not test this transport. If the new harness still fails, use its safe case/line marker and repair only that observed assertion.
+- Four main-only W1 mypy signatures remain `NEEDS_REVIEW` unless source resolution is established. Zero branch-only signatures count as no-new-regression only with complete same-command, exit, exact-ref and diagnostic-capture proof.
 - Keep #522 (27 legacy #457 Binance/trading-execution diagnostics), #486 flow/price response, #517 execution repairs and #511 warning-to-fill decay queued; do not start these before #487 acceptance and sequencing review.
 
 ### Current W2 assignment — #514 evidence and synthetic calculations
