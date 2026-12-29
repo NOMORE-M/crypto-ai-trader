@@ -96,18 +96,12 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The active work remains the synthetic warning/actionability scorecard and W1-owned validation/reporting.
-- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; latest owner VM-tested W1 code SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`. The targeted threshold mypy check was run against W1 `4b81971da8832cb31b76a9a8233a94ee97a6bfc6`; the 30 Dec W1-owned comparison used documentation-only head `35e80f47deb88354a3bdf43aa43dbf3135ef31c6`.
-- **Latest W1 Result 1:** run `20261229T140742Z-1766411`. Precheck PASS; VM ran. Threshold Ruff/pytest PASS (42/42); actionability scorecard Ruff/mypy/pytest PASS (42/42); quote-pilot Ruff/pytest PASS (19/19); fail-closed runner regression PASS.
-- **Baseline capture:** PASS; 53 existing full-suite failures and 0 new full-suite failure names versus main.
-- **Targeted threshold mypy follow-up:** W1 `early_warning_threshold.py` returned `Success: no issues found in 1 source file` with `--follow-imports=silent`. This confirms the four main-only diagnostics in this file are absent on W1.
-- **W1-owned two-file baseline comparison (30 Dec):** on `binance/spot.py` + `trading_execution.py`, mypy reported the same 27 errors on W1 and main. Ruff reported the same single E501 at `tests/test_binance_spot_adapter.py:1566`. The two focused test modules reported the same 12 failing test IDs and 235 passes on both refs. No additional finding/failure was observed in this targeted W1-vs-main comparison.
-- **Repository-wide status remains FAIL:** latest VM report recorded Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. The targeted baseline comparison does not change that result or waive these failures.
-- **Next W1 step:** retain the zero-delta diagnostic comparison; do not alter inherited baseline findings as though they were W1 regressions. Continue only if a W1-specific delta is demonstrated. No W2/shared-path changes, market-row inspection, candidate/threshold selection, training, promotion, testnet or live activity.
-- **Disposition:** #487 remains ACTIVE; PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-
-## Worker 2 status — surge timing and point-in-time evaluation
-
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** Synthetic warning/actionability scorecard Stage 1 remains active; global repository gates are still failing, so no acceptance or merge is claimed.
+- The existing scorecard keeps definitely-early warning recall separate from actionable-entry recall, enforces the frozen family budget and strict fill/cap/cost evidence, preserves exact horizon/tau and onset strata, and fails closed on unknown or incomplete support.
+- Focused synthetic scorecard, threshold and quote-pilot checks passed in the latest owner Result 1; the same-run W1 baseline comparison found 0 new failure names. Repository-wide Ruff, mypy and full pytest remain FAIL.
+- Empirical warning recall, actionable-entry recall, EQ/lead distributions, family false-alert rate and after-cost outcomes remain NOT_EVALUABLE because #347 admits zero exact historical ordinary-crypto Q_t rows.
+- **Next:** implement paired minimum-lead identification and boundary tests as a research-only metric; then complete the queued #486 formula design and #454 stopping-rule design. No market data, candidate/threshold selection, new signals/features, production integration, training, promotion, testnet or live activity.
+- **Disposition:** preserve the one active W1 branch; keep #521 OPEN / DRAFT until every acceptance gate is satisfied.
 <!-- W2-STATUS -->
 - **W2 #445–#500 DONE:** prior surge-evaluation, Q_t research, timing-contract, family-alert and calibration-firewall work is merged. Synthetic evaluator results remain correctness evidence, not market-performance evidence.
 - **W1 validation infrastructure integrated:** [PR #509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509) is merged with the narrow `INFRA_ACCEPTED_WITH_KNOWN_BASELINE` status. Its fail-closed runner preserves all Ruff/mypy/pytest failures; this is not a repository-green result.
