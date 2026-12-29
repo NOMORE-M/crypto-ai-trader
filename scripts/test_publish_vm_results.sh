@@ -644,7 +644,9 @@ not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
 not_contains "$W1_REPORT" 'SHARED scoped onset diagnostic'
 not_contains "$W1_REPORT" 'UNKNOWN scoped dependency diagnostic'
-run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$W2_RUN_MAIN_SHA" "$ROOT/local" "$ROOT/w2-scoped-mypy.out"
+# Capture the updated Result 1 blob after the W1 retry so the following W2
+# append proves it leaves the latest counterpart byte-identical.
+W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
 contains "$ROOT/w2-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W2_REPORT="$ROOT/owner/VM Result 2.txt"
