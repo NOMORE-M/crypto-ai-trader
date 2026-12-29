@@ -96,11 +96,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The synthetic research package is implemented, but new paired-lead and buy-pressure helper/tests still need exact-head owner VMware validation. Previous repository-wide gates remain FAIL.
-- The research-only package keeps definitely-early warning recall separate from actionable-entry recall; it preserves family B=0.1, physical-episode/H/tau identity, strict target lower-bound timing, complete fill/cap/cost evidence, and UNKNOWN versus NO_WARNING.
-- The paired minimum-lead helper, #486 accepted/unrewarded buy-pressure decomposition, and #454 stopping-rule design note are committed on the existing W1 branch. The #486 tests include prior-close instrument/row identity and timestamp checks. Synthetic tests are not market-performance evidence.
-- Empirical recall, false-alert rate, EQ/lead, actionability, fill/cost coverage and after-cost returns remain NOT_EVALUABLE because #347 admits zero exact historical ordinary-crypto Q_t rows.
-- **Next gate:** owner exact-head Section 5 validation of the current W1 branch. Keep #521 OPEN / DRAFT; no market data, candidate/threshold selection, new signals/features, production integration, training, promotion, testnet or live activity.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** At the latest verified code checkpoint, main/PR base was `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 head was `65dee5ac3abf507b16b176b9bf8d5f4e04667ed8` (314 ahead / 0 behind; merge base equals main).
+- Latest actual W1 Result 1 remains `20261229T140742Z-1766411`, tested SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`. Focused checks and same-run 53-existing / 0-new W1 baseline comparison passed on that older code. Repository Ruff (15), mypy (34) and full pytest (28 failed / 1 skipped) remain FAIL; no current-head PASS is claimed.
+- #487's synthetic evidence matrix is in `docs/coordination/W1.md`. Paired minimum-lead helper/tests and #486 buy-pressure formula/tests are IMPLEMENTED / OWNER VALIDATION PENDING; #454 sequential stopping-rule packet is DONE / DESIGN ONLY. Empirical metrics remain NOT_EVALUABLE because #347 admits zero exact historical Q_t rows.
+- **Linked-worktree sync fix:** Section 5 now fetches `refs/remotes/origin/main` and resolves `MAIN_SHA` there, without `git switch main`; the publisher harness rejects the old switch/pull pattern. Commits `586e83c` and `65dee5a`. GitHub read-back only; shell/harness/VM tests remain unrun.
+- **Next gate:** owner exact-head Section 5 no-merge validation at the then-current W1 PR #521 head. Keep #521 OPEN / DRAFT; no market data, candidate/threshold selection, new signals/features, production integration, training, promotion, testnet or live activity. Consume W1 Result 1 only.
 - **Disposition:** #487 ACTIVE; PR #521 NOT ACCEPTED.
 <!-- W2-STATUS --><!-- W2-STATUS --><!-- W2-STATUS -->
 - **W2 #445–#500 DONE:** prior surge-evaluation, Q_t research, timing-contract, family-alert and calibration-firewall work is merged. Synthetic evaluator results remain correctness evidence, not market-performance evidence.
