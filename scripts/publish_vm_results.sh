@@ -221,12 +221,10 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       W1_CROSS_W2_MYPY_COUNTS["$cross_key"]=$(( ${W1_CROSS_W2_MYPY_COUNTS[$cross_key]:-0} + 1 ))
       cross_total_key="$CURRENT::W2_SCOPED_MYPY::TOTAL"
       W1_CROSS_W2_MYPY_COUNTS["$cross_total_key"]=$(( ${W1_CROSS_W2_MYPY_COUNTS[$cross_total_key]:-0} + 1 ))
-      if [[ "$cross_owner" == "W1" ]]; then
-        cross_path_key="$CURRENT::W2_SCOPED_MYPY::W1::$diagnostic_path"
-        if [[ -z "${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]+present}" ]]; then W1_CROSS_W2_MYPY_PATH_KEYS+=("$cross_path_key"); fi
-        W1_CROSS_W2_MYPY_PATH_COUNTS["$cross_path_key"]=$(( ${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]:-0} + 1 ))
-        W1_CROSS_W2_MYPY_LINES+=("$(safe_line "$line")")
-      fi
+      cross_path_key="$CURRENT::W2_SCOPED_MYPY::$cross_owner::$diagnostic_path"
+      if [[ -z "${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]+present}" ]]; then W1_CROSS_W2_MYPY_PATH_KEYS+=("$cross_path_key"); fi
+      W1_CROSS_W2_MYPY_PATH_COUNTS["$cross_path_key"]=$(( ${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]:-0} + 1 ))
+      if [[ "$cross_owner" == "W1" ]]; then W1_CROSS_W2_MYPY_LINES+=("$(safe_line "$line")"); fi
     fi
     # The W2 publisher retains its separate W2-only inventory and message policy.
     if [[ "$WORKER" == "W2" && "$ACTIVE" == "W2_SCOPED_MYPY" &&
@@ -407,7 +405,10 @@ W1_CROSS_W2_MYPY_W2_OWNED_COUNT="unknown"
 W1_CROSS_W2_MYPY_SHARED_COUNT="unknown"
 W1_CROSS_W2_MYPY_UNKNOWN_COUNT="unknown"
 W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES=()
-W1_CROSS_W2_MYPY_PATH_ROWS=()
+W1_CROSS_W2_MYPY_W1_PATH_ROWS=()
+W1_CROSS_W2_MYPY_W2_PATH_ROWS=()
+W1_CROSS_W2_MYPY_SHARED_PATH_ROWS=()
+W1_CROSS_W2_MYPY_UNKNOWN_PATH_ROWS=()
 if [[ "$WORKER" == "W1" ]]; then
   W2_BRANCH_COUNT=0 W2_SELECTED_FOR_W1=""
   for candidate_branch in "${BRANCHES[@]}"; do
@@ -433,10 +434,17 @@ if [[ "$WORKER" == "W1" ]]; then
     W1_CROSS_W2_MYPY_UNKNOWN_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_unknown_key]:-0}"
     W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES=("${W1_CROSS_W2_MYPY_LINES[@]}")
     for cross_path_key in "${W1_CROSS_W2_MYPY_PATH_KEYS[@]}"; do
-      [[ "$cross_path_key" == "$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W1::"* ]] || continue
-      cross_path="${cross_path_key#"$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W1::"}"
+      [[ "$cross_path_key" == "$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::"* ]] || continue
+      cross_owner_and_path="${cross_path_key#"$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::"}"
+      cross_owner="${cross_owner_and_path%%::*}"
+      cross_path="${cross_owner_and_path#*::}"
       cross_count="${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]}"
-      W1_CROSS_W2_MYPY_PATH_ROWS+=("$cross_path OWNER=W1 COUNT=$cross_count")
+      case "$cross_owner" in
+        W1) W1_CROSS_W2_MYPY_W1_PATH_ROWS+=("$cross_path OWNER=W1 COUNT=$cross_count") ;;
+        W2) W1_CROSS_W2_MYPY_W2_PATH_ROWS+=("$cross_path OWNER=W2 COUNT=$cross_count") ;;
+        SHARED) W1_CROSS_W2_MYPY_SHARED_PATH_ROWS+=("$cross_path OWNER=SHARED COUNT=$cross_count") ;;
+        UNKNOWN) W1_CROSS_W2_MYPY_UNKNOWN_PATH_ROWS+=("$cross_path OWNER=UNKNOWN COUNT=$cross_count") ;;
+      esac
     done
   fi
 fi
@@ -553,8 +561,17 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
     printf 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_COUNT=%s\n' "$W1_CROSS_W2_MYPY_SHARED_COUNT"
     printf 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_COUNT=%s\n' "$W1_CROSS_W2_MYPY_UNKNOWN_COUNT"
     printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATHS_BEGIN\n'
-    for cross_row in "${W1_CROSS_W2_MYPY_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATH=%s\n' "$cross_row"; done
+    for cross_row in "${W1_CROSS_W2_MYPY_W1_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATH=%s\n' "$cross_row"; done
     printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATHS_END\n'
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W2_PATHS_BEGIN\n'
+    for cross_row in "${W1_CROSS_W2_MYPY_W2_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_W2_PATH=%s\n' "$cross_row"; done
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W2_PATHS_END\n'
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_PATHS_BEGIN\n'
+    for cross_row in "${W1_CROSS_W2_MYPY_SHARED_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_PATH=%s\n' "$cross_row"; done
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_PATHS_END\n'
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_PATHS_BEGIN\n'
+    for cross_row in "${W1_CROSS_W2_MYPY_UNKNOWN_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_PATH=%s\n' "$cross_row"; done
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_PATHS_END\n'
     printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_DIAGNOSTICS_BEGIN\n'
     for cross_line in "${W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES[@]}"; do printf '%s\n' "$cross_line"; done
     printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_DIAGNOSTICS_END\n'
