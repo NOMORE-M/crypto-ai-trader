@@ -129,7 +129,7 @@ RUN_STAGE=MYPY COMMAND=mypy
 src/crypto_trader/trading_execution.py:20: error: $main_w1_execution_signature
 src/crypto_trader/exchanges/binance/spot.py:21: error: $main_w1_binance_detail
 src/crypto_trader/q_t_alert_family.py:30: error: W2-only mypy path filter fixture
-src/crypto_trader/q_t_onset_observability.py:31: error: SHARED-only mypy path filter fixture
+src/crypto_trader/q_t_onset_observability.py:31: error: SHARED onset mypy detail
 src/crypto_trader/unclassified_dependency.py:32: error: UNKNOWN-only mypy path filter fixture
 $main_mypy_exit
 STAGE_MYPY=FAIL
@@ -154,7 +154,7 @@ RUN_STAGE=MYPY COMMAND=$branch_mypy_command
 src/crypto_trader/trading_execution.py:20: error: W1 execution mypy detail
 $branch_w1_binance_line
 src/crypto_trader/q_t_alert_family.py:32: error: W2-only branch mypy path filter fixture
-src/crypto_trader/q_t_onset_observability.py:33: error: SHARED-only branch mypy path filter fixture
+src/crypto_trader/q_t_onset_observability.py:33: error: SHARED onset mypy detail
 src/crypto_trader/unclassified_dependency.py:34: error: UNKNOWN-only branch mypy path filter fixture
 RUN_STAGE_EXIT=MYPY EXIT_CODE=1
 STAGE_MYPY=FAIL
@@ -517,7 +517,7 @@ contains "$W1_REPORT" 'W1_MYPY_COMMON_SIGNATURE_COUNT=2'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=0'
 contains "$W1_REPORT" 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=0'
 not_contains "$W1_REPORT" 'W2-only mypy path filter fixture'
-not_contains "$W1_REPORT" 'SHARED-only mypy path filter fixture'
+not_contains "$W1_REPORT" 'SHARED onset mypy detail'
 not_contains "$W1_REPORT" 'UNKNOWN-only mypy path filter fixture'
 contains "$W1_REPORT" 'tests/test_early_warning_threshold.py::test_w1_threshold_failure'
 contains "$W1_REPORT" 'scripts/test_qt_actionability_scorecard.py::test_w1_scorecard_failure'
@@ -610,6 +610,7 @@ not_contains "$W2_REPORT" 'test_qt_actionability_scorecard.py::'
 not_contains "$W2_REPORT" 'test_trading_execution.py::'
 not_contains "$W2_REPORT" 'test_binance_spot_adapter.py::'
 not_contains "$W2_REPORT" 'src/crypto_trader/q_t_onset_observability.py:'
+not_contains "$W2_REPORT" 'SHARED onset mypy detail'
 contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED onset mypy detail'
 contains "$W2_LOCAL_DIR/vm_test.log" 'test_w1_threshold_failure'
 W2_BLOB_AFTER="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
