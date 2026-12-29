@@ -97,7 +97,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1. No market-data use, fitting, candidate/threshold selection, model promotion, trading, testnet or live activity.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 PR head:** `9917e4928a9e32cd38539aad10d493d5402d438c`.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 PR head (docs tip):** `fe8c6b9bebe42799f6679c38b5e09dceb23b763a`; **publisher/harness code fix:** `c63768e213204fccd69d1692bd5d6a9730c1248a`.
 - **Latest W1 owner report:** Result 1 run `20261229T095113Z-1715344` (09:51:13 UTC) is PRECHECK-only FAIL: `PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. No W1/W2 project branch stages ran. All other listed syntax, fail-closed and W2-runner prechecks passed.
 - **Publisher harness status:** commit `c63768e213204fccd69d1692bd5d6a9730c1248a` added the missing W2 publisher invocation to the cross-lane fixture. However, the subsequent 09:51 owner run still fails at the publisher harness stage. Therefore that insertion was not the complete fix; do not claim the harness passes or infer the remaining failure from the published summary.
 - **Required diagnostic:** Section 5 retained the precise command, exit and stdout/stderr in `/tmp/vm_publisher_precheck.details.log`. Read only the `PRECHECK_STAGE=PUBLISHER_HARNESS` block before making another source change or rerunning Section 5.
