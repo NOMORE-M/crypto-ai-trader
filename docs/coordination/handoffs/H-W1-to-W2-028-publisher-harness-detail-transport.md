@@ -85,3 +85,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - Commit `62116ba4ddee1a20b93127c48113462bd381ea9e` restores append/count and balanced conditional/loop syntax. Source read-back only; owner syntax/harness not yet rerun.
 - Repeat exact Section 5 command, unchanged; W1 consumes Result 1 only.
 
+
+## Follow-up from the 13:26 UTC W1 owner run
+
+- New W1 Result 1 run `20261229T132614Z-1744327` was successfully pushed. It reports publisher Bash syntax FAIL at line 1127 and publisher harness fail at `w2-scoped-mypy-diagnostics:LINE:771`; VM exit 126 and no project stage ran.
+- The publisher contained an orphaned fragment and duplicated 443-line tail after its final `exit 1`, causing the syntax error. Commit `0b71b0717bc50ad5a290e30e0accbe20ff95e2bf` trims the publisher to its single 719-line body.
+- The same commit excludes all W2 branch diagnostics from W1 generic output; validated W1-owned cross-lane evidence remains in the dedicated evidence-gated inventory.
+- Static read-back only; repeat the unchanged Section 5 owner command. W1 consumes Result 1 only.
+

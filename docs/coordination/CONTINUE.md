@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 publisher parser syntax restored after report-push failure; owner rerun pending
+Last reconciled: 29 December 2026 — publisher duplicate tail removed and W1 diagnostic scope tightened; owner rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -333,4 +333,14 @@ This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result
 - Cause: previous edit for fail-closed W1 cross-lane diagnostic suppression accidentally omitted generic diagnostic append/count statements and the outer conditional's closing `fi`. Commit `62116ba4ddee1a20b93127c48113462bd381ea9e` restores append, count increment and balanced conditionals.
 - Read-back confirms that code block exists. No current-head owner `bash -n`, integration harness PASS or VMware run is claimed.
 - Next: rerun exact Section 5 command; unchanged. Require publisher Bash syntax PASS, entire publisher harness PASS and W1 report publication exit 0 before combined no-merge VMware. W1 consumes Result 1 only; no Result 2 or W2 source inspection.
+
+## 17. W1 current checkpoint — 29 December 2026, 13:27 UTC
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 head: `0b71b0717bc50ad5a290e30e0accbe20ff95e2bf`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
+- Latest pushed W1 Result 1 run `20261229T132614Z-1744327`, blob `5a05114c0189a123db8b906fb49867265ce5ff04`: publisher `bash -n` failed at line 1127 near `(`; publisher harness failed at scoped-mypy fixture line 771. VM exit 126; no project stage ran.
+- Publisher source contained a full 719-line script body, then an orphaned line plus a duplicated 443-line tail after the final `exit 1`. This duplicate left a dangling quote and caused the line-1127 parser error. Commit `0b71b0717bc50ad5a290e30e0accbe20ff95e2bf` removes the orphan and duplicated tail.
+- The exit-127 scoped-mypy fixture's W1-owned diagnostic continued to leak into generic W1 output. Same commit omits all `w2/*` diagnostics from W1 generic diagnostics; valid W1-owned cross-lane output is emitted only by the evidence-gated inventory block.
+- Source read-back: one 719-line body; duplicate tail removed; no per-line quote imbalance; corrected W2 branch guard. No owner `bash -n`, integration harness PASS or VMware run claimed yet.
+- Next: rerun exact Section 5 command, unchanged. Require publisher Bash syntax PASS, full publisher harness PASS and W1 publication exit 0 before VMware. Consume Result 1 only; no Result 2 or W2 source inspection.
 
