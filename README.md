@@ -96,13 +96,12 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The active work remains the synthetic warning/actionability scorecard and its W1-only validation/reporting path. No threshold/candidate selection, market-row inspection, validation/test use, new indicators, model fitting/training, promotion, testnet or live activity is authorised.
-- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; follow PR #521 for the current W1 branch head. The latest owner report predates the documentation-only refresh and does not test the current branch head. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- **Latest W1 Result 1:** run `20261229T134255Z-1753750` (13:42:55 UTC), report blob `44788e760432ac417b4528aac601830c6c1e66a9`. All published precheck stage markers pass, including the full publisher integration harness; the detail log records publisher harness exit 0. Nevertheless, the report has `PRECHECK_STATUS=FAIL`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. No W1 project tests or baseline comparison ran.
-- **Unresolved status mismatch:** the VM log also carries `W1_PUBLISHER_HARNESS_FAILURE_DETAIL=CASE:w2-scoped-mypy-diagnostics:LINE:771`, which conflicts with the current harness PASS marker and exit 0. Earlier syntax/line-771 failures in the owner transcript are historical. The current evidence does not establish a VMware test pass or prove the cause of the final shell-status mismatch.
-- **Next owner gate:** the Section 5 command is unchanged. Run the complete block from its first line (`clear`) in the existing tmux pane so its initialized status variables and this same run's prechecks are coherent. Do not run a separate diagnostic. Require a fresh report with precheck PASS and exact-head W1 evidence before acceptance. Consume Result 1 only; do not inspect Result 2 or W2 source.
-- **Disposition:** #521 stays OPEN / DRAFT / NOT ACCEPTED. #486/#517/#522 remain queued. No merge into main, branch cleanup, W2/shared source work, owner data, market rows or model/trading activity.
-
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** Exact-head VM evidence is now available, but the run failed three repository-wide gates. No merge or downstream worker is authorised.
+- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; W1/PR #521 head `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`.
+- **Latest W1 Result 1:** run `20261229T140742Z-1766411` (14:07:42 UTC), report blob `20d67eff0be1e0cc1732c40ab16b78fb076dd738`. Expected SHA and actual SHA both match the current W1 head. Precheck PASS; VM started; invocation exit 1; final branch result FAIL; runner exit unknown.
+- **Passed W1-focused checks:** threshold Ruff + pytest (42/42); scorecard Ruff + mypy + pytest (42/42). Fail-closed runner regression and quote-pilot checks also passed.
+- **Failed gates:** repository-wide Ruff (exit 1), repository-wide mypy (exit 1), full pytest (exit 1; 1,174 collected, 1,145 passed, 28 failed, 1 skipped). Four captured mypy diagnostics are W1-owned in `early_warning_threshold.py`. The report's baseline comparison says PASS, 53 baseline failures and 0 new failures; that does not negate the failed gates.
+- **Disposition:** exact-head run is NOT ACCEPTED. PR #521 stays OPEN / DRAFT. Consume Result 1 only. Do not start #486/#517/#522, inspect Result 2/W2 source or market rows, select candidates/thresholds, train, promote, testnet or live trade.
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
