@@ -96,11 +96,12 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE:** [PR #521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) remains OPEN / DRAFT. Stage 1 is synthetic/read-only; it separates definitely-early warning recall from actionable-entry recall and binds fill-intent evidence to exact #489 source episodes.
-- **Latest owner Result 1:** run `20261228T235258Z-1372518` tested W1 head `8c2f3afee2637ae1327a49a8bd0b0936325745a1` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. All publisher prechecks PASS, including the publisher regression harness, candidate/main fail-closed harnesses and W2 scoped-runner harness; exact W2 pins and `main=1,w1=1,w2=1` passed.
-- **Focused W1 gates PASS:** threshold Ruff/pytest (42/42); scorecard Ruff/mypy/pytest (42/42); runner fail-closed regression; quote-pilot Ruff/pytest (19/19). Same-run W1 baseline comparison PASS: 53 baseline failures / 0 new.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** Stage 1 is synthetic/read-only; it separates definitely-early warning recall from actionable-entry recall and binds fill-intent evidence to exact #489 source episodes.
+- **Latest exact-head owner Result 1:** run `20261229T004117Z-1411539` tested `bddae4b2e0b968381298aa839fa03e54caca0a57` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Publisher prechecks PASS; threshold Ruff/pytest 42/42; scorecard Ruff/mypy/pytest 42/42; fail-closed regression PASS; quote-pilot Ruff/pytest 19/19; same-run baseline comparison PASS (53 existing W1-owned failures / 0 new).
+- **Lead disposition:** focused synthetic Stage 1 GO at `bddae4...`; PR acceptance HOLD / NOT ACCEPTED while the repository-wide stages remain FAIL.
 - **Global status remains FAIL:** repository Ruff (15 findings), repository mypy (34 errors), full pytest (1,174 collected, 1,145 passed, 28 failed, 1 skipped). `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; the baseline comparison is not repository-green or #487 acceptance.
-- **Next:** this README/W1 status refresh is documentation-only and changes the branch head; run the active Section 5 owner command on the resulting exact head. Consume only W1 `VM Result 1.txt`. Keep #521 OPEN / DRAFT; do not merge, clean up or start #486/#517.
+- **Publisher handoff follow-up:** current W1 head `9e4967c9cc55e5c89e1de19108bce8903deaab1d` adds W2 scoped-mypy ownership counts/path inventory to Result 2 and a synthetic regression that runs the actual W1-owned W2 scoped runner. These publisher/harness changes are not owner-tested yet; exact-current-head Section 5 remains required. W1 will consume only Result 1.
+- **Next:** run the active Section 5 from current W1 `AGENTS.md`; require every precheck PASS before VMware starts. Keep #521 OPEN / DRAFT. Issue #522 (legacy #457 mypy debt) is queued after #521 acceptance; do not start it now.
 - **Safety:** synthetic/read-only only. No market data, fitting, selection, threshold promotion, testnet or live trading; #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 <!-- /W1-STATUS -->
 
