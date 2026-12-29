@@ -417,8 +417,10 @@ if [[ "$WORKER" == "W1" ]]; then
     if [[ "$candidate_branch" == w2/* ]]; then W2_BRANCH_COUNT=$((W2_BRANCH_COUNT + 1)); W2_SELECTED_FOR_W1="$candidate_branch"; fi
   done
   cross_w2_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY"
-  if [[ "$W2_BRANCH_COUNT" -eq 1 && -n "${RUN_COMMAND[$cross_w2_key]:-}" && -n "${RUN_EXIT[$cross_w2_key]:-}" &&
-        "${RUN_EXIT[$cross_w2_key]}" =~ ^[0-9]+$ &&
+  if [[ "$W2_BRANCH_COUNT" -eq 1 && -n "${RUN_COMMAND[$cross_w2_key]:-}" &&
+        "${RUN_COMMAND[$cross_w2_key]}" != "not_recorded" &&
+        -n "${RUN_EXIT[$cross_w2_key]:-}" &&
+        "${RUN_EXIT[$cross_w2_key]}" =~ ^(0|1)$ &&
         "${W1_CROSS_W2_MYPY_STAGE_STATUS[$W2_SELECTED_FOR_W1]:-}" =~ ^(PASS|FAIL)$ &&
         "${EXPECTED[$W2_SELECTED_FOR_W1]:-}" =~ ^[0-9a-fA-F]{40}$ &&
         "${EXPECTED[$W2_SELECTED_FOR_W1]}" == "${ACTUAL[$W2_SELECTED_FOR_W1]:-}" &&

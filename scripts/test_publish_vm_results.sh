@@ -627,6 +627,18 @@ contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_W2_PATH=src/crypto_trader/q_t_s
 contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_PATH=src/crypto_trader/q_t_onset_observability.py OWNER=SHARED COUNT=1'
 contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_PATH=src/crypto_trader/unclassified_dependency.py OWNER=UNKNOWN COUNT=1'
 contains "$W1_REPORT" 'trading_execution.py:20: error: W1 scoped dependency diagnostic'
+
+# If the scoped mypy process is unavailable (e.g. tool missing), the inventory
+# is NOT_AVAILABLE rather than a misleading CAPTURED zero/partial diagnostic set.
+sed 's/RUN_STAGE_EXIT=W2_SCOPED_MYPY EXIT_CODE=1/RUN_STAGE_EXIT=W2_SCOPED_MYPY EXIT_CODE=127/' \
+  "$ROOT/vm_test.log" > "$ROOT/vm_test-w2-mypy-127.log"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test-w2-mypy-127.log" 1 "$W2_RUN_MAIN_SHA" "$ROOT/local" "$ROOT/w1-scoped-mypy-127.out"
+contains "$ROOT/w1-scoped-mypy-127.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W1_REPORT="$ROOT/owner/VM Result 1.txt"
+contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_INVENTORY_STATUS=NOT_AVAILABLE'
+contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=unknown'
+not_contains "$W1_REPORT" 'W1 scoped dependency diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
