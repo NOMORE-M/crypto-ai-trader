@@ -2,7 +2,7 @@
 
 **Date:** 29 December 2026
 **W1 task:** #487 / PR #521
-**Status:** implementation committed; shell and owner validation pending; #521 remains OPEN / DRAFT / NOT ACCEPTED.
+**Status:** transport plus marker-line correction committed; publisher harness and owner validation pending; #521 remains OPEN / DRAFT / NOT ACCEPTED.
 
 ## What changed
 - W1's publisher regression harness now emits a stable fixture slug and source line on failure.
@@ -20,6 +20,13 @@ The W1 harness now covers case/line output, W1 Result 1 inclusion, Result 2 excl
 - No shell syntax, publisher harness or VMware execution is claimed as PASS. The next owner Section 5 run will run candidate syntax/harness prechecks first, then the one combined `--no-merge` owner batch only if those prechecks pass.
 
 W2 may independently consume Result 2 under its own lane. This handoff does not request W2 to inspect W1 implementation or run W2 tests. W1 continues to consume Result 1 only. No W2 implementation or report was inspected to prepare this handoff.
+
+## Follow-up correction from the 12:43 UTC owner precheck
+
+- W1 Result 1 run `20261229T124321Z-1726326` recorded `CASE:bootstrap:LINE:0`; the publisher integration harness failed its marker smoke-check, so VMware did not start (`VM_INVOCATION_EXIT_STATUS=126`, `BRANCH=RUN_NOT_STARTED`).
+- Root cause was the W1 harness's `fail()` line lookup preferring `BASH_LINENO[1]`. At a top-level call, that index is present as zero and masks the valid immediate call-site index `BASH_LINENO[0]`.
+- Commit `34dbc93df5cb111b950ad84f50958560f58a5d93` changes the lookup to `BASH_LINENO[0]`. A minimal isolated Bash reproduction confirms a positive line marker, but the repository publisher harness has not yet been rerun. Do not treat the isolated reproduction as a publisher-harness PASS.
+- Rerun the current Section 5 owner block before VMware. W1 reads Result 1 only; this correction does not request W2 to inspect W1 code or change W2 implementation.
 
 ## Mission boundary
 No indicators, features, schema/label/threshold changes, market-row access, candidate selection, fitting, training, validation/test reopening, testnet, live activity, branch cleanup or downstream #486/#517/#522 work is authorised before #487 acceptance.

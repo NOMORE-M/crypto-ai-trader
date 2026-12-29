@@ -243,3 +243,17 @@ A new task must go into the owned issue/PR and this ledger, not only chat. Worke
 
 ### Data and safety gate
 #347 remains closed with zero admitted exact historical ordinary-crypto Q_t rows. Real-market predictive lift, recall, calibration, actionable entry, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked. No market-data capture/backfill, candidate selection, fitting, validation/test reopening, testnet or live activity.
+
+
+## 9. W1 current checkpoint — 29 December 2026, 12:43 UTC
+
+This checkpoint supersedes the W1 head and owner-evidence references in the earlier section 8 snapshot. It records only W1 Result 1; W1 has not inspected Result 2 or W2 source.
+
+- Current main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- Current W1 #487 / PR #521 head: `34dbc93df5cb111b950ad84f50958560f58a5d93`. The prior owner batch ran while W1 was still at `d0d116c37129344268b8a9ca74a9282da11210e6`.
+- W2 ref pinned by the owner's combined command: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. No W2 report or implementation is read here.
+- W1 Result 1 run `20261229T124321Z-1726326`, report blob `5cf264613a4aa363dd3d882f8f21b997f6265095`, records publisher harness precheck FAIL / exit 1, marker `CASE:bootstrap:LINE:0`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. Candidate shell syntax, fail-closed and W2 scoped-runner harness prechecks passed; the publisher harness marker smoke-check failed. No W1 project stage or baseline comparison ran.
+- Root cause was a line-index bug in W1 harness `fail()`: `BASH_LINENO[1]` is zero at a direct top-level call and masked the valid immediate call-site `BASH_LINENO[0]`. Commit `34dbc93df5cb111b950ad84f50958560f58a5d93` switches to index 0. A minimal isolated Bash reproduction passed; the full repository harness has not been rerun and no PASS is claimed.
+- Next W1 gate: rerun the exact current `AGENTS.md` Section 5 block. The combined VMware run may start only after every precheck, including the publisher integration harness, passes. Consume Result 1 only and require exact current W1 SHA, focused gates, and proof-bearing W1 baseline comparison. Keep PR #521 OPEN / DRAFT / NOT ACCEPTED; #486/#517/#522 remain queued.
+- No market rows, threshold/candidate choice, new features/indicators, model fitting/training, validation/test reopening, testnet, live activity or cleanup is authorised.
+
