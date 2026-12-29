@@ -30,3 +30,11 @@ W2 may independently consume Result 2 under its own lane. This handoff does not 
 
 ## Mission boundary
 No indicators, features, schema/label/threshold changes, market-row access, candidate selection, fitting, training, validation/test reopening, testnet, live activity, branch cleanup or downstream #486/#517/#522 work is authorised before #487 acceptance.
+
+## Follow-up from the 12:47 UTC owner precheck
+
+- W1 Result 1 run `20261229T124753Z-1729580` records publisher harness precheck FAIL, fixture `w2-scoped-mypy-diagnostics`, marker `CASE:w2-scoped-mypy-diagnostics:LINE:27`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. No W1 project tests ran.
+- The line 27 marker pointed to the `fail()` call inside the `contains()` helper, not the original top-level assertion.
+- Commit `3370328290ad2b27d4aef0474c69291325953bf4` walks the function stack to the top-level `main` frame and adds an exact nested-helper line self-test. A minimal isolated Bash reproduction passed; this does not count as a repository harness PASS.
+- Rerun the current Section 5 owner block. VMware remains gated on the complete publisher integration harness passing. W1 consumes Result 1 only; no W2 source or Result 2 inspection is requested.
+
