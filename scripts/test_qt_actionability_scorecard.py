@@ -1440,8 +1440,12 @@ def _buy_pressure_evidence(
     instrument_id: str = "SYNTHETIC-USD",
     feature_row_id: str = "feature-row-1",
     previous_close_row_id: str = "feature-row-0",
+    previous_close_instrument_id: str = "SYNTHETIC-USD",
     candle_open_at: datetime | None = datetime(2026, 3, 16, 10, 0, tzinfo=UTC),
     candle_close_at: datetime | None = datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+    previous_close_candle_close_at: datetime | None = datetime(
+        2026, 3, 16, 9, 55, tzinfo=UTC
+    ),
     previous_close_available_at: datetime | None = datetime(
         2026, 3, 16, 9, 59, tzinfo=UTC
     ),
@@ -1463,8 +1467,10 @@ def _buy_pressure_evidence(
         instrument_id=instrument_id,
         feature_row_id=feature_row_id,
         previous_close_row_id=previous_close_row_id,
+        previous_close_instrument_id=previous_close_instrument_id,
         candle_open_at=candle_open_at,
         candle_close_at=candle_close_at,
+        previous_close_candle_close_at=previous_close_candle_close_at,
         previous_close_available_at=previous_close_available_at,
         feature_available_at=feature_available_at,
         feature_row_as_of=feature_row_as_of,
@@ -1642,6 +1648,37 @@ def test_buy_pressure_missing_or_invalid_inputs_fail_closed(
     ),
 )
 def test_buy_pressure_past_only_timing_and_row_identity_fail_closed(
+    evidence: BuyPressureResponseEvidence,
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(evidence)
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    (
+        (
+            _buy_pressure_evidence(previous_close_instrument_id="OTHER-USD"),
+            "previous_close_row_identity_mismatch",
+        ),
+        (
+            _buy_pressure_evidence(previous_close_row_id="feature-row-1"),
+            "previous_close_row_identity_mismatch",
+        ),
+        (
+            _buy_pressure_evidence(
+                previous_close_candle_close_at=datetime(
+                    2026, 3, 16, 10, 1, tzinfo=UTC
+                )
+            ),
+            "point_in_time_availability_order_invalid",
+        ),
+    ),
+)
+def test_buy_pressure_previous_close_row_identity_and_timestamp_must_match(
     evidence: BuyPressureResponseEvidence,
     reason: str,
 ) -> None:

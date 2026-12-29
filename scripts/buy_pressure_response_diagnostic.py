@@ -23,8 +23,10 @@ class BuyPressureResponseEvidence:
     instrument_id: str
     feature_row_id: str
     previous_close_row_id: str
+    previous_close_instrument_id: str
     candle_open_at: datetime | None
     candle_close_at: datetime | None
+    previous_close_candle_close_at: datetime | None
     previous_close_available_at: datetime | None
     feature_available_at: datetime | None
     feature_row_as_of: datetime | None
@@ -70,18 +72,26 @@ def calculate_buy_pressure_response(
         evidence.instrument_id,
         evidence.feature_row_id,
         evidence.previous_close_row_id,
+        evidence.previous_close_instrument_id,
     )
     if any(not isinstance(value, str) or not value.strip() for value in identities):
         return not_evaluable("row_or_instrument_identity_missing")
+    if (
+        evidence.previous_close_instrument_id != evidence.instrument_id
+        or evidence.previous_close_row_id == evidence.feature_row_id
+    ):
+        return not_evaluable("previous_close_row_identity_mismatch")
 
     candle_open = evidence.candle_open_at
     candle_close = evidence.candle_close_at
+    previous_candle_close = evidence.previous_close_candle_close_at
     previous_available = evidence.previous_close_available_at
     feature_available = evidence.feature_available_at
     row_as_of = evidence.feature_row_as_of
     if (
         not isinstance(candle_open, datetime)
         or not isinstance(candle_close, datetime)
+        or not isinstance(previous_candle_close, datetime)
         or not isinstance(previous_available, datetime)
         or not isinstance(feature_available, datetime)
         or not isinstance(row_as_of, datetime)
@@ -92,6 +102,8 @@ def calculate_buy_pressure_response(
         or candle_open.utcoffset() is None
         or candle_close.tzinfo is None
         or candle_close.utcoffset() is None
+        or previous_candle_close.tzinfo is None
+        or previous_candle_close.utcoffset() is None
         or previous_available.tzinfo is None
         or previous_available.utcoffset() is None
         or feature_available.tzinfo is None
@@ -101,7 +113,8 @@ def calculate_buy_pressure_response(
     ):
         return not_evaluable("point_in_time_availability_missing_or_naive")
     if not (
-        previous_available <= candle_open
+        previous_candle_close <= previous_available
+        and previous_available <= candle_open
         and candle_open < candle_close
         and candle_close <= feature_available
         and feature_available <= row_as_of

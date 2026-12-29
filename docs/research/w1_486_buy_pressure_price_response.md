@@ -33,7 +33,7 @@ The construction uses completed-candle OHLC and taker-buy quote volume only. It 
 
 - `QV_t` must be finite and strictly positive; `TBQV_t` must be finite and within [0,QV_t].
 - OHLC and the exact previous close must be finite and strictly positive, with `low <= min(open,close) <= max(open,close) <= high`.
-- The previous-close row must be available no later than the feature candle open. The candle must be completed before its availability timestamp, and feature availability must be no later than the feature-row as-of timestamp.
+- The previous-close row must belong to the same instrument, have a distinct row ID from the current feature row, and have its candle closed and available no later than the feature candle open. The current candle must be completed before its availability timestamp, and feature availability must be no later than the feature-row as-of timestamp.
 - `TR_t` is gap-aware: the two previous-close gap terms can dominate the candle high-low range.
 - If `NTR_t=0`, return typed NOT_EVALUABLE; do not divide, substitute a floor or impute a response. Missing/non-finite OHLC, QV/TBQV, invalid volume domains, row identity mismatches, naive timestamps or a future/unavailable source similarly return NOT_EVALUABLE.
 - For valid positive OHLC, true range is at least the positive close change, while `ln(1+x) < x`; hence the clipped response fraction is naturally below 1 for a valid positive close return. The upper clip is retained as a defensive formula guard, not evidence of a second state.
@@ -51,7 +51,8 @@ The construction uses completed-candle OHLC and taker-buy quote volume only. It 
 | Zero true range / NTR | NOT_EVALUABLE; no division or floor |
 | Missing/invalid OHLC, QV<=0, TBQV<0 or TBQV>QV | NOT_EVALUABLE |
 | Missing/naive timestamps, previous close after candle open, incomplete candle or future availability | NOT_EVALUABLE |
-| Missing instrument/row identity | NOT_EVALUABLE |
+| Missing instrument/row identity or previous-close/current-row identity mismatch | NOT_EVALUABLE |
+| Previous-close candle close after current candle open or availability | NOT_EVALUABLE |
 | Future-candle append | existing feature-row result unchanged |
 
 ## Preregistered empirical falsification — blocked until #484 and data admission
