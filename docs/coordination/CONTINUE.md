@@ -249,9 +249,9 @@ A new task must go into the owned issue/PR and this ledger, not only chat. Worke
 This section is now the active cross-worker source of truth. It supersedes the earlier 11:27 checkpoint and all older W1/W2 run/ref snapshots. Refresh live GitHub state before each continuation.
 
 ### Current refs and branch dispositions
-- Main at checkpoint start: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 branch `w1/early-warning-actionability-scorecard-20261228`; PR #521 / issue #487; head `2377cbe09c4b5cb461d6f96b019bd10605ad7fa2`; base `b94895bd...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=true.
-- W2 branch `w2/qt-evaluator-post-collection-fixes-20261228`; PR #519 / issue #514; head `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; base still `fb37eff0...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=false (3 behind current main).
+- Main at the latest W2 owner run: `3de94755c0a3a64038a2a8a507d84f04809083a4`.
+- W1 branch `w1/early-warning-actionability-scorecard-20261228`; PR #521 / issue #487; current head `8e4b471ff2d7034d3d3c0012d93be346acac149d`; base `3de94755...`; compare 314 ahead / 0 behind; OPEN / DRAFT / NOT ACCEPTED / mergeable=true.
+- W2 branch `w2/qt-evaluator-post-collection-fixes-20261228`; PR #519 / issue #514; tested code head `fc35aa77778c0347c009d92de4bd750593b234de`; base `3de94755...`; PR remains OPEN / DRAFT / NOT ACCEPTED / mergeable. Later W2 branch commits are documentation/handoff-only; refresh live head from PR #519 metadata.
 - One active implementation branch per worker. No merge, branch deletion or second implementation branch before the active issue's gates are accepted.
 - W1 task comment `8190190670`; W2 task comment `8190201156`. These replace the 11:27 directions and explicitly contain multiple sequenced tasks.
 
@@ -266,15 +266,15 @@ This section is now the active cross-worker source of truth. It supersedes the e
 - The targeted owner comparison reported same Binance/trading-execution Ruff/mypy diagnostics and identical 12 failed test IDs on W1 and main in those targeted paths. It did not waive these errors. An isolated threshold-only mypy check on an intermediate W1 archive succeeded; imported W1 diagnostics shown in W2's five-root run belong to the separate main-based W2 worktree, not evidence to guess at or patch W2.
 - Keep #521 OPEN/DRAFT while its overall owner run remains FAIL; preserve no-new-baseline evidence as a separate PASS.
 
-**W2 Result 2** run `20261229T140808Z-1780349` (14:08:08 UTC):
-- Invocation main: `b94895bd...`; exact W2 SHA: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; EXPECTED=ACTUAL.
-- All publisher, fail-closed, W2-runner and shell prechecks PASS; W2 branch started.
-- Scoped Ruff PASS across nine W2 paths.
-- Four focused modules PASS: alert-family 20/20, onset-observability 26/26, probability-calibration 21/21, surge-evaluation 103/103 (170 total).
-- Same-run full-pytest baseline: 21 existing W2 failures / 0 new PASS.
-- Normal five-root scoped mypy FAIL exit 1 with 4 diagnostics, inventory total 4 / W2-owned 0 / SHARED 0 / UNKNOWN 0 / OTHER_WORKER 4. Result 2 withholds foreign diagnostic messages; don't infer or patch W2 source based on a count.
-- Global repository Ruff 18, mypy 31, full pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped; aggregate FAIL. This is not repo-green or #514 acceptance.
-- This 14:08 run supersedes all 10:58/08:11 W2 statuses. Update README, W2.md, PR #519, #514 and import-provenance note.
+**W2 Result 2** run `20261229T170213Z-1823028` (17:02:13 UTC; report blob `f1882a620bf33f2e93acd31c89bba3889cfcd86e`):
+- Invocation main: `3de94755c0a3a64038a2a8a507d84f04809083a4`; exact tested W2 code SHA: `fc35aa77778c0347c009d92de4bd750593b234de`; EXPECTED=ACTUAL.
+- All sync/pin/shell/publisher/fail-closed/W2-runner prechecks PASS; W2 branch started.
+- Scoped Ruff PASS across nine W2 paths; focused alert-family 20/20, onset-observability 26/26, probability-calibration 21/21 and surge-evaluation 103/103 (170 total).
+- Same-run W2 full-pytest baseline: 21 existing failure names / 0 new, PASS.
+- Normal five-root scoped mypy FAIL exit 1 with 4 diagnostics, inventory total 4 / W2-owned 0 / SHARED 0 / UNKNOWN 0 / OTHER_WORKER 4. Result 2 withholds foreign paths/messages; no W2 source fix is inferred.
+- Repository Ruff 18 findings, global mypy 31 errors, full pytest 1,181 collected / 1,127 passed / 53 failed / 1 skipped; aggregate FAIL.
+- Three new `test_q_t_labels.py` property tests are present on the tested W2 code head and the full-suite stage ran, but Result 2 does not provide a dedicated module count or per-case IDs. Handoff H-W2-to-W1-029 asks W1 to add a dedicated focused label stage and regression-harness assertion; no separate 3/3 count is claimed.
+- Keep #519 OPEN/DRAFT and #514 NOT ACCEPTED: normal scoped mypy and repository-wide required stages remain FAIL; no repository-green claim.
 
 ### Current W1 tasks — issue #487 / PR #521
 The W1 active work order is [PR #521 comment 8190190670](https://github.com/NOMORE-M/crypto-ai-trader/pull/521#issuecomment-8190190670).
@@ -286,11 +286,13 @@ All work stays on the one current W1 branch; no market/validation/test selection
 
 ### Current W2 tasks — issue #514 / PR #519
 The W2 active work order is [PR #519 comment 8190201156](https://github.com/NOMORE-M/crypto-ai-trader/pull/519#issuecomment-8190201156).
-1. Update #514/PR #519/W2.md/README/change note to make Result 2 `20261229T140808Z-1780349` the current run. Explicitly retire 10:58 PRECHECK-only and the 08:11 historical run.
-2. Sync current main into W2 safely, preserving main's canonical section 8 and moving W2-specific history into W2.md. No force-push. W2's `CONTINUE.md` must not overwrite the cross-worker ledger.
-3. Correct `docs/research/w2_514_mypy_import_provenance.md`: the explicit 12-root closure is 11 W2-owned local files plus the shared onset-observability root, not 12 W2-owned. Keep the four Result2 diagnostics classified OTHER_WORKER without path guesses. The 12-root `--follow-imports=silent` proposal is PROPOSED / NOT EXECUTED / NOT AN ACCEPTANCE SUBSTITUTE; preserve normal five-root and global mypy.
-4. Produce a synthetic-only W2 four-state contract/test-gap matrix: simplex; nested H/tau relationships; physical Q episode/origin identity; target-touch interval/tau censoring/STOP_FIRST; strict forecast availability; split provenance; proper-score support; execution/actionability separation. Add a test only if a concrete uncovered W2-owned property is shown.
-5. Prepare the #495 merged-PR closeout packet as documentation/checklist only, to be used after #514 acceptance. PR #502 is already merged; preserve the 220-scenario × 250-replication report, 37/220 under-covered scenario intervals, adverse symbol-cluster case, six 2k/10k sensitivities and report digest. Keep EWT/Fano PROVISIONAL; arbitrary dependence NOT_EVALUABLE. Do not open a second W2 branch or start #507 ahead of the #495 closeout sequence.
+1. **DONE — result/status reconciliation.** Updated PR #519, #514, W2.md, both README W2 status blocks, the mypy provenance note, contract audit and change note to Result 2 `20261229T170213Z-1823028`; current code-tested SHA is distinct from later documentation-only commits.
+2. **DONE — current-main sync.** W2 incorporates current main `3de94755...` without force-push and preserves the main ledger's cross-worker content.
+3. **DONE — mypy provenance.** Static local closure is 11 W2-owned modules + 1 SHARED onset root; W1 imported boundaries remain `early_warning_threshold.py` and `exchanges/base.py`. Result 2 reports four OTHER_WORKER diagnostics (W2=0 / SHARED=0 / UNKNOWN=0 / OTHER_WORKER=4); no paths are guessed. Supplemental 12-root silent-import command remains PROPOSED / NOT EXECUTED / NOT AN ACCEPTANCE SUBSTITUTE.
+4. **DONE — synthetic contract matrix; exact test reporting follow-up OPEN.** The four-state audit is documented. Three new label-property tests are on W2 code SHA `fc35aa...`; the full-suite stage collected 1,181 tests and the baseline found 0 new W2 failures, but Result 2 has no dedicated `test_q_t_labels.py` module count/per-case IDs. Handoff H-W2-to-W1-029 requests a W1-owned focused stage and harness assertion.
+5. **PREPARED / BLOCKED — #495 closeout.** The #502 artifact packet is complete; exact post-merge review remains blocked until #514 is accepted. Preserve 37/220 under-covered scenarios, the adverse symbol-cluster finding, EWT/Fano PROVISIONAL, arbitrary dependence NOT_EVALUABLE and B=0.1/day.
+6. **ACTIVE — #514 acceptance.** Current W2 scoped Ruff/four focused modules and same-run W2 failure-name baseline pass. Normal scoped mypy and repository-wide Ruff/mypy/full pytest remain FAIL; no W2-owned mypy diagnostic is classified in Result 2. W1 owns the imported dependency boundaries and the requested focused-label runner extension.
+7. After #514 acceptance, execute #495 exact post-merge review, then #507/#510, then #484 and the frozen remaining research queue. Do not open another W2 branch or start downstream work early.
 
 ### Research updates — what could genuinely improve prediction quality
 1. **Policy-level warnings matter more than ranking alone.** Phothong et al., *Analytics* 5(4), 51 (11 Nov 2026; DOI 10.3390/analytics5040051), evaluated 2,340 daily Bitcoin observations and 51 two-sided extreme events. One selected volatility policy issued 77 warnings and captured nine events; other policies with apparently stronger or comparable ranking produced materially different operating warning counts. This is daily Bitcoin tail-risk, not 5m Spot evidence, but it directly reinforces our separation of score ranking, fixed-budget warning policy and economic/execution value. citeturn526734view0turn526734view1
