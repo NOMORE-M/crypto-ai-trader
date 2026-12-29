@@ -44,7 +44,7 @@ PR #521 now identifies `a242bdba...` as the later executable/test head and `4c01
 
 Result 2 `1823028` tested exact W2 code SHA `fc35aa7...`. W2 scoped Ruff passed; four focused modules passed 170/170; same-run baseline (21 existing failures / 0 new) passed. Normal five-root scoped mypy remains FAIL with four diagnostics classified OTHER_WORKER=4, W2=0, SHARED=0, UNKNOWN=0. Repository Ruff (18), mypy (31) and full pytest (1,181 collected / 1,127 passed / 53 failed / 1 skipped) remain FAIL.
 
-Current W2 PR head `c49e65b...` is documentation/handoff updates after the tested code SHA. The three added `tests/test_q_t_labels.py` properties were included in full-suite collection, but Result 2 did not separately report that module or their individual outcomes. Do not claim a dedicated focused-label gate passed. Handoff H-W2-to-W1-029 is preserved.
+Current W2 PR head `5bb51248...` is a documentation-only merge of the previous continuation ledger after the tested code SHA. The three added `tests/test_q_t_labels.py` properties were included in full-suite collection, but Result 2 did not separately report that module or their individual outcomes. Do not claim a dedicated focused-label gate passed. Handoff H-W2-to-W1-029 is preserved.
 
 ## 4. Other existing open PRs — parked register
 
