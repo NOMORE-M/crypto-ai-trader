@@ -1,6 +1,6 @@
 # CONTINUE.md — canonical repository state
 
-Last reconciled: 30 December 2026, 08:55 AEDT  
+Last reconciled: 30 December 2026, 09:03 AEDT  
 Repository: `NOMORE-M/crypto-ai-trader`  
 Authority: this file on `main`, together with `AGENTS.md`. Read live refs from GitHub; never use a chat transcript or an archived snapshot as current state.
 
@@ -29,10 +29,10 @@ This freeze supersedes all historical numbered work queues and old comments that
 
 | Workstream | Issue / PR | Branch | Current PR head | Latest owner report | Current disposition |
 |---|---|---|---|---|---|
-| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `c49e65bcbf55d63866dd0ee59a43535197dc4c22` | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`, 318 ahead / 6 behind current main) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`, 172 ahead / 5 behind current main; latest commit is docs-only main sync) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
 
-Both worker branches were based on main `3de94755c0a3a64038a2a8a507d84f04809083a4`. Main has since received documentation-only archive/freeze updates. The branches are therefore behind current main; **do not sync them during the freeze**.
+Main was `386b855b82b029a01248ea59a5868e30beaf9e76` before this ledger update. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. The newer main commits are coordination/archive/readme changes only. Both worker branches are behind current main; **do not sync them during the freeze**. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
 
 ### W1 evidence boundary
 
