@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 unavailable-inventory assertions scoped to latest RUN_ID record; owner rerun pending
+Last reconciled: 29 December 2026, 15:22 UTC
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -183,7 +183,7 @@ This section supersedes stale SHA, run and queue snapshots above. Refresh live r
 - Preserve paper-only, live-disabled, training-disabled, blank-credential and TOWNS hard-lock safeguards. No market-performance, calibration, recall or profitability claim is supported by the current evidence.
 
 
-## 8. Current live checkpoint — 29 December 2026, 11:27 UTC
+## 8. Historical checkpoint — 29 December 2026, 11:27 UTC (superseded by section 9)
 
 This section is the active cross-worker truth and supersedes all earlier branch-head, run, queue and handoff snapshots in this file. Refresh live refs again before any subsequent action.
 
@@ -201,12 +201,11 @@ This section is the active cross-worker truth and supersedes all earlier branch-
 - W1 code/test/publisher changes since its historical 08:10 tested head include publisher/harness changes, so that run is not current acceptance evidence. W2 compare from its 08:11 tested code SHA to its current head shows documentation-only changes, but the 10:58 run never validated the current head.
 
 ### Current W1 assignment — publisher diagnostics and #487 acceptance
-- Research-lead detailed task: PR #521 comment `8183915567`; issue #487 tracking note: `8183931719`.
-- The diagnostic communication gap was confirmed in source: Section 5 retained precheck stdout/stderr in owner-local `/tmp/vm_publisher_precheck.details.log`, but the VM log sent to the publisher contained only generic summary status. The W1-only transport is now implemented in commits `333a774d6f19f6e2ce6151ce8a2b3e13fd065425`, `9ad6e76c666daf6c4c9ecb00d6499986258c0497` and `53ef561c5da46414f48528842d5b0abe5d26cffc`: fixture failure emits a bounded case slug and source line; Section 5 accepts only that grammar or `NOT_AVAILABLE`; the publisher emits the dedicated field in Result 1 only. Result 2 retains generic precheck status and no W1 detail.
-- Synthetic regression fixtures now cover the case/line marker, W1 Result 1 inclusion, Result 2 exclusion, malformed/missing fallback, credential/path non-disclosure, detail cap and one-report-file/counterpart-blob invariants. They have **not** been executed in this environment; GitHub blob read-back/static checks are not shell validation.
-- Current main `b94895bd18df51c4ed620aa02b4fdc9062c90d91` was folded into W1 as second parent `f046c4e1057f1c5592670f0a182cfef78035e2cd`. The three main commits since `fb37eff...` modified only this ledger.
-- Next W1 action: owner runs the current exact Section 5 block. Candidate shell syntax and publisher harness run first; only if all prechecks pass does the combined `--no-merge` main/W1/W2 VMware batch start. Use only Result 1. The last Result 1 (`20261229T105839Z-1724153`) is pre-change, failed at publisher harness exit 1, VM exit 126 / `RUN_NOT_STARTED`; it does not test this transport. If the new harness still fails, use its safe case/line marker and repair only that observed assertion.
-- Four main-only W1 mypy signatures remain `NEEDS_REVIEW` unless source resolution is established. Zero branch-only signatures count as no-new-regression only with complete same-command, exit, exact-ref and diagnostic-capture proof.
+- Research-lead detailed task on PR #521: comment `8183915567`; issue #487 tracking note: `8183931719`.
+- Root cause of the repeated *diagnostic communication gap* is established from the source: Section 5 writes precheck command/output to owner-local `/tmp/vm_publisher_precheck.details.log`, while its published `VM_LOG` contains only summary exit markers. The publisher cannot include the assertion because it never receives the detail.
+- W1 must implement bounded/sanitised/case-ID precheck detail transport to Result 1 only; Result 2 must retain generic precheck status without W1 assertion text. Before the final acceptance run, sync the two current-main ledger commits into the W1 branch (no source conflict expected because only CONTINUE changed on main) and test the resulting exact head. Add synthetic tests for no leakage, secret redaction, path removal, size cap, NOT_AVAILABLE fallback, report-only pathset and unchanged counterpart blob. Preserve the existing worker-owned diagnostic allowlists and no-new-mypy-signature evidence rules.
+- After these tests pass, run one combined no-merge Section 5 invocation at exact live refs. Use the new Result 1 to diagnose the actual failing fixture; repair only that demonstrated issue, then complete exact-head validation.
+- Four main-only W1 mypy signatures remain NEEDS_REVIEW unless source resolution is established. Zero branch-only signatures count as no-new-regression only with complete same-command, exit, exact-ref and diagnostic-capture proof.
 - Keep #522 (27 legacy #457 Binance/trading-execution diagnostics), #486 flow/price response, #517 execution repairs and #511 warning-to-fill decay queued; do not start these before #487 acceptance and sequencing review.
 
 ### Current W2 assignment — #514 evidence and synthetic calculations
@@ -245,111 +244,62 @@ A new task must go into the owned issue/PR and this ledger, not only chat. Worke
 #347 remains closed with zero admitted exact historical ordinary-crypto Q_t rows. Real-market predictive lift, recall, calibration, actionable entry, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked. No market-data capture/backfill, candidate selection, fitting, validation/test reopening, testnet or live activity.
 
 
-## 9. W1 current checkpoint — 29 December 2026, 12:43 UTC
+## 9. Current live checkpoint — 29 December 2026, 15:22 UTC
 
-This checkpoint supersedes the W1 head and owner-evidence references in the earlier section 8 snapshot. It records only W1 Result 1; W1 has not inspected Result 2 or W2 source.
+This section is now the active cross-worker source of truth. It supersedes the earlier 11:27 checkpoint and all older W1/W2 run/ref snapshots. Refresh live GitHub state before each continuation.
 
-- Current main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- Current W1 #487 / PR #521 head: `34dbc93df5cb111b950ad84f50958560f58a5d93`. The prior owner batch ran while W1 was still at `d0d116c37129344268b8a9ca74a9282da11210e6`.
-- W2 ref pinned by the owner's combined command: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. No W2 report or implementation is read here.
-- W1 Result 1 run `20261229T124321Z-1726326`, report blob `5cf264613a4aa363dd3d882f8f21b997f6265095`, records publisher harness precheck FAIL / exit 1, marker `CASE:bootstrap:LINE:0`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. Candidate shell syntax, fail-closed and W2 scoped-runner harness prechecks passed; the publisher harness marker smoke-check failed. No W1 project stage or baseline comparison ran.
-- Root cause was a line-index bug in W1 harness `fail()`: `BASH_LINENO[1]` is zero at a direct top-level call and masked the valid immediate call-site `BASH_LINENO[0]`. Commit `34dbc93df5cb111b950ad84f50958560f58a5d93` switches to index 0. A minimal isolated Bash reproduction passed; the full repository harness has not been rerun and no PASS is claimed.
-- Next W1 gate: rerun the exact current `AGENTS.md` Section 5 block. The combined VMware run may start only after every precheck, including the publisher integration harness, passes. Consume Result 1 only and require exact current W1 SHA, focused gates, and proof-bearing W1 baseline comparison. Keep PR #521 OPEN / DRAFT / NOT ACCEPTED; #486/#517/#522 remain queued.
-- No market rows, threshold/candidate choice, new features/indicators, model fitting/training, validation/test reopening, testnet, live activity or cleanup is authorised.
+### Current refs and branch dispositions
+- Main at checkpoint start: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 branch `w1/early-warning-actionability-scorecard-20261228`; PR #521 / issue #487; head `2377cbe09c4b5cb461d6f96b019bd10605ad7fa2`; base `b94895bd...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=true.
+- W2 branch `w2/qt-evaluator-post-collection-fixes-20261228`; PR #519 / issue #514; head `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; base still `fb37eff0...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=false (3 behind current main).
+- One active implementation branch per worker. No merge, branch deletion or second implementation branch before the active issue's gates are accepted.
+- W1 task comment `8190190670`; W2 task comment `8190201156`. These replace the 11:27 directions and explicitly contain multiple sequenced tasks.
 
+### Latest exact owner evidence — publisher blocker cleared
+**W1 Result 1** run `20261229T140742Z-1766411` (14:07:42 UTC):
+- Invocation main: `b94895bd...`; exact tested W1 code SHA: `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`; EXPECTED=ACTUAL.
+- All publisher, fail-closed, W2-runner and shell prechecks PASS; branch started.
+- Focused threshold Ruff/pytest 42/42 PASS; scorecard Ruff/mypy/pytest 42/42 PASS; quote-pilot Ruff/pytest 19/19 PASS; fail-closed runner regression PASS.
+- Same-run W1 full-pytest baseline: 53 baseline failure names / 0 new PASS.
+- Global required stages remain FAIL: Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. `FINAL_BRANCH_RESULT=FAIL`, `ALL_STAGES=FAIL`. This is not repo-green or PR acceptance.
+- Current PR head `2377cbe...` is 13 commits after `74723b4...`; compare shows only README.md and `docs/coordination/W1.md`, no executable or test paths. Record `TESTED_CODE_SHA`, `CURRENT_HEAD_SHA`, and `VALIDATION_INHERITED_FROM`; do not claim the docs head was executed by VMware.
+- The targeted owner comparison reported same Binance/trading-execution Ruff/mypy diagnostics and identical 12 failed test IDs on W1 and main in those targeted paths. It did not waive these errors. An isolated threshold-only mypy check on an intermediate W1 archive succeeded; imported W1 diagnostics shown in W2's five-root run belong to the separate main-based W2 worktree, not evidence to guess at or patch W2.
+- Keep #521 OPEN/DRAFT while its overall owner run remains FAIL; preserve no-new-baseline evidence as a separate PASS.
 
-## 10. W1 current checkpoint — 29 December 2026, 12:47 UTC
+**W2 Result 2** run `20261229T140808Z-1780349` (14:08:08 UTC):
+- Invocation main: `b94895bd...`; exact W2 SHA: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; EXPECTED=ACTUAL.
+- All publisher, fail-closed, W2-runner and shell prechecks PASS; W2 branch started.
+- Scoped Ruff PASS across nine W2 paths.
+- Four focused modules PASS: alert-family 20/20, onset-observability 26/26, probability-calibration 21/21, surge-evaluation 103/103 (170 total).
+- Same-run full-pytest baseline: 21 existing W2 failures / 0 new PASS.
+- Normal five-root scoped mypy FAIL exit 1 with 4 diagnostics, inventory total 4 / W2-owned 0 / SHARED 0 / UNKNOWN 0 / OTHER_WORKER 4. Result 2 withholds foreign diagnostic messages; don't infer or patch W2 source based on a count.
+- Global repository Ruff 18, mypy 31, full pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped; aggregate FAIL. This is not repo-green or #514 acceptance.
+- This 14:08 run supersedes all 10:58/08:11 W2 statuses. Update README, W2.md, PR #519, #514 and import-provenance note.
 
-This W1 checkpoint supersedes earlier W1 refs and precheck records in section 8 and section 9. It relies only on W1 Result 1.
+### Current W1 tasks — issue #487 / PR #521
+The W1 active work order is [PR #521 comment 8190190670](https://github.com/NOMORE-M/crypto-ai-trader/pull/521#issuecomment-8190190670).
+1. Reconcile #487's evidence matrix and clean the PR summary: current code test 74723..., current docs head 2377..., docs-only diff; label every metric contract requirement PASS / GAP / NOT_EVALUABLE. Keep global FAIL explicit.
+2. Add a pure, synthetic-only paired lead-time identification helper to the existing research scorecard (not production): for same episode interval [L,U], reference/challenger warning times aR/aC and minimum lead m, compute d(T)=1[T>aC+m]-1[T>aR+m], then sharp min/max across T∈[L,U]. Evaluate endpoints, in-range breakpoints and open segments; preserve strict inequality. Missing/incomplete/censored support returns NOT_EVALUABLE. Keep official definite-early metric unchanged; no new label/feature.
+3. Produce #486 formula/design package for the existing accepted/unrewarded buy-pressure decomposition, with no VPIN/feature/schema integration, no market rows, and preregistered falsification after matching the initial impulse, spread/liquidity and volatility at B=0.1.
+4. Prepare a #454 sequential-warning stopping-rule design: single-bar baseline vs persistence/CUSUM, explicitly quantify detection delay and missed one-bar surge; no parameter tuning until #484.
+All work stays on the one current W1 branch; no market/validation/test selection or production integration.
 
-- Current main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 publisher harness helper-call-site correction: `3370328290ad2b27d4aef0474c69291325953bf4`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- W2 branch ref fetched by the prior owner batch: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. W1 has not inspected W2 Result 2 or W2 implementation.
-- Latest W1 Result 1 run `20261229T124753Z-1729580`, report blob `77894f586010cdea7b57d2b43c9ee5c2990cedc0`: candidate syntax, fail-closed and W2 scoped-runner checks passed; publisher harness failed in fixture `w2-scoped-mypy-diagnostics`. VM exit 126 / `BRANCH=RUN_NOT_STARTED`; no W1 project test or baseline comparison ran.
-- The failure marker's `LINE:27` identified the `contains()` helper's internal `fail()` call, not the assertion caller. Commit `3370328290ad2b27d4aef0474c69291325953bf4` walks the function stack to the top-level call site and adds a nested-helper marker regression check. A local isolated Bash reproduction passed direct and helper-wrapped call-site checks; the repository publisher harness has not yet been rerun.
-- Next gate: run the exact current `AGENTS.md` Section 5 block at live refs. The full publisher harness must pass before VMware starts. Then inspect only W1 Result 1 and require exact W1 head SHA, focused W1 checks and same-run proof-bearing baseline comparison. Keep PR #521 OPEN / DRAFT; #486/#517/#522 remain queued.
-- No market rows, threshold/candidate choice, new features/indicators, model fitting/training, validation/test reopening, testnet, live activity or cleanup is authorised.
+### Current W2 tasks — issue #514 / PR #519
+The W2 active work order is [PR #519 comment 8190201156](https://github.com/NOMORE-M/crypto-ai-trader/pull/519#issuecomment-8190201156).
+1. Update #514/PR #519/W2.md/README/change note to make Result 2 `20261229T140808Z-1780349` the current run. Explicitly retire 10:58 PRECHECK-only and the 08:11 historical run.
+2. Sync current main into W2 safely, preserving main's canonical section 8 and moving W2-specific history into W2.md. No force-push. W2's `CONTINUE.md` must not overwrite the cross-worker ledger.
+3. Correct `docs/research/w2_514_mypy_import_provenance.md`: the explicit 12-root closure is 11 W2-owned local files plus the shared onset-observability root, not 12 W2-owned. Keep the four Result2 diagnostics classified OTHER_WORKER without path guesses. The 12-root `--follow-imports=silent` proposal is PROPOSED / NOT EXECUTED / NOT AN ACCEPTANCE SUBSTITUTE; preserve normal five-root and global mypy.
+4. Produce a synthetic-only W2 four-state contract/test-gap matrix: simplex; nested H/tau relationships; physical Q episode/origin identity; target-touch interval/tau censoring/STOP_FIRST; strict forecast availability; split provenance; proper-score support; execution/actionability separation. Add a test only if a concrete uncovered W2-owned property is shown.
+5. Prepare the #495 merged-PR closeout packet as documentation/checklist only, to be used after #514 acceptance. PR #502 is already merged; preserve the 220-scenario × 250-replication report, 37/220 under-covered scenario intervals, adverse symbol-cluster case, six 2k/10k sensitivities and report digest. Keep EWT/Fano PROVISIONAL; arbitrary dependence NOT_EVALUABLE. Do not open a second W2 branch or start #507 ahead of the #495 closeout sequence.
 
+### Research updates — what could genuinely improve prediction quality
+1. **Policy-level warnings matter more than ranking alone.** Phothong et al., *Analytics* 5(4), 51 (11 Nov 2026; DOI 10.3390/analytics5040051), evaluated 2,340 daily Bitcoin observations and 51 two-sided extreme events. One selected volatility policy issued 77 warnings and captured nine events; other policies with apparently stronger or comparable ranking produced materially different operating warning counts. This is daily Bitcoin tail-risk, not 5m Spot evidence, but it directly reinforces our separation of score ranking, fixed-budget warning policy and economic/execution value. citeturn526734view0turn526734view1
+2. **Label and threshold construction can dominate apparent warning skill.** Sukprasert et al., *Risks* 14(9), 215 (15 Sep 2026; DOI 10.3390/risks14090215), used 334 daily BTC observations with five expanding folds. Fixed vs train-only event definitions materially changed AP, and one locked operating rule produced no true-positive warnings under train-only cutoffs. This is not transferable performance evidence; it supports freezing our event labels and judging the actual operating warning policy, not tuning labels to improve scores. citeturn526734view3turn358643search0
+3. **Early-warning precursor signatures can be event-specific.** Garcia Seuma's July 2026 crypto-perpetual liquidation-cascade preprint found no single critical-slowing-down signature across seven events; some abrupt exogenous shocks lacked the signature. This is downside futures evidence, not an upward Spot predictor, but it warns against expecting a universal precursor or adding a generic persistence/variance feature. Test warning calculations on matched event episodes and keep alternative mechanisms as uncertainty, not new feature sources. citeturn724544view2
+4. **Order-flow evidence is contradictory and context dependent.** Kitvanitphasu et al. report VPIN predicts Bitcoin price jumps in a high-frequency study; Rajendran & Singaravelu's one-second Bybit BTC/ETH futures study found its matched price-impact persistence difference was not distinguishable after matching key initial conditions. Neither validates VPIN for our Binance Spot 5m model. No new indicator is proposed. citeturn358643search3turn358643search4
+5. **Competing-risk calibration belongs to each cause and time horizon.** Alberge et al. (AISTATS/PMLR 300, 2026) explain why generic survival calibration is inadequate for competing-risk probabilities. Our current next step is read-only coherence/calibration audit for each frozen H/tau cell; no new model head, censoring estimator or score objective is authorised. citeturn358643academia9
 
-## 11. W1 current checkpoint — 29 December 2026, 12:53 UTC
+### Global stop conditions and tidy-up
+#347 still admits zero exact historical ordinary-crypto Q_t rows; empirical lift, recall, calibration, actionability, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN/NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked.
 
-This W1 checkpoint supersedes earlier W1 branch and owner-precheck snapshots in sections 8–10. It records only W1 Result 1.
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 branch head: `1c8719c4846541d8f2c12988253dad96f59e891d`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- W2 branch ref fetched by the owner's previous combined batch: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. W1 has not inspected Result 2 or W2 implementation.
-- W1 Result 1 run `20261229T125348Z-1730503`, report blob `b3c9338d7548d67e8abc03a417633ea33b6c1d3a`: candidate syntax, fail-closed and W2 scoped-runner harness prechecks passed; publisher harness failed and the safe detail was `NOT_AVAILABLE`. VM exit 126 / `BRANCH=RUN_NOT_STARTED`; no W1 project stage or baseline comparison ran.
-- Cause of the remaining evidence gap: non-zero harness exits that bypass both explicit `fail()` and ERR handling had no marker. Commit `386baecf16aff39d4ac85f3a862a7b2094575254` adds an EXIT fallback plus a self-test; commit `1c8719c4846541d8f2c12988253dad96f59e891d` installs it before early exits and keeps cleanup errors from suppressing the marker. An isolated Bash test confirmed marker emission and exit-status preservation; the repository harness has not passed.
-- Next gate: run the exact current `AGENTS.md` Section 5 block at live refs. The entire publisher harness, including the abnormal-exit self-test, must pass before VMware starts. Then inspect W1 Result 1 only, verify exact current W1 head SHA, focused W1 checks and same-run baseline proof.
-- No market rows, candidate threshold selection, features/indicators, model fitting/training, validation/test reopening, testnet, live activity or branch cleanup.
-
-## 12. W1 current checkpoint — 29 December 2026, 13:00 UTC
-
-This supersedes earlier W1 refs and owner-precheck snapshots in sections 8–11. It uses only W1 `VM Result 1.txt`.
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 latest publisher-harness head: `9b2e7236c204b82351dd9e3dae63657cc5333d65`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- W2 ref used in the prior owner invocation: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. W1 has not inspected Result 2 or W2 implementation.
-- Latest W1 Result 1 run `20261229T125952Z-1731437`, blob `fadfec30e800dde342701018b8f870c3c2d46abe`: publisher harness precheck failed; transported marker `CASE:bootstrap:LINE:0`; VM exit 126 / `BRANCH=RUN_NOT_STARTED`; no W1 project-stage validation or baseline capture ran.
-- Root cause was a corrupted W1 harness file: its marker smoke-check had lost the report-path/assertion tail, while a helper-test edit had appended a duplicate test-script segment after the final PASS line. Commit `9b2e7236c204b82351dd9e3dae63657cc5333d65` restores the last intact harness base and cleanly reapplies marker handling. GitHub read-back verifies one 1,276-line harness body, a single fixture/helper declaration set, one final PASS line, no malformed marker line, and direct/helper/ERR/EXIT self-tests before publisher fixtures.
-- No `bash -n`, actual publisher harness PASS or VMware result is claimed for this commit. Next gate: current Section 5 prechecks; VMware starts only if all pass. Then W1 reads Result 1 only and evaluates exact-head W1 tests plus same-run baseline proof.
-- No market rows, candidate selection, features/indicators, training, validation/test reopening, testnet, live activity or cleanup.
-
-## 13. W1 current checkpoint — 29 December 2026, 13:08 UTC
-
-This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result 1.
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 head after current marker-capture correction: `5a6fbb7c1b4690374d5e718b5327c00ef83682f2`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- Previous owner-run W2 pin: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. No W2 Result 2 or source inspection is part of this W1 checkpoint.
-- Latest W1 Result 1 run `20261229T130754Z-1732389`, blob `773389c7d8dc4c1a699aafac02ce7a4a7c84cad5`: publisher harness precheck FAIL, marker `CASE:bootstrap:LINE:95`, VM exit 126 / `BRANCH=RUN_NOT_STARTED`. All other listed prechecks passed. The run tested the prior W1 head and no project test/baseline stage ran.
-- Root cause: six sed basic-regex captures in the direct/helper/ERR marker self-tests used doubled backslashes, so expected/actual source-line captures were empty and line 95 assertion failed. Commit `5a6fbb7c1b4690374d5e718b5327c00ef83682f2` corrects all six escapes. A shell smoke check of the capture pattern returned matching line `95`; repository harness not yet executed against the current head.
-- Next gate: run the exact current `AGENTS.md` Section 5 command. All candidate syntax and publisher harness checks must pass before combined VMware. Then W1 consumes Result 1 only, requires exact branch SHA and same-run W1 baseline proof.
-- No market rows, candidate selection, indicators, training, validation/test reopening, testnet, live activity or branch cleanup.
-
-## 14. W1 current checkpoint — 29 December 2026, 13:12 UTC
-
-- Current W1 head: `123e43c9cd7e09b20db3666212af28ae95e975a8`; main remains `b94895bd18df51c4ed620aa02b4fdc9062c90d91`. PR #521 OPEN / DRAFT / NOT ACCEPTED.
-- Latest W1 Result 1 run `20261229T131153Z-1735670`, blob `0759a19540d1f6956c3286e22fa8b6b5a8da6ce2`: publisher harness precheck FAIL at `CASE:w2-scoped-mypy-diagnostics:LINE:743`; all other listed prechecks passed. VM exit 126; no W1 project tests or baseline stage ran.
-- The synthetic diagnostic fixture emitted `FAIL: branch w2/sample-branch ...`, but publisher parser's canonical branch result matcher is `FAIL: w2/sample-branch ...`. Exit status was seen, but final branch SHA/result was not; this blocked the W1 cross-lane inventory capture.
-- Commit `123e43c9cd7e09b20db3666212af28ae95e975a8` corrects the single fixture summary token. This is W1 harness test data only, not a W2 source change. Marker capture fix remains `5a6fbb7c1b4690374d5e718b5327c00ef83682f2`.
-- No current-head owner syntax/harness run or VMware run is claimed. Rerun exact Section 5 block. Only after every precheck passes should combined no-merge VMware start. Consume Result 1 only and require exact W1 SHA and same-run baseline proof. Do not inspect Result 2 or W2 implementation.
-
-## 15. W1 current checkpoint — 29 December 2026, 13:19 UTC
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 head: `86649bc1181ad9172d72e7332c89bbb089919158`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
-- Latest W1 Result 1 run `20261229T131843Z-1739116`, blob `0ded5689862b0eb639e64951f850d07e5b12fa2d`: publisher harness FAIL at `CASE:w2-scoped-mypy-diagnostics:LINE:771`; all other listed prechecks passed. VM exit 126, no project stage or baseline comparison ran.
-- In the synthetic exit-127/unavailable fixture, publisher marked cross-lane W2 scoped mypy inventory `NOT_AVAILABLE` but leaked a W1-owned diagnostic into generic output. Existing test asserts this diagnostic is omitted unless inventory evidence is validly captured.
-- Commit `86649bc1181ad9172d72e7332c89bbb089919158` defers W1-owned diagnostics from the W2-scoped stage to the dedicated validated cross-lane inventory output, preventing partial diagnostic leakage.
-- No current-head syntax check or publisher integration PASS is claimed. Rerun the exact Section 5 block; it is textually unchanged. VMware starts only after all prechecks pass. Consume Result 1 only, require exact W1 SHA and same-run baseline proof; no Result 2 or W2 source inspection.
-
-## 16. W1 current checkpoint — after owner command returned publisher exit 2
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 head: `62116ba4ddee1a20b93127c48113462bd381ea9e`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
-- Owner terminal output reported candidate publisher syntax error near `done < "$LOG_FILE"` at line 272; publisher harness failed on migration fixture line 538. The command ended with `VM_TEST_EXIT=126`, `RESULTS_PUBLISH_W1_EXIT=2`, `RESULTS_PUBLISH_W2_EXIT=2`, `SHELL_CHECK_STATUS=FAIL`.
-- Thus neither W1 nor W2 result report was pushed. Last known W1 Result 1 is still run `20261229T131843Z-1739116` (blob `0ded5689862b0eb639e64951f850d07e5b12fa2d`), which predates this correction; no current validation can be inferred from it.
-- Cause: previous edit for fail-closed W1 cross-lane diagnostic suppression accidentally omitted generic diagnostic append/count statements and the outer conditional's closing `fi`. Commit `62116ba4ddee1a20b93127c48113462bd381ea9e` restores append, count increment and balanced conditionals.
-- Read-back confirms that code block exists. No current-head owner `bash -n`, integration harness PASS or VMware run is claimed.
-- Next: rerun exact Section 5 command; unchanged. Require publisher Bash syntax PASS, entire publisher harness PASS and W1 report publication exit 0 before combined no-merge VMware. W1 consumes Result 1 only; no Result 2 or W2 source inspection.
-
-## 17. W1 current checkpoint — 29 December 2026, 13:27 UTC
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 head: `0b71b0717bc50ad5a290e30e0accbe20ff95e2bf`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
-- Latest pushed W1 Result 1 run `20261229T132614Z-1744327`, blob `5a05114c0189a123db8b906fb49867265ce5ff04`: publisher `bash -n` failed at line 1127 near `(`; publisher harness failed at scoped-mypy fixture line 771. VM exit 126; no project stage ran.
-- Publisher source contained a full 719-line script body, then an orphaned line plus a duplicated 443-line tail after the final `exit 1`. This duplicate left a dangling quote and caused the line-1127 parser error. Commit `0b71b0717bc50ad5a290e30e0accbe20ff95e2bf` removes the orphan and duplicated tail.
-- The exit-127 scoped-mypy fixture's W1-owned diagnostic continued to leak into generic W1 output. Same commit omits all `w2/*` diagnostics from W1 generic diagnostics; valid W1-owned cross-lane output is emitted only by the evidence-gated inventory block.
-- Source read-back: one 719-line body; duplicate tail removed; no per-line quote imbalance; corrected W2 branch guard. No owner `bash -n`, integration harness PASS or VMware run claimed yet.
-- Next: rerun exact Section 5 command, unchanged. Require publisher Bash syntax PASS, full publisher harness PASS and W1 publication exit 0 before VMware. Consume Result 1 only; no Result 2 or W2 source inspection.
-
-## 18. W1 current checkpoint — 29 December 2026, 13:37 UTC
-
-- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
-- W1 head: `42285967032984996583421704aa106fff36f6aa`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
-- Latest pushed W1 Result 1 run `20261229T133634Z-1747717`, blob `5397ed6b7b5b4a2180dcaa043369f586da0f37c9`: publisher `bash -n` PASS, publisher harness `bash -n` PASS, integration harness FAIL at `w2-scoped-mypy-diagnostics:LINE:771`; VM exit 126 and no W1 project tests ran.
-- Line 771 was a false positive: the fixture appended a CAPTURED report containing the W1-owned diagnostic, then later asserted that the entire accumulated report did not contain it in the NOT_AVAILABLE scenario.
-- Commit `42285967032984996583421704aa106fff36f6aa` extracts the latest `RUN_ID` record and scopes NOT_AVAILABLE content assertions to that new record. It keeps the prior CAPTURED test and adds a fail-closed missing-latest-record assertion.
-- No full integration harness PASS or VMware run is claimed after this fix. Rerun exact Section 5 command (unchanged); require publisher integration PASS and W1 publication exit 0 before VMware. Consume Result 1 only; do not inspect Result 2 or W2 source.
-
+Do not start broad GitHub cleanup while #521/#519 remain active. After acceptance, perform one controlled tidy pass: align README/CONTINUE/W1/W2/PR bodies, replace repetitive stale status narratives with a current checkpoint plus immutable run history, standardise labels/owners, close only proven superseded issues with links, verify one branch per worker, and remove only branches proven merged/stale. Preserve report digests and all provenance.
