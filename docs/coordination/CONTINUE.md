@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 synthetic scoped-mypy fixture summary format aligned; owner rerun pending
+Last reconciled: 29 December 2026 — W1 cross-lane diagnostic partial-output suppression committed; owner rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -314,4 +314,13 @@ This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result
 - The synthetic diagnostic fixture emitted `FAIL: branch w2/sample-branch ...`, but publisher parser's canonical branch result matcher is `FAIL: w2/sample-branch ...`. Exit status was seen, but final branch SHA/result was not; this blocked the W1 cross-lane inventory capture.
 - Commit `123e43c9cd7e09b20db3666212af28ae95e975a8` corrects the single fixture summary token. This is W1 harness test data only, not a W2 source change. Marker capture fix remains `5a6fbb7c1b4690374d5e718b5327c00ef83682f2`.
 - No current-head owner syntax/harness run or VMware run is claimed. Rerun exact Section 5 block. Only after every precheck passes should combined no-merge VMware start. Consume Result 1 only and require exact W1 SHA and same-run baseline proof. Do not inspect Result 2 or W2 implementation.
+
+## 15. W1 current checkpoint — 29 December 2026, 13:19 UTC
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 head: `86649bc1181ad9172d72e7332c89bbb089919158`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
+- Latest W1 Result 1 run `20261229T131843Z-1739116`, blob `0ded5689862b0eb639e64951f850d07e5b12fa2d`: publisher harness FAIL at `CASE:w2-scoped-mypy-diagnostics:LINE:771`; all other listed prechecks passed. VM exit 126, no project stage or baseline comparison ran.
+- In the synthetic exit-127/unavailable fixture, publisher marked cross-lane W2 scoped mypy inventory `NOT_AVAILABLE` but leaked a W1-owned diagnostic into generic output. Existing test asserts this diagnostic is omitted unless inventory evidence is validly captured.
+- Commit `86649bc1181ad9172d72e7332c89bbb089919158` defers W1-owned diagnostics from the W2-scoped stage to the dedicated validated cross-lane inventory output, preventing partial diagnostic leakage.
+- No current-head syntax check or publisher integration PASS is claimed. Rerun the exact Section 5 block; it is textually unchanged. VMware starts only after all prechecks pass. Consume Result 1 only, require exact W1 SHA and same-run baseline proof; no Result 2 or W2 source inspection.
 

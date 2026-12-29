@@ -69,3 +69,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - Commit `123e43c9cd7e09b20db3666212af28ae95e975a8` corrects this one test-fixture summary line. No W2 implementation or Result 2 inspected.
 - Rerun the exact current Section 5 owner block. W1 consumes Result 1 only.
 
+
+## Follow-up from the 13:18 UTC W1 precheck
+
+- W1 Result 1 run `20261229T131843Z-1739116` failed the publisher harness at `CASE:w2-scoped-mypy-diagnostics:LINE:771`; all other listed prechecks passed, but VMware did not start.
+- The exit-127 fixture marked the cross-lane inventory `NOT_AVAILABLE` but showed that a W1-owned line from the incomplete W2-scoped stage leaked into generic W1 diagnostic output.
+- Commit `86649bc1181ad9172d72e7332c89bbb089919158` defers those lines to the dedicated cross-lane inventory block, emitted only when that inventory is validated. Existing harness assertions cover CAPTURED inclusion and NOT_AVAILABLE suppression.
+- Rerun exact current Section 5 block; command text is unchanged. W1 consumes Result 1 only.
+
