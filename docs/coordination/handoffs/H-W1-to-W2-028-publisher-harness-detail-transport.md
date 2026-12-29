@@ -61,3 +61,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - The direct/helper/ERR marker tests used six sed capture expressions with doubled backslashes, making expected/actual line captures empty. Commit `5a6fbb7c1b4690374d5e718b5327c00ef83682f2` corrects all six BRE capture expressions. A separate shell smoke check verified matching `95` extraction; this is not a full publisher-harness PASS.
 - Rerun current Section 5 owner block. W1 consumes Result 1 only.
 
+
+## Follow-up from the 13:11 UTC W1 precheck
+
+- W1 Result 1 run `20261229T131153Z-1735670` failed harness assertion `CASE:w2-scoped-mypy-diagnostics:LINE:743`; no VMware/project stage ran.
+- A synthetic fixture wrote `FAIL: branch w2/sample-branch ...`, while publisher parser expects `FAIL: w2/sample-branch ...`. This prevented the terminal branch SHA/result from being captured and left the W1 cross-lane inventory not available.
+- Commit `123e43c9cd7e09b20db3666212af28ae95e975a8` corrects this one test-fixture summary line. No W2 implementation or Result 2 inspected.
+- Rerun the exact current Section 5 owner block. W1 consumes Result 1 only.
+

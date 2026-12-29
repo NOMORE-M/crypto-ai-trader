@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 marker line-capture regexes corrected; current Section 5 owner rerun pending
+Last reconciled: 29 December 2026 — W1 synthetic scoped-mypy fixture summary format aligned; owner rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -306,4 +306,12 @@ This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result
 - Root cause: six sed basic-regex captures in the direct/helper/ERR marker self-tests used doubled backslashes, so expected/actual source-line captures were empty and line 95 assertion failed. Commit `5a6fbb7c1b4690374d5e718b5327c00ef83682f2` corrects all six escapes. A shell smoke check of the capture pattern returned matching line `95`; repository harness not yet executed against the current head.
 - Next gate: run the exact current `AGENTS.md` Section 5 command. All candidate syntax and publisher harness checks must pass before combined VMware. Then W1 consumes Result 1 only, requires exact branch SHA and same-run W1 baseline proof.
 - No market rows, candidate selection, indicators, training, validation/test reopening, testnet, live activity or branch cleanup.
+
+## 14. W1 current checkpoint — 29 December 2026, 13:12 UTC
+
+- Current W1 head: `123e43c9cd7e09b20db3666212af28ae95e975a8`; main remains `b94895bd18df51c4ed620aa02b4fdc9062c90d91`. PR #521 OPEN / DRAFT / NOT ACCEPTED.
+- Latest W1 Result 1 run `20261229T131153Z-1735670`, blob `0759a19540d1f6956c3286e22fa8b6b5a8da6ce2`: publisher harness precheck FAIL at `CASE:w2-scoped-mypy-diagnostics:LINE:743`; all other listed prechecks passed. VM exit 126; no W1 project tests or baseline stage ran.
+- The synthetic diagnostic fixture emitted `FAIL: branch w2/sample-branch ...`, but publisher parser's canonical branch result matcher is `FAIL: w2/sample-branch ...`. Exit status was seen, but final branch SHA/result was not; this blocked the W1 cross-lane inventory capture.
+- Commit `123e43c9cd7e09b20db3666212af28ae95e975a8` corrects the single fixture summary token. This is W1 harness test data only, not a W2 source change. Marker capture fix remains `5a6fbb7c1b4690374d5e718b5327c00ef83682f2`.
+- No current-head owner syntax/harness run or VMware run is claimed. Rerun exact Section 5 block. Only after every precheck passes should combined no-merge VMware start. Consume Result 1 only and require exact W1 SHA and same-run baseline proof. Do not inspect Result 2 or W2 implementation.
 
