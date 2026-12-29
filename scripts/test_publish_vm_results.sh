@@ -17,11 +17,23 @@ fail() {
 }
 contains() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
 not_contains() { ! grep -Fq -- "$2" "$1" || fail "unexpected '$2' in $1"; }
+if [[ "${1:-}" == "--self-test-failure-marker" ]]; then
+  HARNESS_CASE_ID="${2:-marker-self-test}"
+  HARNESS_CASE_ID="${HARNESS_CASE_ID//[^A-Za-z0-9_.-]/_}"
+  fail "failure marker self-test"
+fi
 [[ -f "$PUBLISHER" ]] || fail 'publisher script missing'
 [[ -f "$W2_SCOPED_RUNNER" ]] || fail 'W2 scoped runner missing'
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-vm-results-publisher.XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 REAL_GIT="$(command -v git)"
+
+# Verify the harness itself emits a safe fixture slug and source-line marker.
+if bash "$SCRIPT_DIR/test_publish_vm_results.sh" --self-test-failure-marker marker-smoke > "$TMP_ROOT/failure-marker-smoke.out" 2>&1; then
+  fail "failure marker self-test unexpectedly succeeded"
+fi
+contains "$TMP_ROOT/failure-marker-smoke.out" 'PUBLISHER_HARNESS_FAILURE_CASE=marker-smoke'
+grep -Eq '^PUBLISHER_HARNESS_FAILURE_LINE=[1-9][0-9]{0,5}$' "$TMP_ROOT/failure-marker-smoke.out" || fail "failure line marker missing or invalid"
 tree_names() { "$REAL_GIT" -C "$1" ls-tree -r --name-only "$2" | LC_ALL=C sort; }
 fetch_reports() {
   "$REAL_GIT" -C "$1" fetch origin vm-results >/dev/null 2>&1
@@ -430,7 +442,7 @@ run_publisher() {
       --precheck-status "$precheck"
   ) > "$out" 2>&1; then
     cat "$out" >&2
-    return 1
+    fail "publisher invocation failed for worker ${worker}"
   fi
 }
 
