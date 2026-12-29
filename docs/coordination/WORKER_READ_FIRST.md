@@ -1,5 +1,8 @@
 # Worker read-first and execution protocol
 
+> **CLEANUP FREEZE OVERRIDE (30 December 2026):** If current `AGENTS.md` or `docs/coordination/CONTINUE.md` declares a cleanup freeze, stop after reading and verifying the current refs/report. Do not edit files, commit, create branches/PRs/issues/handoffs, rebase, merge, close or delete anything. Do not post another READ-FIRST checkpoint or status comment. Preserve existing work and stop. This override takes precedence over the task loop and auto-advance rules below until the owner explicitly releases it.
+
+
 **Applies to every W1 and W2 task, continuation, handoff, review and follow-up. No exception.**
 
 This protocol is mandatory. It supplements `AGENTS.md`; it does not replace it. If any instruction conflicts, follow this precedence: safety and frozen model contract in `AGENTS.md` → current task-specific research-lead comment → active issue body → `docs/coordination/CONTINUE.md` → worker coordination notes → historical material. Ask no one to resolve a conflict that can be resolved from those sources; record the interpretation and continue safely.
@@ -19,15 +22,17 @@ If a required source cannot be fetched, record exactly which source is unavailab
 
 ## 2. Prove that the instructions were read
 
-Before the first code or documentation change in that task, post a short **READ-FIRST CHECKPOINT** comment on the active issue or PR. Include:
+**During the cleanup freeze, do not post a checkpoint or status comment.** The freeze notice and canonical ledger are the checkpoint; another comment would add noise.
+
+Outside a freeze, before the first change in a newly released task, post one short **READ-FIRST CHECKPOINT** on the existing issue or PR. Include:
 
 - worker lane and active branch;
 - current main SHA, branch SHA, PR base SHA, and ahead/behind state;
-- the exact current task order copied from the latest lead instruction (completed items marked DONE, remaining items ACTIVE, blocked items BLOCKED with the technical reason);
-- the specific contract/safety constraints relevant to this task;
-- the exact worker report run ID and tested SHA, or `UNAVAILABLE / NOT APPLICABLE`.
+- the current numbered task order, with DONE / ACTIVE / BLOCKED status;
+- relevant frozen-contract restrictions;
+- the exact own-worker report run ID and tested SHA, or `UNAVAILABLE / NOT APPLICABLE`.
 
-This checkpoint is an acknowledgement of the current instructions, not a request for permission. **Do not stop and wait for a reply.** Continue with the first unblocked task immediately after posting it. If refs move while working, refresh them and record a new checkpoint before proceeding against the new state.
+Do not post duplicate checkpoints for the same task and unchanged refs. Update the existing checkpoint comment where possible; add a new checkpoint only when the task or material refs actually change. A checkpoint is not a permission request. Continue only when the current `AGENTS.md` and `CONTINUE.md` explicitly show that work is released.
 
 ## 3. Execute the whole assigned work order; do not stop after one subtask
 
