@@ -96,13 +96,13 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** Synthetic warning/actionability work is implemented; new paired-lead and buy-pressure helpers still require exact-head owner validation. Global repository gates remain FAIL.
-- The research-only package keeps definitely-early warning recall separate from actionable-entry recall; it preserves the family B=0.1 budget, exact H/tau/episode support, strict target lower-bound timing, complete fill/cap/cost evidence, and UNKNOWN versus NO_WARNING.
-- The paired minimum-lead helper, #486 buy-pressure decomposition and #454 stopping-rule design note are committed on the existing W1 branch. Synthetic tests are implementation correctness checks only; no market-performance claim is made.
-- Empirical recall, false-alert performance, EQ/lead, actual actionability, fill/cost coverage and after-cost returns remain NOT_EVALUABLE because #347 admits zero exact historical ordinary-crypto Q_t rows.
-- **Next gate:** owner exact-head Section 5 validation of the current W1 source/test head. Keep #521 OPEN / DRAFT; no market data, candidate/threshold selection, new signals/features, production integration, training, promotion, testnet or live activity.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The synthetic research package is implemented, but new paired-lead and buy-pressure helper/tests still need exact-head owner VMware validation. Previous repository-wide gates remain FAIL.
+- The research-only package keeps definitely-early warning recall separate from actionable-entry recall; it preserves family B=0.1, physical-episode/H/tau identity, strict target lower-bound timing, complete fill/cap/cost evidence, and UNKNOWN versus NO_WARNING.
+- The paired minimum-lead helper, #486 accepted/unrewarded buy-pressure decomposition, and #454 stopping-rule design note are committed on the existing W1 branch. The #486 tests include prior-close instrument/row identity and timestamp checks. Synthetic tests are not market-performance evidence.
+- Empirical recall, false-alert rate, EQ/lead, actionability, fill/cost coverage and after-cost returns remain NOT_EVALUABLE because #347 admits zero exact historical ordinary-crypto Q_t rows.
+- **Next gate:** owner exact-head Section 5 validation of the current W1 branch. Keep #521 OPEN / DRAFT; no market data, candidate/threshold selection, new signals/features, production integration, training, promotion, testnet or live activity.
 - **Disposition:** #487 ACTIVE; PR #521 NOT ACCEPTED.
-<!-- W2-STATUS --><!-- W2-STATUS -->
+<!-- W2-STATUS --><!-- W2-STATUS --><!-- W2-STATUS -->
 - **W2 #445–#500 DONE:** prior surge-evaluation, Q_t research, timing-contract, family-alert and calibration-firewall work is merged. Synthetic evaluator results remain correctness evidence, not market-performance evidence.
 - **W1 validation infrastructure integrated:** [PR #509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509) is merged with the narrow `INFRA_ACCEPTED_WITH_KNOWN_BASELINE` status. Its fail-closed runner preserves all Ruff/mypy/pytest failures; this is not a repository-green result.
 - **W2 #512 ACTIVE:** [PR #512](https://github.com/NOMORE-M/crypto-ai-trader/pull/512) restores the missing Q_t labeler public API and full-suite collection. The focused labeler checks pass; post-integration exact-head validation using the integrated fail-closed runner is the remaining acceptance step. The repository still has mapped residual W1/W2 test and static failures; no full-suite pass is claimed.

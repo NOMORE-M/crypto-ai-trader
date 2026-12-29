@@ -303,3 +303,26 @@ The W2 active work order is [PR #519 comment 8190201156](https://github.com/NOMO
 #347 still admits zero exact historical ordinary-crypto Q_t rows; empirical lift, recall, calibration, actionability, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN/NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked.
 
 Do not start broad GitHub cleanup while #521/#519 remain active. After acceptance, perform one controlled tidy pass: align README/CONTINUE/W1/W2/PR bodies, replace repetitive stale status narratives with a current checkpoint plus immutable run history, standardise labels/owners, close only proven superseded issues with links, verify one branch per worker, and remove only branches proven merged/stale. Preserve report digests and all provenance.
+
+
+## 10. W1 current checkpoint — synthetic package complete, owner validation pending (30 December 2026)
+
+This W1 update to the shared continuation ledger preserves the preceding W2 checkpoint and makes no new W2 source or report claim. Refresh live refs before each continuation.
+
+### Current W1 refs and status
+- Main / PR base: `3de94755c0a3a64038a2a8a507d84f04809083a4`.
+- W1 branch `w1/early-warning-actionability-scorecard-20261228`; source/test head before this docs-only status update: `27d86d5245b56ba7f241c42ca291f56961039402`. PR #521 / issue #487 remain OPEN / DRAFT / ACTIVE / NOT ACCEPTED / unmerged.
+- W2 branch metadata last fetched for handoff context only: `w2/qt-evaluator-post-collection-fixes-20261228` at `fc35aa77778c0347c009d92de4bd750593b234de`; PR #519 remains OPEN / DRAFT. W1 has not inspected W2 source or Result 2 and makes no W2 validation claim.
+- One active implementation branch per worker; no force push, no second W1 branch, no merge or cleanup before exact acceptance.
+
+### Latest W1 evidence — Result 1 only
+Latest W1 report remains `20261229T140742Z-1766411`, testing `74723b4bc8f3cb513f245d4b45e7c17b277b3cca` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`. Focused threshold 42/42, scorecard 42/42, quote-pilot 19/19, fail-closed and same-run 53 baseline failure names / 0 new PASS. Repository Ruff 15, mypy 34 and full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped remain FAIL; `ALL_STAGES=FAIL`. This result predates all paired-lead and #486 changes.
+
+### W1 ordered work package
+1. **DONE:** #487 evidence matrix; tested-code SHA distinguished from later changes; no market-performance claim.
+2. **IMPLEMENTED / OWNER VALIDATION PENDING:** paired minimum-lead interval helper and synthetic tests. Exact sharp bounds including fully-contained `[1,1]` / `[-1,-1]`; strict endpoints; typed WARNING / NO_WARNING / UNKNOWN; incomplete/censored support NOT_EVALUABLE; physical episode, H/tau and common minimum-lead cohort checks. Official definite-early metric unchanged.
+3. **IMPLEMENTED / OWNER VALIDATION PENDING:** #486 standalone candle-level research helper, ten synthetic test functions and formula/falsification note. Unrewarded buy pressure is the single primary diagnostic; accepted is complementary/diagnostic-only. Same-instrument distinct prior-close row and prior-candle timestamp/availability are enforced. No feature/schema/production change.
+4. **DONE — DESIGN ONLY:** #454 stopping-policy note compares single-bar, two-of-three persistence and one-sided CUSUM; e-process guarantees NOT_TRANSFERABLE unless dependent-stream assumptions are justified. No detector, threshold or candidate was selected.
+
+### Next gate and restrictions
+The current W1 code/test head needs the exact owner Section 5 no-merge validation. Do not represent prior Result 1 as validating new helper code. Consume W1 Result 1 only. No market/validation/test rows, capture/backfill, candidate or threshold selection/fitting, new signals/features/indicators/labels/schema, production integration, training, promotion, testnet or live activity. Preserve B=0.1 unique false physical `q_episode_id` episodes per complete eligible UTC day, exact H/tau support, one family first warning, strict availability and target lower-bound timing, and UNKNOWN distinct from NO_WARNING. #347 admits zero exact historical rows; empirical performance remains NOT_EVALUABLE. #94 OPEN / NOT ACCEPTED; TOWNS locked.
