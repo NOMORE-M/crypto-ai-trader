@@ -228,6 +228,8 @@ This section is the active cross-worker truth and supersedes all earlier branch-
 - Sinclair et al., `Learning Rare Events: Deep Learning Approaches to Extreme Price Prediction`, *Forecasting* 8(3), 52 (17 Jun 2026), DOI `10.3390/forecast8030052`, review 20 studies and emphasise label/problem formulation, class imbalance and evaluation rather than architecture novelty.
 - Decision: no VPIN/toxicity/extra indicator is added. Existing flow variables must demonstrate incremental value after matching on the initial impulse/liquidity/volatility context, strict past-only timing, and fixed B=0.1.
 
+- Detailed paired lead-time formula, cause/horizon calibration and training-prevalence BSS design were added to #516 comment `8183989970`. The paired comparison uses the same feasible onset time per Q episode rather than subtracting marginal bounds. AISTATS 2026 competing-risk calibration evidence supports exact cause/time cell checks, but does not authorise importing a new censoring estimator or training objective.
+
 ### GitHub hygiene and communication gate
 Do not clean up active branches or status history while #521/#519 are blocked. After both are accepted, do one controlled tidy pass:
 - consolidate repeated stale status paragraphs into one live checkpoint plus short immutable test history with tested SHA provenance;
