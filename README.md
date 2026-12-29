@@ -97,7 +97,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The active work remains the synthetic warning/actionability scorecard and W1-owned validation/reporting.
-- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; latest owner VM-tested W1 code SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`; current W1 documentation head at this update is `4b81971da8832cb31b76a9a8233a94ee97a6bfc6`.
+- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; latest owner VM-tested W1 code SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`. The targeted threshold mypy check below was run against W1 commit `4b81971da8832cb31b76a9a8233a94ee97a6bfc6`; subsequent W1 commits in this update are documentation-only.
 - **Latest W1 Result 1:** run `20261229T140742Z-1766411`. Precheck PASS; VM ran. Threshold Ruff/pytest PASS (42/42); actionability scorecard Ruff/mypy/pytest PASS (42/42); quote-pilot Ruff/pytest PASS (19/19); fail-closed runner regression PASS.
 - **Baseline:** W1 baseline capture PASS; 53 existing full-suite failures and 0 new failures versus main.
 - **Targeted threshold mypy follow-up (30 Dec):** at W1 commit `4b81971da8832cb31b76a9a8233a94ee97a6bfc6`, `mypy --follow-imports=silent src/crypto_trader/early_warning_threshold.py` returned `Success: no issues found in 1 source file`. The four main-only diagnostics in this W1-owned file are absent on W1. Ordinary mypy also reports five diagnostics in `surge_evaluation.py`; imported diagnostics were silenced only for the isolated target-file check.
