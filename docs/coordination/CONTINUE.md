@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026, 11:27 UTC
+Last reconciled: 29 December 2026, 15:22 UTC
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -183,7 +183,7 @@ This section supersedes stale SHA, run and queue snapshots above. Refresh live r
 - Preserve paper-only, live-disabled, training-disabled, blank-credential and TOWNS hard-lock safeguards. No market-performance, calibration, recall or profitability claim is supported by the current evidence.
 
 
-## 8. Current live checkpoint — 29 December 2026, 11:27 UTC
+## 8. Historical checkpoint — 29 December 2026, 11:27 UTC (superseded by section 9)
 
 This section is the active cross-worker truth and supersedes all earlier branch-head, run, queue and handoff snapshots in this file. Refresh live refs again before any subsequent action.
 
@@ -242,3 +242,64 @@ A new task must go into the owned issue/PR and this ledger, not only chat. Worke
 
 ### Data and safety gate
 #347 remains closed with zero admitted exact historical ordinary-crypto Q_t rows. Real-market predictive lift, recall, calibration, actionable entry, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked. No market-data capture/backfill, candidate selection, fitting, validation/test reopening, testnet or live activity.
+
+
+## 9. Current live checkpoint — 29 December 2026, 15:22 UTC
+
+This section is now the active cross-worker source of truth. It supersedes the earlier 11:27 checkpoint and all older W1/W2 run/ref snapshots. Refresh live GitHub state before each continuation.
+
+### Current refs and branch dispositions
+- Main at checkpoint start: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 branch `w1/early-warning-actionability-scorecard-20261228`; PR #521 / issue #487; head `2377cbe09c4b5cb461d6f96b019bd10605ad7fa2`; base `b94895bd...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=true.
+- W2 branch `w2/qt-evaluator-post-collection-fixes-20261228`; PR #519 / issue #514; head `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; base still `fb37eff0...`; OPEN / DRAFT / NOT ACCEPTED / mergeable=false (3 behind current main).
+- One active implementation branch per worker. No merge, branch deletion or second implementation branch before the active issue's gates are accepted.
+- W1 task comment `8190190670`; W2 task comment `8190201156`. These replace the 11:27 directions and explicitly contain multiple sequenced tasks.
+
+### Latest exact owner evidence — publisher blocker cleared
+**W1 Result 1** run `20261229T140742Z-1766411` (14:07:42 UTC):
+- Invocation main: `b94895bd...`; exact tested W1 code SHA: `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`; EXPECTED=ACTUAL.
+- All publisher, fail-closed, W2-runner and shell prechecks PASS; branch started.
+- Focused threshold Ruff/pytest 42/42 PASS; scorecard Ruff/mypy/pytest 42/42 PASS; quote-pilot Ruff/pytest 19/19 PASS; fail-closed runner regression PASS.
+- Same-run W1 full-pytest baseline: 53 baseline failure names / 0 new PASS.
+- Global required stages remain FAIL: Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. `FINAL_BRANCH_RESULT=FAIL`, `ALL_STAGES=FAIL`. This is not repo-green or PR acceptance.
+- Current PR head `2377cbe...` is 13 commits after `74723b4...`; compare shows only README.md and `docs/coordination/W1.md`, no executable or test paths. Record `TESTED_CODE_SHA`, `CURRENT_HEAD_SHA`, and `VALIDATION_INHERITED_FROM`; do not claim the docs head was executed by VMware.
+- The targeted owner comparison reported same Binance/trading-execution Ruff/mypy diagnostics and identical 12 failed test IDs on W1 and main in those targeted paths. It did not waive these errors. An isolated threshold-only mypy check on an intermediate W1 archive succeeded; imported W1 diagnostics shown in W2's five-root run belong to the separate main-based W2 worktree, not evidence to guess at or patch W2.
+- Keep #521 OPEN/DRAFT while its overall owner run remains FAIL; preserve no-new-baseline evidence as a separate PASS.
+
+**W2 Result 2** run `20261229T140808Z-1780349` (14:08:08 UTC):
+- Invocation main: `b94895bd...`; exact W2 SHA: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; EXPECTED=ACTUAL.
+- All publisher, fail-closed, W2-runner and shell prechecks PASS; W2 branch started.
+- Scoped Ruff PASS across nine W2 paths.
+- Four focused modules PASS: alert-family 20/20, onset-observability 26/26, probability-calibration 21/21, surge-evaluation 103/103 (170 total).
+- Same-run full-pytest baseline: 21 existing W2 failures / 0 new PASS.
+- Normal five-root scoped mypy FAIL exit 1 with 4 diagnostics, inventory total 4 / W2-owned 0 / SHARED 0 / UNKNOWN 0 / OTHER_WORKER 4. Result 2 withholds foreign diagnostic messages; don't infer or patch W2 source based on a count.
+- Global repository Ruff 18, mypy 31, full pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped; aggregate FAIL. This is not repo-green or #514 acceptance.
+- This 14:08 run supersedes all 10:58/08:11 W2 statuses. Update README, W2.md, PR #519, #514 and import-provenance note.
+
+### Current W1 tasks — issue #487 / PR #521
+The W1 active work order is [PR #521 comment 8190190670](https://github.com/NOMORE-M/crypto-ai-trader/pull/521#issuecomment-8190190670).
+1. Reconcile #487's evidence matrix and clean the PR summary: current code test 74723..., current docs head 2377..., docs-only diff; label every metric contract requirement PASS / GAP / NOT_EVALUABLE. Keep global FAIL explicit.
+2. Add a pure, synthetic-only paired lead-time identification helper to the existing research scorecard (not production): for same episode interval [L,U], reference/challenger warning times aR/aC and minimum lead m, compute d(T)=1[T>aC+m]-1[T>aR+m], then sharp min/max across T∈[L,U]. Evaluate endpoints, in-range breakpoints and open segments; preserve strict inequality. Missing/incomplete/censored support returns NOT_EVALUABLE. Keep official definite-early metric unchanged; no new label/feature.
+3. Produce #486 formula/design package for the existing accepted/unrewarded buy-pressure decomposition, with no VPIN/feature/schema integration, no market rows, and preregistered falsification after matching the initial impulse, spread/liquidity and volatility at B=0.1.
+4. Prepare a #454 sequential-warning stopping-rule design: single-bar baseline vs persistence/CUSUM, explicitly quantify detection delay and missed one-bar surge; no parameter tuning until #484.
+All work stays on the one current W1 branch; no market/validation/test selection or production integration.
+
+### Current W2 tasks — issue #514 / PR #519
+The W2 active work order is [PR #519 comment 8190201156](https://github.com/NOMORE-M/crypto-ai-trader/pull/519#issuecomment-8190201156).
+1. Update #514/PR #519/W2.md/README/change note to make Result 2 `20261229T140808Z-1780349` the current run. Explicitly retire 10:58 PRECHECK-only and the 08:11 historical run.
+2. Sync current main into W2 safely, preserving main's canonical section 8 and moving W2-specific history into W2.md. No force-push. W2's `CONTINUE.md` must not overwrite the cross-worker ledger.
+3. Correct `docs/research/w2_514_mypy_import_provenance.md`: the explicit 12-root closure is 11 W2-owned local files plus the shared onset-observability root, not 12 W2-owned. Keep the four Result2 diagnostics classified OTHER_WORKER without path guesses. The 12-root `--follow-imports=silent` proposal is PROPOSED / NOT EXECUTED / NOT AN ACCEPTANCE SUBSTITUTE; preserve normal five-root and global mypy.
+4. Produce a synthetic-only W2 four-state contract/test-gap matrix: simplex; nested H/tau relationships; physical Q episode/origin identity; target-touch interval/tau censoring/STOP_FIRST; strict forecast availability; split provenance; proper-score support; execution/actionability separation. Add a test only if a concrete uncovered W2-owned property is shown.
+5. Prepare the #495 merged-PR closeout packet as documentation/checklist only, to be used after #514 acceptance. PR #502 is already merged; preserve the 220-scenario × 250-replication report, 37/220 under-covered scenario intervals, adverse symbol-cluster case, six 2k/10k sensitivities and report digest. Keep EWT/Fano PROVISIONAL; arbitrary dependence NOT_EVALUABLE. Do not open a second W2 branch or start #507 ahead of the #495 closeout sequence.
+
+### Research updates — what could genuinely improve prediction quality
+1. **Policy-level warnings matter more than ranking alone.** Phothong et al., *Analytics* 5(4), 51 (11 Nov 2026; DOI 10.3390/analytics5040051), evaluated 2,340 daily Bitcoin observations and 51 two-sided extreme events. One selected volatility policy issued 77 warnings and captured nine events; other policies with apparently stronger or comparable ranking produced materially different operating warning counts. This is daily Bitcoin tail-risk, not 5m Spot evidence, but it directly reinforces our separation of score ranking, fixed-budget warning policy and economic/execution value. citeturn526734view0turn526734view1
+2. **Label and threshold construction can dominate apparent warning skill.** Sukprasert et al., *Risks* 14(9), 215 (15 Sep 2026; DOI 10.3390/risks14090215), used 334 daily BTC observations with five expanding folds. Fixed vs train-only event definitions materially changed AP, and one locked operating rule produced no true-positive warnings under train-only cutoffs. This is not transferable performance evidence; it supports freezing our event labels and judging the actual operating warning policy, not tuning labels to improve scores. citeturn526734view3turn358643search0
+3. **Early-warning precursor signatures can be event-specific.** Garcia Seuma's July 2026 crypto-perpetual liquidation-cascade preprint found no single critical-slowing-down signature across seven events; some abrupt exogenous shocks lacked the signature. This is downside futures evidence, not an upward Spot predictor, but it warns against expecting a universal precursor or adding a generic persistence/variance feature. Test warning calculations on matched event episodes and keep alternative mechanisms as uncertainty, not new feature sources. citeturn724544view2
+4. **Order-flow evidence is contradictory and context dependent.** Kitvanitphasu et al. report VPIN predicts Bitcoin price jumps in a high-frequency study; Rajendran & Singaravelu's one-second Bybit BTC/ETH futures study found its matched price-impact persistence difference was not distinguishable after matching key initial conditions. Neither validates VPIN for our Binance Spot 5m model. No new indicator is proposed. citeturn358643search3turn358643search4
+5. **Competing-risk calibration belongs to each cause and time horizon.** Alberge et al. (AISTATS/PMLR 300, 2026) explain why generic survival calibration is inadequate for competing-risk probabilities. Our current next step is read-only coherence/calibration audit for each frozen H/tau cell; no new model head, censoring estimator or score objective is authorised. citeturn358643academia9
+
+### Global stop conditions and tidy-up
+#347 still admits zero exact historical ordinary-crypto Q_t rows; empirical lift, recall, calibration, actionability, EQ and profitability remain NOT_EVALUABLE. #94 remains OPEN/NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; training/live disabled; TOWNS locked.
+
+Do not start broad GitHub cleanup while #521/#519 remain active. After acceptance, perform one controlled tidy pass: align README/CONTINUE/W1/W2/PR bodies, replace repetitive stale status narratives with a current checkpoint plus immutable run history, standardise labels/owners, close only proven superseded issues with links, verify one branch per worker, and remove only branches proven merged/stale. Preserve report digests and all provenance.
