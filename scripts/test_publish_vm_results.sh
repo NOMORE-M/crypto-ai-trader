@@ -489,6 +489,7 @@ contains "$W1_REPORT" 'qt_actionability_scorecard.py:11:1: E501 W1 scorecard Ruf
 contains "$W1_REPORT" 'trading_execution.py:20: error: W1 execution mypy detail'
 contains "$W1_REPORT" 'binance/spot.py:21: error: W1 Binance mypy detail'
 contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_POLICY=no_new_branch_signatures'
+contains "$W1_REPORT" 'W1_MYPY_NO_NEW_SIGNATURE_COMPARISON=PASS'
 contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=PASS'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS=NONE'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=2'
@@ -521,6 +522,7 @@ run_publisher "$ROOT/owner" W1 "$ROOT/mypy-mismatch.log" 1 "$MAIN_SHA" "$ROOT/lo
 contains "$ROOT/w1-mypy-mismatch.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
+contains "$W1_REPORT" 'W1_MYPY_NO_NEW_SIGNATURE_COMPARISON=FAIL'
 contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=FAIL'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=2'
 contains "$W1_REPORT" 'W1_MYPY_BRANCH_SIGNATURE_COUNT=2'
@@ -536,7 +538,8 @@ run_publisher "$ROOT/owner" W1 "$ROOT/mypy-reduction.log" 1 "$MAIN_SHA" "$ROOT/l
 contains "$ROOT/w1-mypy-reduction.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
-contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=PASS'
+contains "$W1_REPORT" 'W1_MYPY_NO_NEW_SIGNATURE_COMPARISON=PASS'
+contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=NEEDS_REVIEW'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=2'
 contains "$W1_REPORT" 'W1_MYPY_BRANCH_SIGNATURE_COUNT=1'
 contains "$W1_REPORT" 'W1_MYPY_COMMON_SIGNATURE_COUNT=1'
@@ -553,6 +556,7 @@ for mode in interrupted command-mismatch ref-mismatch exit-127; do
   contains "$ROOT/w1-mypy-$mode.out" 'RESULTS_PUBLISH=PASS'
   fetch_reports "$ROOT/owner"
   W1_REPORT="$ROOT/owner/VM Result 1.txt"
+  contains "$W1_REPORT" 'W1_MYPY_NO_NEW_SIGNATURE_COMPARISON=NOT_AVAILABLE'
   contains "$W1_REPORT" 'W1_MYPY_SIGNATURE_COMPARISON=NOT_AVAILABLE'
   contains "$W1_REPORT" 'W1_MYPY_MAIN_SIGNATURE_COUNT=unknown'
   contains "$W1_REPORT" 'W1_MYPY_BRANCH_SIGNATURE_COUNT=unknown'
