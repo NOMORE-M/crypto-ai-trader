@@ -22,3 +22,5 @@
 - W1-owned dependencies reachable from those roots are `early_warning_threshold.py` and `exchanges/base.py`; exact assignment of the four OTHER_WORKER diagnostics remains unavailable in Result 2. W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4 in latest exact owner run `20261229T081108Z-1697102`.
 - A five-root `--follow-imports=silent` command would suppress errors from W2 transitive imports too. The note proposes only a supplemental diagnostic with the 12 W2-owned dependency roots explicit; it is not executed and does not replace the original normal check or global mypy result.
 - No W2 source changes or direct type-check/test runs were made. W1 owns the runner/publisher and the next combined owner batch uses its current Section 5 candidate.
+
+- Formal W2→W1 handoff H-W2-to-W1-025 records the read-only dependency graph and asks W1 to inspect the exact cross-lane diagnostics in Result 1; no W1 source/scripts edited by W2.
