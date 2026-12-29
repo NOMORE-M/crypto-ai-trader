@@ -96,12 +96,14 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** Exact-head VM evidence is now available, but the run failed three repository-wide gates. No merge or downstream worker is authorised.
-- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; W1/PR #521 head `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`.
-- **Latest W1 Result 1:** run `20261229T140742Z-1766411` (14:07:42 UTC), report blob `20d67eff0be1e0cc1732c40ab16b78fb076dd738`. Expected SHA and actual SHA both match the W1 implementation head at run time; subsequent branch-tip commits only refreshed documentation. Precheck PASS; VM started; invocation exit 1; final branch result FAIL; runner exit unknown.
-- **Passed W1-focused checks:** threshold Ruff + pytest (42/42); scorecard Ruff + mypy + pytest (42/42). Fail-closed runner regression and quote-pilot checks also passed.
-- **Failed gates:** repository-wide Ruff (exit 1), repository-wide mypy (exit 1), full pytest (exit 1; 1,174 collected, 1,145 passed, 28 failed, 1 skipped). Four captured mypy diagnostics are W1-owned in `early_warning_threshold.py`. The report's baseline comparison says PASS, 53 baseline failures and 0 new failures; that does not negate the failed gates.
-- **Disposition:** exact-head run is NOT ACCEPTED. PR #521 stays OPEN / DRAFT. Consume Result 1 only. Do not start #486/#517/#522, inspect Result 2/W2 source or market rows, select candidates/thresholds, train, promote, testnet or live trade.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The active work remains the synthetic warning/actionability scorecard and W1-owned validation/reporting.
+- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; the latest owner VM run tested W1 SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`.
+- **Latest W1 Result 1:** run `20261229T140742Z-1766411` (14:07:42 UTC). Precheck PASS; VM ran at the exact W1 SHA. Threshold Ruff/pytest PASS (42/42); actionability scorecard Ruff/mypy/pytest PASS (42/42); quote-pilot Ruff/pytest PASS (19/19); fail-closed runner regression PASS.
+- **Baseline:** W1 baseline capture PASS; 53 existing full-suite failures and 0 new failures versus main. The branch's no-new-mypy-signatures comparison passes: main 31, branch 27, common 27, main-only 4 in `src/crypto_trader/early_warning_threshold.py`, branch-only 0; resolution remains NEEDS_REVIEW.
+- **Repository-wide status:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Overall branch result FAIL (three repository-wide gates); this is not a repository-green or acceptance result.
+- **Next W1 step:** review W1-owned Ruff/mypy/pytest diagnostics and the four main-only threshold mypy signatures without changing W2/shared paths or relaxing gates. No market-row inspection, threshold/candidate selection, training, promotion, testnet or live activity.
+- **Disposition:** #487 remains ACTIVE; PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
+
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
