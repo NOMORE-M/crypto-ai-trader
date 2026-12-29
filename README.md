@@ -105,6 +105,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - **Lead disposition:** focused synthetic Stage 1 GO; PR #521 HOLD / NOT ACCEPTED until repository-wide required stages are green. Keep OPEN / DRAFT.
 - **Next:** the documentation status refresh needs one final Section 5 run at the new branch head; W1 will consume only Result 1. Keep #522 queued; do not start it.
 - **Safety:** synthetic/read-only only. No market data, fitting, selection, threshold promotion, testnet or live trading; #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
+- **Cross-lane dependency handoff:** W1 recorded H-W1-to-W2-024 for main's undefined `_ONE` in the shared onset validator; W1 will not extend that shared module and will remove its branch-local duplicate after the W2-owned fix lands on main. #521 remains unaccepted.
 <!-- /W1-STATUS -->
 
 ## Worker 2 status — surge timing and point-in-time evaluation
