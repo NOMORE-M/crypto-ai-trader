@@ -97,14 +97,14 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 merged under collection-repair acceptance with known baseline.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 #521 `1ac9caf47f188101b41d4ed210ada0c7c71075ab`; W2 #519 `af082b0337b61ccfec92b404deed737bf0e5c7ae` (156 ahead / 0 behind). Current main has been synced with two-parent documentation-only merges; canonical `CONTINUE.md` is preserved.
-- **Latest owner Result 2:** `20261229T140808Z-1780349` tested W2 SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; prechecks/publisher harness PASS.
-- **Scoped W2 PASS:** Ruff on nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run baseline 21 existing / 0 new.
-- **Scoped mypy FAIL:** normal five-root command has four diagnostics; owner inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure is 11 W2 roots + 1 SHARED root; W1 imported boundaries are `early_warning_threshold.py` and `exchanges/base.py`. Proposed 12-root silent command is not executed and not an acceptance substitute.
-- **Three new label property tests are pending validation:** added to `tests/test_q_t_labels.py`; no source logic changed. Result 2 predates them.
-- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` marks the paired-reference multiclass Brier/log-loss comparison as GAP. `docs/research/w2_495_post_merge_closeout_packet.md` prepares #495 closeout after #514.
-- **Repository-wide stages remain FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain in sequence.
-- **Safety:** synthetic-only; no market/owner data, calibration refit, threshold selection, feature/schema changes, testnet or live activity.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 #521 `1ac9caf47f188101b41d4ed210ada0c7c71075ab`; W2 #519 head refresh from PR metadata (159 ahead / 0 behind at this checkpoint).
+- **Latest owner Result 2:** `20261229T140808Z-1780349` tested code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; publisher prechecks PASS.
+- **Historical scoped PASS at that SHA:** Ruff nine paths; focused modules 20/20, 26/26, 21/21, 103/103 (170 total); same-run W2 baseline 21 existing / 0 new.
+- **Scoped mypy FAIL:** normal five-root command has four diagnostics; inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure 11 W2 + 1 SHARED; W1 imported boundaries `early_warning_threshold.py` and `exchanges/base.py`. Silent-import proposal unexecuted and not an acceptance substitute.
+- **Three added label-property tests are UNRUN:** they postdate Result 2; no source calculation changed. Exact-head owner validation remains outstanding.
+- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` records the paired-reference multiclass Brier/log-loss GAP; `docs/research/w2_495_post_merge_closeout_packet.md` prepares the post-#514 #495 audit.
+- **Repository remains FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain sequenced.
+- **Safety:** synthetic only; no market/owner data, calibration refit, threshold selection, features/schema changes, testnet or live activity.
 
 
 A local-first cryptocurrency market-intelligence, upward-surge forecasting and paper-trading platform. The active mission is to identify sudden upward LONG surges from a quiet base before most of the move has occurred.
@@ -204,11 +204,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 merged under collection-repair acceptance with known baseline.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 #521 `1ac9caf47f188101b41d4ed210ada0c7c71075ab`; W2 #519 `af082b0337b61ccfec92b404deed737bf0e5c7ae` (156 ahead / 0 behind). Current main has been synced with two-parent documentation-only merges; canonical `CONTINUE.md` is preserved.
-- **Latest owner Result 2:** `20261229T140808Z-1780349` tested W2 SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; prechecks/publisher harness PASS.
-- **Scoped W2 PASS:** Ruff on nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run baseline 21 existing / 0 new.
-- **Scoped mypy FAIL:** normal five-root command has four diagnostics; owner inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure is 11 W2 roots + 1 SHARED root; W1 imported boundaries are `early_warning_threshold.py` and `exchanges/base.py`. Proposed 12-root silent command is not executed and not an acceptance substitute.
-- **Three new label property tests are pending validation:** added to `tests/test_q_t_labels.py`; no source logic changed. Result 2 predates them.
-- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` marks the paired-reference multiclass Brier/log-loss comparison as GAP. `docs/research/w2_495_post_merge_closeout_packet.md` prepares #495 closeout after #514.
-- **Repository-wide stages remain FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain in sequence.
-- **Safety:** synthetic-only; no market/owner data, calibration refit, threshold selection, feature/schema changes, testnet or live activity.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 #521 `1ac9caf47f188101b41d4ed210ada0c7c71075ab`; W2 #519 head refresh from PR metadata (159 ahead / 0 behind at this checkpoint).
+- **Latest owner Result 2:** `20261229T140808Z-1780349` tested code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; publisher prechecks PASS.
+- **Historical scoped PASS at that SHA:** Ruff nine paths; focused modules 20/20, 26/26, 21/21, 103/103 (170 total); same-run W2 baseline 21 existing / 0 new.
+- **Scoped mypy FAIL:** normal five-root command has four diagnostics; inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure 11 W2 + 1 SHARED; W1 imported boundaries `early_warning_threshold.py` and `exchanges/base.py`. Silent-import proposal unexecuted and not an acceptance substitute.
+- **Three added label-property tests are UNRUN:** they postdate Result 2; no source calculation changed. Exact-head owner validation remains outstanding.
+- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` records the paired-reference multiclass Brier/log-loss GAP; `docs/research/w2_495_post_merge_closeout_packet.md` prepares the post-#514 #495 audit.
+- **Repository remains FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain sequenced.
+- **Safety:** synthetic only; no market/owner data, calibration refit, threshold selection, features/schema changes, testnet or live activity.
