@@ -1,6 +1,6 @@
 # Worker read-first and execution protocol
 
-> **CLEANUP FREEZE OVERRIDE (30 December 2026):** If current `AGENTS.md` or `docs/coordination/CONTINUE.md` declares a cleanup freeze, stop after reading and verifying the current refs/report. Do not edit files, commit, create branches/PRs/issues/handoffs, rebase, merge, close or delete anything. Do not post another READ-FIRST checkpoint or status comment. Preserve existing work and stop. This override takes precedence over the task loop and auto-advance rules below until the owner explicitly releases it.
+> **CLEANUP FREEZE OVERRIDE (30 December 2026):** If current `AGENTS.md` or `docs/coordination/CONTINUE.md` declares a cleanup freeze, W1/W2 workers stop after reading and verifying current refs/report. Workers must not edit files, commit, create branches/PRs/issues/handoffs, rebase, merge, close or delete anything. Do not post another READ-FIRST checkpoint or status comment. Preserve existing work and stop. The research lead may make only the controlled documentation edits and parked-PR closures explicitly allowed by `AGENTS.md`; unmerged branches remain preserved. This override takes precedence over the task loop and auto-advance rules below until the owner explicitly releases it.
 
 
 **Applies to every W1 and W2 task, continuation, handoff, review and follow-up. No exception.**
