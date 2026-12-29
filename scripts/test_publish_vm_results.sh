@@ -766,14 +766,24 @@ run_publisher "$ROOT/owner" W1 "$ROOT/vm_test-w2-mypy-127.log" 1 "$W2_RUN_MAIN_S
 contains "$ROOT/w1-scoped-mypy-127.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
-contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_INVENTORY_STATUS=NOT_AVAILABLE'
-contains "$W1_REPORT" 'CROSS_LANE_W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=unknown'
-not_contains "$W1_REPORT" 'W1 scoped dependency diagnostic'
-not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
-not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
-not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
-not_contains "$W1_REPORT" 'SHARED scoped onset diagnostic'
-not_contains "$W1_REPORT" 'UNKNOWN scoped dependency diagnostic'
+# The previous CAPTURED publication in this same fixture intentionally contains
+# the W1-owned diagnostic. Restrict NOT_AVAILABLE assertions to the newest
+# appended record instead of scanning the historical report archive.
+W1_LATEST_RECORD="$ROOT/w1-scoped-mypy-127.latest.txt"
+awk '
+  /^RUN_ID=/ { latest = ""; found = 1 }
+  found { latest = latest $0 ORS }
+  END { printf "%s", latest }
+' "$W1_REPORT" > "$W1_LATEST_RECORD"
+[[ -s "$W1_LATEST_RECORD" ]] || fail "latest W1 report record missing from unavailable-inventory fixture"
+contains "$W1_LATEST_RECORD" 'CROSS_LANE_W2_SCOPED_MYPY_INVENTORY_STATUS=NOT_AVAILABLE'
+contains "$W1_LATEST_RECORD" 'CROSS_LANE_W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=unknown'
+not_contains "$W1_LATEST_RECORD" 'W1 scoped dependency diagnostic'
+not_contains "$W1_LATEST_RECORD" 'W2 scoped alert-family diagnostic'
+not_contains "$W1_LATEST_RECORD" 'W2 scoped calibration diagnostic'
+not_contains "$W1_LATEST_RECORD" 'W2 scoped scaling diagnostic'
+not_contains "$W1_LATEST_RECORD" 'SHARED scoped onset diagnostic'
+not_contains "$W1_LATEST_RECORD" 'UNKNOWN scoped dependency diagnostic'
 # Capture the updated Result 1 blob after the W1 retry so the following W2
 # append proves it leaves the latest counterpart byte-identical.
 W1_BLOB_BEFORE="$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')"
