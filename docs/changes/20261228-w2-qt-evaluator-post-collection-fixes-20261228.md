@@ -24,3 +24,10 @@
 - No W2 source changes or direct type-check/test runs were made. W1 owns the runner/publisher and the next combined owner batch uses its current Section 5 candidate.
 
 - Formal W2→W1 handoff H-W2-to-W1-025 records the read-only dependency graph and asks W1 to inspect the exact cross-lane diagnostics in Result 1; no W1 source/scripts edited by W2.
+
+
+## 29 December 2026 — publisher precheck blocked combined owner batch
+- Result 2 run `20261229T091858Z-1713324`: main invocation `fb37eff0c017508676502c1c6c44d3c25cef3bbf`; PRECHECK_STATUS=FAIL; VM invocation exit 126; W2 BRANCH=RUN_NOT_STARTED; no expected/actual SHA.
+- Candidate publisher regression harness failed with exit 1. Other listed sync/pin/syntax/fail-closed/W2-runner prechecks passed. The report contains no harness detail; local owner log `/tmp/vm_publisher_precheck.details.log` does.
+- No W2 test/type-check was executed; baseline and mypy inventory are NOT_AVAILABLE for this run. This is a W1-owned publisher precheck blocker, not a W2 code regression.
+- W2 handed the exact failure to W1; no W2 source/test changes. Preserve previous 08:11 exact code evidence as historical only. Do not request another batch until W1 fixes and verifies the candidate publisher harness.
