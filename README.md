@@ -97,13 +97,14 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable publisher/harness head:** `a98fed15dd7c5bf4964e7511e4014875b355a07e`.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable publisher/harness head:** `631fca6fc5d5ad25cfd06f0ea0355a3d9701d97f`.
 - **Existing owner project-code run:** `20261229T081039Z-1682703` exact at `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`; threshold 42/42, scorecard 42/42 (Ruff/mypy/pytest), quote-pilot 19/19; baseline 53 / 0 new PASS.
 - **Global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
-- **Mypy comparison:** `W1_MYPY_NO_NEW_SIGNATURE_COMPARISON=PASS` only when exact command, 0/1 exit, completed status and exact expected/actual/final refs are proved and branch-only=0. Overall `W1_MYPY_SIGNATURE_COMPARISON=NEEDS_REVIEW` while main-only signatures remain; their paths/counts are shown, not source-fixed claims.
-- **Cross-lane W2 scoped mypy:** W1-owned lines enter Result 1's `CROSS_LANE_W2_SCOPED_MYPY_W1_OWNED` section; W2/SHARED/UNKNOWN messages are withheld. Command/exit/status/ref gates must all pass; abnormal exits remain NOT_AVAILABLE.
-- **Validation pending:** new publisher/harness code remains unexecuted in the owner VM. W2's read-only import provenance / `--follow-imports=silent` diagnosis is in progress. Then run one combined no-merge Section 5 batch, not repeated per-commit batches.
-- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 remain queued. No merge, cleanup, W2/shared source edits, indicators, market data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
+- **Mypy comparator:** `W1_MYPY_NO_NEW_SIGNATURE_COMPARISON` is PASS only with complete command/exit/status/ref/final-SHA proof and zero branch-only signatures. Overall comparison is NEEDS_REVIEW while four main-only signatures remain unverified; paths/counts are retained without claiming they are source-fixed.
+- **W2 scoped-mypy hand-off:** W1-owned imported diagnostics go to Result 1's distinct `CROSS_LANE_W2_SCOPED_MYPY_W1_OWNED` section; W2/SHARED/UNKNOWN message text is suppressed. Inventory requires recorded command, exit 0/1, completed stage and exact expected/actual/final refs; abnormal runs remain NOT_AVAILABLE.
+- **Final static output fix:** 14 cross-lane output format strings were corrected to single newline escapes in `631fca6...`; static read-back confirms one field per line. Publisher/harness execution still pending.
+- **Validation pending:** new publisher/harness executable changes have no `bash -n`, candidate harness or VM PASS yet. W2 read-only import provenance / `--follow-imports=silent` work remains outstanding; then one combined no-merge Section 5 batch, not repeated per-commit runs.
+- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 queued. No merge, cleanup, W2/shared source edits, indicators, market data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
