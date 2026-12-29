@@ -397,13 +397,18 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   printf 'STAGE_EXECUTION_EVIDENCE_END\n'
   if [[ "$WORKER" == "W2" ]]; then
     w2_mypy_key="$SELECTED::W2_SCOPED_MYPY"
+    w2_total_count_key="$SELECTED::W2_SCOPED_MYPY::TOTAL"
+    w2_owned_count_key="$SELECTED::W2_SCOPED_MYPY::W2"
+    w2_shared_count_key="$SELECTED::W2_SCOPED_MYPY::SHARED"
+    w2_unknown_count_key="$SELECTED::W2_SCOPED_MYPY::UNKNOWN"
+    w2_other_count_key="$SELECTED::W2_SCOPED_MYPY::OTHER_WORKER"
     if [[ -n "${RUN_COMMAND[$w2_mypy_key]+present}" && -n "${RUN_EXIT[$w2_mypy_key]:-}" ]]; then
       printf "W2_SCOPED_MYPY_DIAGNOSTIC_INVENTORY_STATUS=CAPTURED\n"
-      printf "W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::TOTAL]:-0}"
-      printf "W2_SCOPED_MYPY_DIAGNOSTIC_W2_OWNED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::W2]:-0}"
-      printf "W2_SCOPED_MYPY_DIAGNOSTIC_SHARED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::SHARED]:-0}"
-      printf "W2_SCOPED_MYPY_DIAGNOSTIC_UNKNOWN_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::UNKNOWN]:-0}"
-      printf "W2_SCOPED_MYPY_DIAGNOSTIC_OTHER_WORKER_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::OTHER_WORKER]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$w2_total_count_key]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_W2_OWNED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$w2_owned_count_key]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_SHARED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$w2_shared_count_key]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_UNKNOWN_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$w2_unknown_count_key]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_OTHER_WORKER_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$w2_other_count_key]:-0}"
       printf "W2_SCOPED_MYPY_DIAGNOSTIC_PATHS_BEGIN\n"
       for path_key in "${W2_MYPY_DIAG_PATH_KEYS[@]}"; do
         [[ "$path_key" == "$SELECTED::W2_SCOPED_MYPY::"* ]] || continue
