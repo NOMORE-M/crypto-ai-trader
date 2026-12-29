@@ -151,3 +151,39 @@ Stage 2 remains blocked until W2 #484 and the corresponding immutable trial ledg
 The repository's #347 admission gate still has zero admitted exact historical ordinary-crypto Q_t rows. Therefore this contract produces no empirical onset frequencies, early-warning/actionability recall, EQ/lead distribution, family false-alert performance, after-cost return or OOS result. Synthetic fixtures prove only calculator behavior.
 
 No model training, fitting, calibration, production inference/decision/execution changes, market-data access/capture, public archive/backfill, real-data replay, OOS/economic evaluation, threshold/feature promotion, owner data/runtime/store access, credentials, testnet or live activity is permitted. Keep LONG-only Spot, paper-only mode, #94 OPEN / NOT ACCEPTED, Stage A HOLD / NOT STARTED, Stage B BLOCKED / NOT RE-SCOPED and TOWNS hard-locked.
+
+
+## 11. Recommended primary ordering and falsification conditions
+
+### Primary recommendation — mission-constrained, warning-recall non-inferiority first
+
+For Stage 1 design and synthetic comparison, recommend the **mission-constrained policy** in Section 8 as the primary ordering. Use the warning-first policy as a required sensitivity comparator, not as a second co-equal primary objective.
+
+The ordering is:
+
+1. Require a **VALIDATED** family false-alert upper-95 bound no greater than the frozen B = 0.1 unique false physical Q episodes per complete eligible-cohort UTC day. PROVISIONAL EWT/Fano uncertainty remains NOT_EVALUABLE and cannot pass this gate.
+2. Require the candidate's definitely-early warning recall to be no lower than the explicitly frozen baseline on the exact same physical-episode population, H/tau and coverage basis. The v1 non-inferiority margin is zero absolute recall loss.
+3. Among candidates satisfying both gates, maximise actionable-entry recall on the full definite early-target denominator.
+4. Resolve remaining ties using the frozen ordering: lower complete-fill EQ p50/p75/p90; higher conservative lead p50/p75/p90; higher minimum-lead warning recall R(m); higher cost-complete fill and after-cost coverage; then complete after-cost outcome quality; lower point family false-alert rate; stable candidate ID.
+
+This is the best match to the two-layer mission: preserve the ability to detect a physical upward-surge event early, then improve the proportion of those same events that become good, fully evidenced and timely executable BUY entries. Execution does not become a learned target or a reason to erase a valid early warning. Missing quote/fill/fee evidence remains UNKNOWN, not success and not a false prediction.
+
+The trade-off is deliberately conservative. A candidate with higher actionable-entry recall but even a small warning-recall loss is ineligible under the zero-loss rule. This may return NO_FEASIBLE_CANDIDATE even when a looser trade-off would produce a numerical winner. That is preferable to silently exchanging earlier detection for better fills. The warning-first comparator makes the alternative visible: it prioritises warning recall before actionability and is used to expose how the two orderings differ, not to change the primary policy after outcomes are seen.
+
+This recommendation is a preregistered design choice for the synthetic Stage 1 contract only. It is not a market-performance conclusion, threshold choice, candidate ranking or permission to inspect validation/test outcomes. Any change to the zero-loss margin or ordering must be declared before the relevant market outcomes are opened under the #484 trial/split firewall.
+
+### Falsification and contract-regression conditions
+
+The primary policy or its implementation is falsified by any of the following synthetic counterexamples:
+
+- **False-alert gate bypass:** a candidate is ranked when the family uncertainty is PROVISIONAL/NOT_EVALUABLE, its VALIDATED upper-95 bound exceeds B, or the one-alert-per-physical-Q union/day denominator does not reconcile.
+- **Warning-recall trade-off silently admitted:** a candidate below the frozen baseline's definitely-early warning recall is selected because its actionable-entry recall or EQ is better. The zero-loss constraint must reject it.
+- **Actionability credited without execution evidence:** missing/partial intent, quote, fill-slice, replay, fee, rounding or persisted-cap evidence increases actionable-entry count. Such evidence must remain UNKNOWN or fail the upstream evidence contract.
+- **Late or poor entry counted as actionable:** a warning at/after the target lower bound, intent-expired fill, any residual fill at/after expiry/target, all-in value above the persisted cap, or EQ greater than or equal to 1/3 receives actionable credit.
+- **Denominator or event identity changes:** warning/actionable recall uses only filled or warned events as its denominator; duplicate rows/cell alerts inflate physical-event counts; the six mutually exclusive dispositions or onset-stratum totals do not reconcile.
+- **Invalid candidate comparison:** dominance or selection proceeds across different physical episode populations, H/tau cells, coverage bases, trial IDs or unverified split provenance. Such pairs must be incomparable or blocked.
+- **False dominance under a worse metric:** A is declared to dominate B while A is worse on any required family-feasibility, warning-recall/R(m), actionable-recall, conservative-lead, complete-fill EQ or cost-coverage dimension.
+- **Unknown support presented as a result:** insufficient onset support or unvalidated family uncertainty produces a numeric recall/EQ/lead winner instead of NOT_EVALUABLE.
+
+The warning-first sensitivity should also preserve the same family feasibility, population, warning/actionability denominators and evidence gates. It may prefer a higher-warning-recall candidate with lower actionable-entry recall; the report must show that trade-off rather than hide it in a composite score. No synthetic regression can establish that either ordering is empirically superior.
+
