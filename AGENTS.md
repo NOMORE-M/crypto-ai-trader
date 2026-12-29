@@ -216,6 +216,7 @@ CANDIDATE_PUBLISHER_ROOT=""
 W2_MAIN_SHA=""
 W2_EXPECTED_SHA=""
 W2_PIN_STATUS="NOT_RUN"
+W1_PUBLISHER_HARNESS_FAILURE_DETAIL=""
 RESULTS_PUBLISH_W1_EXIT="NOT_RUN"
 RESULTS_PUBLISH_W2_EXIT="NOT_RUN"
 VM_TEST_EXIT="NOT_RUN"
@@ -331,6 +332,7 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     shift
     local PRECHECK_EXIT="0"
     local PRECHECK_STAGE_LOG="/tmp/vm_publisher_precheck_${PRECHECK_STAGE}.log"
+    local HARNESS_FAILURE_CASE_ID="" HARNESS_FAILURE_LINE=""
     if "$@" > "$PRECHECK_STAGE_LOG" 2>&1; then
       PRECHECK_EXIT=0
     else
@@ -343,6 +345,16 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
       cat "$PRECHECK_STAGE_LOG"
       printf '\n'
     } >> "$PRECHECK_DETAIL_LOG"
+    # Public transport is limited to a fixture slug and source line.
+    if [[ "$PRECHECK_STAGE" == "PUBLISHER_HARNESS" && "$PRECHECK_EXIT" -ne 0 ]]; then
+      HARNESS_FAILURE_CASE_ID="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_CASE=\([A-Za-z0-9_.-]\{1,80\}\)$/\1/p' "$PRECHECK_STAGE_LOG" | head -n 1)"
+      HARNESS_FAILURE_LINE="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\([0-9]\{1,6\}\)$/\1/p' "$PRECHECK_STAGE_LOG" | head -n 1)"
+      if [[ "$HARNESS_FAILURE_CASE_ID" =~ ^[A-Za-z0-9_.-]{1,80}$ && "$HARNESS_FAILURE_LINE" =~ ^[0-9]{1,6}$ ]]; then
+        W1_PUBLISHER_HARNESS_FAILURE_DETAIL="CASE:${HARNESS_FAILURE_CASE_ID}:LINE:${HARNESS_FAILURE_LINE}"
+      else
+        W1_PUBLISHER_HARNESS_FAILURE_DETAIL="NOT_AVAILABLE"
+      fi
+    fi
     cat "$PRECHECK_STAGE_LOG"
     rm -f "$PRECHECK_STAGE_LOG"
     if [[ "$PRECHECK_EXIT" -eq 0 ]]; then
@@ -395,6 +407,9 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
     VM_TEST_EXIT=126
     {
       cat "$PRECHECK_LOG"
+      if [[ -n "$W1_PUBLISHER_HARNESS_FAILURE_DETAIL" ]]; then
+        printf 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=%s\n' "$W1_PUBLISHER_HARNESS_FAILURE_DETAIL"
+      fi
       printf 'SHELL_CHECKS=FAIL\n'
       printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
       printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
@@ -446,8 +461,11 @@ derives each worker's baseline capture status and counts only when the same-run
 main and selected-worker full-pytest sections are present; otherwise those
 fields remain `NOT_AVAILABLE` / `unknown`. Each precheck command's combined
 stdout/stderr, exact command and exit code are retained locally in
-`/tmp/vm_publisher_precheck.details.log`; only summary status lines enter the
-Git report.
+`/tmp/vm_publisher_precheck.details.log`. For a failed publisher harness, only
+a strict fixture-case slug and source line (or `NOT_AVAILABLE`) may travel
+through a dedicated W1-only marker. Result 1 can publish that bounded
+identity; Result 2 retains only the generic precheck status. Raw output,
+temporary paths, environment values and credentials remain local.
 ## 6. MERGING (worker-owned)
 
 Merge your own PR when ALL are true:

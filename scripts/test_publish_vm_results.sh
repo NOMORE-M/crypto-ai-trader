@@ -5,15 +5,23 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PUBLISHER="$SCRIPT_DIR/publish_vm_results.sh"
 W2_SCOPED_RUNNER="$SCRIPT_DIR/run_tests_w2_scoped.sh"
-[[ -f "$PUBLISHER" ]] || { echo "FAIL: publisher script missing" >&2; exit 1; }
-[[ -f "$W2_SCOPED_RUNNER" ]] || { echo "FAIL: W2 scoped runner missing" >&2; exit 1; }
+HARNESS_CASE_ID="bootstrap"
+
+fail() {
+  local failure_line="${BASH_LINENO[1]:-${BASH_LINENO[0]:-0}}"
+  [[ "$failure_line" =~ ^[0-9]{1,6}$ ]] || failure_line=0
+  printf 'PUBLISHER_HARNESS_FAILURE_CASE=%s\n' "$HARNESS_CASE_ID" >&2
+  printf 'PUBLISHER_HARNESS_FAILURE_LINE=%s\n' "$failure_line" >&2
+  echo "FAIL: $1" >&2
+  exit 1
+}
+contains() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
+not_contains() { ! grep -Fq -- "$2" "$1" || fail "unexpected '$2' in $1"; }
+[[ -f "$PUBLISHER" ]] || fail 'publisher script missing'
+[[ -f "$W2_SCOPED_RUNNER" ]] || fail 'W2 scoped runner missing'
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-vm-results-publisher.XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 REAL_GIT="$(command -v git)"
-
-fail() { echo "FAIL: $1" >&2; exit 1; }
-contains() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
-not_contains() { ! grep -Fq -- "$2" "$1" || fail "unexpected '$2' in $1"; }
 tree_names() { "$REAL_GIT" -C "$1" ls-tree -r --name-only "$2" | LC_ALL=C sort; }
 fetch_reports() {
   "$REAL_GIT" -C "$1" fetch origin vm-results >/dev/null 2>&1
@@ -24,6 +32,7 @@ blob_oid() { "$REAL_GIT" -C "$1" ls-tree "$2" -- "$3" | awk '{print $3}'; }
 
 new_fixture() {
   local name="$1" schema="$2" root="$TMP_ROOT/$1"
+  HARNESS_CASE_ID="${name//[^A-Za-z0-9_.-]/_}"
   mkdir -p "$root"
   "$REAL_GIT" init --bare "$root/remote.git" >/dev/null
   "$REAL_GIT" clone "$root/remote.git" "$root/owner" >/dev/null 2>&1
@@ -1062,6 +1071,11 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH'
   contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA=$W2_EXPECTED_SHA'
   contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
+  contains "$TMP_ROOT/owner-command.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL'
+  contains "$TMP_ROOT/owner-command.txt" 'PUBLISHER_HARNESS_FAILURE_CASE='
+  contains "$TMP_ROOT/owner-command.txt" 'PUBLISHER_HARNESS_FAILURE_LINE='
+  contains "$TMP_ROOT/owner-command.txt" 'HARNESS_FAILURE_CASE_ID'
+  contains "$TMP_ROOT/owner-command.txt" 'HARNESS_FAILURE_LINE'
   contains "$TMP_ROOT/owner-command.txt" '--worker W1'
   contains "$TMP_ROOT/owner-command.txt" '--worker W2'
   contains "$TMP_ROOT/owner-command.txt" 'RESULTS_PUBLISH_W1_EXIT=$?'
@@ -1082,7 +1096,75 @@ if [[ -f "$AGENTS_FILE" ]]; then
   not_contains "$TMP_ROOT/s0-sync.txt" 'origin/vm-results:"VM Results W2.txt"'
 fi
 
-# 10. Independent status capture does not propagate into the interactive shell.
+# 10. Publisher-harness precheck identity is bounded and W1-only.
+new_fixture publisher-precheck-detail new
+ROOT="$TMP_ROOT/publisher-precheck-detail"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1
+W1_PUBLISHER_HARNESS_FAILURE_DETAIL=CASE:scope-filter:LINE:523
+SHELL_CHECKS=FAIL
+VM_TEST_NOT_STARTED=precheck_failure
+LOG
+W2_BLOB_BEFORE="$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 2.txt')"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 126 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-precheck-detail.out" FAIL
+contains "$ROOT/w1-precheck-detail.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+W1_DETAIL_BLOB="$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 1.txt')"
+W1_DETAIL_HEAD="$("$REAL_GIT" -C "$ROOT/owner" rev-parse origin/vm-results)"
+[[ "$(commit_paths "$ROOT/owner" "$W1_DETAIL_HEAD")" == 'VM Result 1.txt' ]] || fail 'W1 detail commit pathset is not Result 1 only'
+[[ "$(blob_oid "$ROOT/owner" "$W1_DETAIL_HEAD" 'VM Result 2.txt')" == "$W2_BLOB_BEFORE" ]] || fail 'W1 detail publication changed Result 2 blob'
+contains "$ROOT/owner/VM Result 1.txt" 'PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1'
+contains "$ROOT/owner/VM Result 1.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=CASE:scope-filter:LINE:523'
+not_contains "$ROOT/owner/VM Result 1.txt" 'PUBLISHER_HARNESS_FAILURE_CASE='
+not_contains "$ROOT/owner/VM Result 1.txt" '/tmp/private'
+PRECHECK_DETAIL_LINE="$(grep -F 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=' "$ROOT/owner/VM Result 1.txt" | tail -n 1)"
+[[ "${#PRECHECK_DETAIL_LINE}" -le 140 ]] || fail 'published detail exceeded size bound'
+run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 126 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-precheck-detail.out" FAIL
+contains "$ROOT/w2-precheck-detail.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 2.txt" 'PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1'
+not_contains "$ROOT/owner/VM Result 2.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL'
+not_contains "$ROOT/owner/VM Result 2.txt" 'PUBLISHER_HARNESS_FAILURE_CASE='
+not_contains "$ROOT/owner/VM Result 2.txt" 'CASE:scope-filter:LINE:523'
+[[ "$(blob_oid "$ROOT/owner" origin/vm-results 'VM Result 1.txt')" == "$W1_DETAIL_BLOB" ]] || fail 'W2 detail publication changed Result 1 blob'
+W2_DETAIL_HEAD="$("$REAL_GIT" -C "$ROOT/owner" rev-parse origin/vm-results)"
+[[ "$(commit_paths "$ROOT/owner" "$W2_DETAIL_HEAD")" == 'VM Result 2.txt' ]] || fail 'W2 detail commit pathset is not Result 2 only'
+
+# 10b. Missing or unsafe detail must be explicit NOT_AVAILABLE.
+new_fixture publisher-precheck-unavailable new
+ROOT="$TMP_ROOT/publisher-precheck-unavailable"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1
+SHELL_CHECKS=FAIL
+VM_TEST_NOT_STARTED=precheck_failure
+LOG
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 126 "$MAIN_SHA" "$ROOT/local" "$ROOT/no-detail.out" FAIL
+contains "$ROOT/no-detail.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=NOT_AVAILABLE'
+
+new_fixture publisher-precheck-unsafe new
+ROOT="$TMP_ROOT/publisher-precheck-unsafe"
+MAIN_SHA="$(cat "$ROOT/main.sha")"
+cat > "$ROOT/vm_test.log" <<LOG
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1
+W1_PUBLISHER_HARNESS_FAILURE_DETAIL=CASE:bad;TOKEN=sample-secret;PATH=/tmp/private/key.txt
+SHELL_CHECKS=FAIL
+VM_TEST_NOT_STARTED=precheck_failure
+LOG
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 126 "$MAIN_SHA" "$ROOT/local" "$ROOT/unsafe-detail.out" FAIL
+contains "$ROOT/unsafe-detail.out" 'RESULTS_PUBLISH=PASS'
+fetch_reports "$ROOT/owner"
+contains "$ROOT/owner/VM Result 1.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=NOT_AVAILABLE'
+not_contains "$ROOT/owner/VM Result 1.txt" 'sample-secret'
+not_contains "$ROOT/owner/VM Result 1.txt" '/tmp/private'
+UNSAFE_DETAIL_LINE="$(grep -F 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=' "$ROOT/owner/VM Result 1.txt" | tail -n 1)"
+[[ "${#UNSAFE_DETAIL_LINE}" -le 140 ]] || fail 'NOT_AVAILABLE field exceeded size bound'
+
+# 11. Independent status capture does not propagate into the interactive shell.
 set +e
 bash -c '
   if false; then RESULTS_PUBLISH_W1_EXIT=0; else RESULTS_PUBLISH_W1_EXIT=$?; fi

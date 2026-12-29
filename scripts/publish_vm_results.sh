@@ -60,6 +60,7 @@ declare -A W1_MYPY_MAIN_ONLY_PATH_COUNTS=()
 declare -a W2_MYPY_DIAG_PATH_KEYS=() W1_CROSS_W2_MYPY_PATH_KEYS=() W1_CROSS_W2_MYPY_LINES=() RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
+W1_PUBLISHER_HARNESS_FAILURE_DETAIL=""
 safe_line() {
   local v="$1"
   v="${v//$'\r'/}"
@@ -124,7 +125,14 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     continue
   fi
   if [[ "$line" =~ ^PUBLISHER_PRECHECK_STAGE_[A-Z0-9_]+=(PASS|FAIL|SKIP)(:[^[:cntrl:]]*)?$ ]]; then
+    if [[ "$WORKER" == "W1" && "$line" =~ ^PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL(:[^[:cntrl:]]*)?$ && -z "$W1_PUBLISHER_HARNESS_FAILURE_DETAIL" ]]; then
+      W1_PUBLISHER_HARNESS_FAILURE_DETAIL="NOT_AVAILABLE"
+    fi
     PRECHECK+="$line"$'\n'; continue
+  fi
+  if [[ "$WORKER" == "W1" && "$line" =~ ^W1_PUBLISHER_HARNESS_FAILURE_DETAIL=(CASE:[A-Za-z0-9_.-]{1,80}:LINE:[0-9]{1,6}|NOT_AVAILABLE)$ ]]; then
+    W1_PUBLISHER_HARNESS_FAILURE_DETAIL="${BASH_REMATCH[1]}"
+    continue
   fi
   [[ -n "$CURRENT" ]] || continue
   if [[ "$line" =~ ^EXPECTED=([0-9a-fA-F]{40})$ ]]; then EXPECTED["$CURRENT"]="${BASH_REMATCH[1]}"; continue; fi
@@ -489,6 +497,9 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
     printf 'W2_BASELINE_NEW_FAILURE_COUNT=%s\n' "$WORKER_NEW_FAILURE_COUNT"
   fi
   printf '%s' "$PRECHECK"
+  if [[ "$WORKER" == "W1" && -n "$W1_PUBLISHER_HARNESS_FAILURE_DETAIL" ]]; then
+    printf 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL=%s\n' "$W1_PUBLISHER_HARNESS_FAILURE_DETAIL"
+  fi
   printf 'BRANCH=%s\nEXPECTED_SHA=%s\nACTUAL_SHA=%s\n' "$SELECTED" "${EXPECTED[$SELECTED]:-not-reported}" "${ACTUAL[$SELECTED]:-not-reported}"
   result="${STATUS[$SELECTED]:-FAIL}" final_sha="${FINALSHA[$SELECTED]:-not-tested}" stages="${STAGES[$SELECTED]:-NOT_REPORTED}"
   if [[ "$result" == PASS && ( "$stages" != PASS || ! "${EXPECTED[$SELECTED]:-}" =~ ^[0-9a-fA-F]{40}$ || "${EXPECTED[$SELECTED]:-}" != "${ACTUAL[$SELECTED]:-}" || "$final_sha" != "${ACTUAL[$SELECTED]:-}" ) ]]; then
