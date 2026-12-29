@@ -554,6 +554,7 @@ not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
 not_contains "$W1_REPORT" 'SHARED scoped onset diagnostic'
+not_contains "$W1_REPORT" 'W1 scoped dependency diagnostic'
 run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$W2_RUN_MAIN_SHA" "$ROOT/local" "$ROOT/w2-scoped-mypy.out"
 contains "$ROOT/w2-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
@@ -581,6 +582,8 @@ not_contains "$W2_REPORT" 'W1 scoped dependency diagnostic'
 not_contains "$W2_REPORT" 'UNKNOWN scoped dependency diagnostic'
 [[ "$W1_BLOB_BEFORE" == "$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')" ]] || fail 'W2 scoped mypy append changed Result 1 counterpart blob'
 contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED scoped onset diagnostic'
+contains "$W2_LOCAL_DIR/vm_test.log" 'W1 scoped dependency diagnostic'
+contains "$W2_LOCAL_DIR/vm_test.log" 'UNKNOWN scoped dependency diagnostic'
 
 # 4. A worker's full-suite failures identical to main are a clean comparison.
 new_fixture comparison-pass new
@@ -973,4 +976,4 @@ set -e
 [[ "$CALLER_EXIT" -eq 0 ]] || fail 'worker publication status capture propagated failure'
 contains "$TMP_ROOT/status.out" 'W1=1 W2=1'
 
-printf 'PASS: worker-isolated vm-results publisher regression harness (worker-scoped stage/exit/count metadata, W1/W2 one-path commits, baseline PASS/FAIL/NOT_AVAILABLE, no-main and RUN_NOT_STARTED, stale SHA, push retention, concurrency and tmux-safe status capture)\n'
+printf 'PASS: worker-isolated vm-results publisher regression harness (worker-scoped stage/exit/count metadata, real W2 scoped-runner output ownership inventory, W1/W2 one-path commits, baseline PASS/FAIL/NOT_AVAILABLE, no-main and RUN_NOT_STARTED, stale SHA, push retention, concurrency and tmux-safe status capture)\n'
