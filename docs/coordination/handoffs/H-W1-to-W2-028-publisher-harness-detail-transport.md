@@ -93,3 +93,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - The same commit excludes all W2 branch diagnostics from W1 generic output; validated W1-owned cross-lane evidence remains in the dedicated evidence-gated inventory.
 - Static read-back only; repeat the unchanged Section 5 owner command. W1 consumes Result 1 only.
 
+
+## Follow-up from the 13:36 UTC W1 owner run
+
+- W1 Result 1 run `20261229T133634Z-1747717` successfully pushed. Publisher Bash syntax and publisher harness Bash syntax passed; integration harness failed at line 771. VMware did not start.
+- The assertion was checking the whole accumulated W1 report after a previous CAPTURED record deliberately contained the W1 diagnostic. This made the NOT_AVAILABLE assertion fail on historical content regardless of the latest record.
+- Commit `42285967032984996583421704aa106fff36f6aa` extracts the latest `RUN_ID` record and checks NOT_AVAILABLE exclusions against that record alone. No owner integration PASS is yet claimed.
+- Rerun exact Section 5 command, unchanged. W1 consumes Result 1 only.
+

@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — publisher duplicate tail removed and W1 diagnostic scope tightened; owner rerun pending
+Last reconciled: 29 December 2026 — W1 unavailable-inventory assertions scoped to latest RUN_ID record; owner rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -343,4 +343,13 @@ This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result
 - The exit-127 scoped-mypy fixture's W1-owned diagnostic continued to leak into generic W1 output. Same commit omits all `w2/*` diagnostics from W1 generic diagnostics; valid W1-owned cross-lane output is emitted only by the evidence-gated inventory block.
 - Source read-back: one 719-line body; duplicate tail removed; no per-line quote imbalance; corrected W2 branch guard. No owner `bash -n`, integration harness PASS or VMware run claimed yet.
 - Next: rerun exact Section 5 command, unchanged. Require publisher Bash syntax PASS, full publisher harness PASS and W1 publication exit 0 before VMware. Consume Result 1 only; no Result 2 or W2 source inspection.
+
+## 18. W1 current checkpoint — 29 December 2026, 13:37 UTC
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 head: `42285967032984996583421704aa106fff36f6aa`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
+- Latest pushed W1 Result 1 run `20261229T133634Z-1747717`, blob `5397ed6b7b5b4a2180dcaa043369f586da0f37c9`: publisher `bash -n` PASS, publisher harness `bash -n` PASS, integration harness FAIL at `w2-scoped-mypy-diagnostics:LINE:771`; VM exit 126 and no W1 project tests ran.
+- Line 771 was a false positive: the fixture appended a CAPTURED report containing the W1-owned diagnostic, then later asserted that the entire accumulated report did not contain it in the NOT_AVAILABLE scenario.
+- Commit `42285967032984996583421704aa106fff36f6aa` extracts the latest `RUN_ID` record and scopes NOT_AVAILABLE content assertions to that new record. It keeps the prior CAPTURED test and adds a fail-closed missing-latest-record assertion.
+- No full integration harness PASS or VMware run is claimed after this fix. Rerun exact Section 5 command (unchanged); require publisher integration PASS and W1 publication exit 0 before VMware. Consume Result 1 only; do not inspect Result 2 or W2 source.
 
