@@ -9,3 +9,9 @@
 - Exact-current-head owner run 20261229T053544Z-1509113 tested af84cc2347637b8df94bb00d029c614c3a33b085: scoped Ruff PASS; focused pytest PASS (170); baseline 21 / 0 PASS; scoped mypy FAIL (exit 1).
 - Publisher inventory says CAPTURED but TOTAL_COUNT=0; W2/SHARED/UNKNOWN/OTHER_WORKER all zero. Its scoped-mypy RUN_STAGE_COUNTS line contains pytest-like counts and DIAGNOSTICS carries pytest material, not scoped mypy error messages. W1 publisher raw-log trace is the next blocker; no W2 source change is inferred.
 - Repository Ruff/mypy/full pytest remain FAIL (18 Ruff findings, 31 global mypy errors, 1,120 passed / 53 failed / 1 skipped). #514 remains unaccepted; no repository-green or market-performance claim.
+
+## 29 December 2026 — exact-head mypy ownership follow-up
+- Owner Result 2 run `20261229T081108Z-1697102` tested W2 head `06a34827db7cc3b71599158d3f39f63b1444d307` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`.
+- Prechecks PASS; scoped Ruff PASS across nine paths; focused modules PASS (20/20, 26/26, 21/21, 103/103 = 170/170); same-run baseline 21 / 0 PASS.
+- Scoped mypy still exits 1 with four diagnostics. Publisher now records COLLECTED=4 / ERRORS=4 and inventory total 4: W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Foreign paths/messages remain omitted. This resolves the earlier missing-capture/count-association defect, but the command remains failed.
+- No W2 code repair is inferred. W1/research-lead decision needed on a separate worker-isolated mypy check or explicit alternative acceptance rule; preserve global mypy FAIL. #514 remains OPEN / NOT ACCEPTED.
