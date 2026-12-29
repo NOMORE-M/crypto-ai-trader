@@ -51,3 +51,9 @@
 - W2 incorporated main `3de94755c0a3a64038a2a8a507d84f04809083a4` in two-parent docs-only merge `af082b0337b61ccfec92b404deed737bf0e5c7ae`; prior W2 head `a66bc48d856ed4812973452602cb390eef642502` is first parent. The only main delta since the earlier sync added `docs/coordination/WORKER_READ_FIRST.md`.
 - The corrected import provenance, three synthetic label-property tests, four-state contract audit and #495 closeout packet are documented on this branch. The three tests are unexecuted and require fresh exact-head owner evidence.
 - Latest owner Result 2 remains `20261229T140808Z-1780349` at tested SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; do not treat it as validation of later test additions or documentation/sync heads.
+
+## 30 December 2026 — latest current-head reconciliation
+- Live main `3de94755c0a3a64038a2a8a507d84f04809083a4`; W1 PR #521 `1ac9caf47f188101b41d4ed210ada0c7c71075ab`; W2 PR #519 at current documentation head (refresh live PR metadata). W2 is 159 ahead / 0 behind, OPEN/DRAFT; #514 remains OPEN / NOT ACCEPTED.
+- Current owner evidence remains W2 Result 2 run `20261229T140808Z-1780349`, expected=actual tested code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. It reports W2 Ruff PASS (9 paths), focused 170/170 PASS and baseline 21/0 PASS; normal five-root mypy FAIL with four OTHER_WORKER diagnostics; global Ruff 18, mypy 31 and full pytest 53 failures remain FAIL.
+- Three nested-τ/nested-horizon regression tests were added to `tests/test_q_t_labels.py` (blob `71b43b98156aaf5df3cb045da8b1d0caccd8c4d0`). These additions are unrun; the 14:08 Result 2 predates them. The next exact combined owner run must test the current W2 head before #514 acceptance.
+- The corrected mypy closure (11 W2 + 1 SHARED), four-state contract audit and #495 post-merge packet are recorded in their research notes. #495 execution remains deferred until #514 acceptance.
