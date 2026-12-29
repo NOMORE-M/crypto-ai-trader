@@ -54,7 +54,7 @@ declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
 declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
 declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_COLLECTED_EXPLICIT=() RUN_SUMMARY_SEEN=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
-declare -A W2_MYPY_DIAG_COUNTS=() W2_MYPY_DIAG_PATH_COUNTS=()
+declare -A W2_MYPY_DIAG_COUNTS=() W2_MYPY_DIAG_PATH_COUNTS=() MYPY_W1_SIGNATURE_SET=()
 declare -a W2_MYPY_DIAG_PATH_KEYS=() RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
@@ -192,6 +192,16 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       if [[ -z "${RUN_COLLECTED[$run_key]:-}" ]]; then RUN_COLLECTED["$run_key"]="$summary_total"; fi
     fi
     diagnostic_path="$(diagnostic_path_from_line "$line")"
+    # During a W1 publication, collect exact W1-owned global mypy signatures
+    # from both main and the selected W1 branch. Only aggregate counts leave
+    # this parser; neither main diagnostics nor other-lane diagnostics are
+    # written into Result 1.
+    if [[ "$WORKER" == "W1" && "$ACTIVE" == "MYPY" &&
+          "$line" =~ ^[^[:space:]:]+\.py:[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
+      if [[ -n "$diagnostic_path" && "$(diagnostic_path_owner "$diagnostic_path")" == "W1" ]]; then
+        MYPY_W1_SIGNATURE_SET["$CURRENT::$line"]=1
+      fi
+    fi
     # Record ownership metadata only in Result 2 and only for the exact W2_SCOPED_MYPY command.
     # Shared diagnostics are represented by counts/path inventory, never by their message text.
     # Unexpected W1-owned lines are counted without exposing their paths or details.
@@ -304,6 +314,57 @@ if [[ "$SELECTED" != "RUN_NOT_STARTED" &&
   fi
 fi
 
+# Compare the exact W1-owned global mypy diagnostic signatures from this same
+# invocation's main and selected-branch runs. A signature is its source
+# path, line/optional column, and full error message. Require exact refs,
+# recorded MYPY stages/exits, and identical commands on both refs.
+W1_MYPY_SIGNATURE_COMPARISON="NOT_AVAILABLE"
+W1_MYPY_MAIN_SIGNATURE_COUNT="unknown"
+W1_MYPY_BRANCH_SIGNATURE_COUNT="unknown"
+W1_MYPY_COMMON_SIGNATURE_COUNT="unknown"
+W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT="unknown"
+W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT="unknown"
+if [[ "$WORKER" == "W1" && "$SELECTED" != "RUN_NOT_STARTED" ]]; then
+  main_mypy_key="main::MYPY"
+  branch_mypy_key="$SELECTED::MYPY"
+  if [[ -n "${RUN_COMMAND[$main_mypy_key]:-}" &&
+        -n "${RUN_COMMAND[$branch_mypy_key]:-}" &&
+        "${RUN_COMMAND[$main_mypy_key]}" == "${RUN_COMMAND[$branch_mypy_key]}" &&
+        -n "${RUN_EXIT[$main_mypy_key]:-}" &&
+        -n "${RUN_EXIT[$branch_mypy_key]:-}" &&
+        "${EXPECTED[main]:-}" =~ ^[0-9a-fA-F]{40}$ &&
+        "${EXPECTED[main]:-}" == "${ACTUAL[main]:-}" &&
+        "${ACTUAL[main]:-}" == "$MAIN_SHA" &&
+        "${EXPECTED[$SELECTED]:-}" =~ ^[0-9a-fA-F]{40}$ &&
+        "${EXPECTED[$SELECTED]:-}" == "${ACTUAL[$SELECTED]:-}" ]]; then
+    declare -A MAIN_W1_MYPY_SIGNATURES=() BRANCH_W1_MYPY_SIGNATURES=()
+    for signature_key in "${!MYPY_W1_SIGNATURE_SET[@]}"; do
+      if [[ "$signature_key" == "main::"* ]]; then
+        signature="${signature_key#main::}"
+        MAIN_W1_MYPY_SIGNATURES["$signature"]=1
+      elif [[ "$signature_key" == "$SELECTED::"* ]]; then
+        signature="${signature_key#"$SELECTED"::}"
+        BRANCH_W1_MYPY_SIGNATURES["$signature"]=1
+      fi
+    done
+    W1_MYPY_MAIN_SIGNATURE_COUNT="${#MAIN_W1_MYPY_SIGNATURES[@]}"
+    W1_MYPY_BRANCH_SIGNATURE_COUNT="${#BRANCH_W1_MYPY_SIGNATURES[@]}"
+    W1_MYPY_COMMON_SIGNATURE_COUNT=0
+    for signature in "${!MAIN_W1_MYPY_SIGNATURES[@]}"; do
+      if [[ -n "${BRANCH_W1_MYPY_SIGNATURES[$signature]:-}" ]]; then
+        W1_MYPY_COMMON_SIGNATURE_COUNT=$((W1_MYPY_COMMON_SIGNATURE_COUNT + 1))
+      fi
+    done
+    W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=$((W1_MYPY_MAIN_SIGNATURE_COUNT - W1_MYPY_COMMON_SIGNATURE_COUNT))
+    W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=$((W1_MYPY_BRANCH_SIGNATURE_COUNT - W1_MYPY_COMMON_SIGNATURE_COUNT))
+    if [[ "$W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT" -eq 0 && "$W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT" -eq 0 ]]; then
+      W1_MYPY_SIGNATURE_COMPARISON="PASS"
+    else
+      W1_MYPY_SIGNATURE_COMPARISON="FAIL"
+    fi
+  fi
+fi
+
 RECORD="$LOCAL_DIR/new-worker-record.txt"
 {
   printf '============================================================\n'
@@ -395,6 +456,15 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
     fi
   done
   printf 'STAGE_EXECUTION_EVIDENCE_END\n'
+  if [[ "$WORKER" == "W1" ]]; then
+    printf "W1_MYPY_SIGNATURE_POLICY=exact_path_line_column_error_message\\n"
+    printf "W1_MYPY_SIGNATURE_COMPARISON=%s\\n" "$W1_MYPY_SIGNATURE_COMPARISON"
+    printf "W1_MYPY_MAIN_SIGNATURE_COUNT=%s\\n" "$W1_MYPY_MAIN_SIGNATURE_COUNT"
+    printf "W1_MYPY_BRANCH_SIGNATURE_COUNT=%s\\n" "$W1_MYPY_BRANCH_SIGNATURE_COUNT"
+    printf "W1_MYPY_COMMON_SIGNATURE_COUNT=%s\\n" "$W1_MYPY_COMMON_SIGNATURE_COUNT"
+    printf "W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=%s\\n" "$W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT"
+    printf "W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=%s\\n" "$W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT"
+  fi
   if [[ "$WORKER" == "W2" ]]; then
     w2_mypy_key="$SELECTED::W2_SCOPED_MYPY"
     w2_total_count_key="$SELECTED::W2_SCOPED_MYPY::TOTAL"
