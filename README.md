@@ -97,17 +97,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Main invocation:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`.
-- **Latest exact tested code SHA:** `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`; owner run `20261229T081039Z-1682703` at `2026-12-29T08:10:39Z` matched expected=actual=current W1 head.
-- **Run status:** prechecks PASS; VMware exit 1; `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL` (3 failed stages).
-- **Focused PASS:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; candidate fail-closed, candidate W2 scoped-runner and publisher harnesses; runner fail-closed regression; quote-pilot Ruff + 19/19.
-- **Baseline PASS:** same-run W1 full-pytest comparison = 53 baseline / 0 new W1-owned failures.
-- **Global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
-- **Mypy provenance:** main 31, branch 27, common 27, main-only 4, branch-only 0. All W1 branch signatures match known #457 debt (25 Binance Spot, 2 trading execution); no branch-only signature. Strict-equality comparator remains FAIL due four main-only signatures; remaining seven global errors are unassigned here.
-- **Validation inheritance:** this status refresh changes only README.md and docs/coordination/W1.md. It inherits the exact owner VM evidence from run `20261229T081039Z-1682703` at tested code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`. Per lead decision, no repeat Section 5 is needed for later documentation-only updates; executable/test/configuration/dependency/runner/publisher/harness/CI/fixture changes still require the relevant revalidation.
-- **Policy recommendation:** mission-constrained is primary (VALIDATED family budget, zero warning-recall loss vs frozen baseline, then actionable-entry recall); warning-first is the sensitivity comparator. Synthetic falsification conditions are in the v1 scorecard contract.
-- **Disposition:** PR #521 remains OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 stay queued. No merge, cleanup, W2/shared edits, indicators, market-data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
-
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable head before status refresh:** `ea5104f71e6aa1b8d8fc23d93b07327c44dd2426`.
+- **Latest owner W1 Result 1:** `20261229T081039Z-1682703`, 08:10:39 UTC, exact at project-code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`.
+- **Existing focused PASS:** threshold Ruff/pytest 42/42; scorecard Ruff/mypy/pytest 42/42; quote-pilot Ruff/pytest 19/19; candidate prechecks/runner regression PASS.
+- **Existing baseline PASS:** 53 W1-owned baseline failures / 0 new.
+- **Aggregate FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. No repository-green or #487 acceptance claim.
+- **Mypy policy change (publisher code pushed, owner validation pending):** same-run main/W1 W1-owned signatures use a no-new-signatures policy; PASS only with complete command/exit/status/ref provenance and zero branch-only signatures. Main-only signatures are separately marked NEEDS_REVIEW with path/count rows unless none remain. The four previous main-only signatures are not yet source-reviewed because the raw retained owner log is unavailable here.
+- **Cross-lane publisher hand-off (owner validation pending):** W1-owned diagnostics from W2 scoped mypy are routed into a separate Result-1-only section; W2/SHARED/UNKNOWN message text remains suppressed; ownership counts/path rows are recorded. Result 2 is not consumed or edited by W1.
+- **Validation boundary:** 08:10 project-code evidence predates the new publisher/harness commits. No shell syntax/harness/VM PASS is claimed for those commits. Wait for W2's read-only diagnosis/docs, then run one combined no-merge Section 5 batch with the current candidate scripts.
+- **Disposition:** #521 remains OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 remain queued. No merge, cleanup, W2/shared source edits, indicators, market-data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
