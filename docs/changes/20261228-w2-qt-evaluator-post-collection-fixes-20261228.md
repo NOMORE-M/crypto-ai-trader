@@ -45,3 +45,9 @@
 - Added `docs/research/w2_514_four_state_contract_gap_audit.md`. It records existing synthetic coverage and identifies the paired-reference multiclass Brier/log-loss comparison as a GAP; real-market evaluation remains NOT_EVALUABLE.
 - Added three synthetic nested-τ/nested-horizon label tests to `tests/test_q_t_labels.py`. They are unexecuted and require exact-head owner validation. No production source/calculation/schema changed.
 - Added `docs/research/w2_495_post_merge_closeout_packet.md` for the post-#514 statistical-grid audit. #495 remains OPEN/NOT ACCEPTED; no second branch or implementation started.
+
+## 30 December 2026 — mandatory read-first, latest-main sync and contract audit
+- Read-first checkpoint posted to issue #514 comment `8191683506`; current protocol is `docs/coordination/WORKER_READ_FIRST.md`.
+- W2 incorporated main `3de94755c0a3a64038a2a8a507d84f04809083a4` in two-parent docs-only merge `af082b0337b61ccfec92b404deed737bf0e5c7ae`; prior W2 head `a66bc48d856ed4812973452602cb390eef642502` is first parent. The only main delta since the earlier sync added `docs/coordination/WORKER_READ_FIRST.md`.
+- The corrected import provenance, three synthetic label-property tests, four-state contract audit and #495 closeout packet are documented on this branch. The three tests are unexecuted and require fresh exact-head owner evidence.
+- Latest owner Result 2 remains `20261229T140808Z-1780349` at tested SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; do not treat it as validation of later test additions or documentation/sync heads.
