@@ -77,3 +77,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - Commit `86649bc1181ad9172d72e7332c89bbb089919158` defers those lines to the dedicated cross-lane inventory block, emitted only when that inventory is validated. Existing harness assertions cover CAPTURED inclusion and NOT_AVAILABLE suppression.
 - Rerun exact current Section 5 block; command text is unchanged. W1 consumes Result 1 only.
 
+
+## Follow-up from owner rerun reporting publisher syntax error
+
+- Owner command output showed candidate `publish_vm_results.sh` syntax error at line 272 near `done`; publisher harness failed at migration fixture line 538. `VM_TEST_EXIT=126`; W1 and W2 report publication exits were both 2; no new Result 1 was pushed.
+- Cause was incomplete prior guard edit: omitted diagnostic append/count statements and closing `fi`.
+- Commit `62116ba4ddee1a20b93127c48113462bd381ea9e` restores append/count and balanced conditional/loop syntax. Source read-back only; owner syntax/harness not yet rerun.
+- Repeat exact Section 5 command, unchanged; W1 consumes Result 1 only.
+

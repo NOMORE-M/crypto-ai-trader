@@ -1,6 +1,6 @@
 # Persistent continuation plan
 
-Last reconciled: 29 December 2026 — W1 cross-lane diagnostic partial-output suppression committed; owner rerun pending
+Last reconciled: 29 December 2026 — W1 publisher parser syntax restored after report-push failure; owner rerun pending
 Repository: `NOMORE-M/crypto-ai-trader`
 Main is a live ref. Resolve current `main` from Git on every continuation; the SHAs below are lineage/evidence anchors, not a substitute for refreshing refs.
 
@@ -323,4 +323,14 @@ This supersedes earlier W1 run snapshots in sections 8–12 and uses only Result
 - In the synthetic exit-127/unavailable fixture, publisher marked cross-lane W2 scoped mypy inventory `NOT_AVAILABLE` but leaked a W1-owned diagnostic into generic output. Existing test asserts this diagnostic is omitted unless inventory evidence is validly captured.
 - Commit `86649bc1181ad9172d72e7332c89bbb089919158` defers W1-owned diagnostics from the W2-scoped stage to the dedicated validated cross-lane inventory output, preventing partial diagnostic leakage.
 - No current-head syntax check or publisher integration PASS is claimed. Rerun the exact Section 5 block; it is textually unchanged. VMware starts only after all prechecks pass. Consume Result 1 only, require exact W1 SHA and same-run baseline proof; no Result 2 or W2 source inspection.
+
+## 16. W1 current checkpoint — after owner command returned publisher exit 2
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 head: `62116ba4ddee1a20b93127c48113462bd381ea9e`; PR #521 OPEN / DRAFT / NOT ACCEPTED.
+- Owner terminal output reported candidate publisher syntax error near `done < "$LOG_FILE"` at line 272; publisher harness failed on migration fixture line 538. The command ended with `VM_TEST_EXIT=126`, `RESULTS_PUBLISH_W1_EXIT=2`, `RESULTS_PUBLISH_W2_EXIT=2`, `SHELL_CHECK_STATUS=FAIL`.
+- Thus neither W1 nor W2 result report was pushed. Last known W1 Result 1 is still run `20261229T131843Z-1739116` (blob `0ded5689862b0eb639e64951f850d07e5b12fa2d`), which predates this correction; no current validation can be inferred from it.
+- Cause: previous edit for fail-closed W1 cross-lane diagnostic suppression accidentally omitted generic diagnostic append/count statements and the outer conditional's closing `fi`. Commit `62116ba4ddee1a20b93127c48113462bd381ea9e` restores append, count increment and balanced conditionals.
+- Read-back confirms that code block exists. No current-head owner `bash -n`, integration harness PASS or VMware run is claimed.
+- Next: rerun exact Section 5 command; unchanged. Require publisher Bash syntax PASS, entire publisher harness PASS and W1 report publication exit 0 before combined no-merge VMware. W1 consumes Result 1 only; no Result 2 or W2 source inspection.
 
