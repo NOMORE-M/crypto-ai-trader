@@ -4,7 +4,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PUBLISHER="$SCRIPT_DIR/publish_vm_results.sh"
+W2_SCOPED_RUNNER="$SCRIPT_DIR/run_tests_w2_scoped.sh"
 [[ -f "$PUBLISHER" ]] || { echo "FAIL: publisher script missing" >&2; exit 1; }
+[[ -f "$W2_SCOPED_RUNNER" ]] || { echo "FAIL: W2 scoped runner missing" >&2; exit 1; }
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-vm-results-publisher.XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 REAL_GIT="$(command -v git)"
@@ -315,58 +317,78 @@ LOG
 
 
 write_w2_scoped_mypy_diagnostics_log() {
-  local target="$1" main_sha="$2"
-  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-  cat > "$target" <<LOG
-PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
-===== main =====
-EXPECTED=$main_sha
-ACTUAL=$main_sha
-RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
-FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited W1 baseline
-FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited W2 baseline
-2 failed in 0.10s
-RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
-STAGE_FULL_PYTEST=FAIL
-ALL_STAGES=FAIL
-===== w1/sample-branch =====
-EXPECTED=$w1sha
-ACTUAL=$w1sha
-RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
-FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited W1 baseline
-1 failed in 0.10s
-RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
-STAGE_FULL_PYTEST=FAIL
-ALL_STAGES=FAIL
-===== w2/sample-branch =====
-EXPECTED=$w2sha
-ACTUAL=$w2sha
-W2_MAIN_SHA=$main_sha
-W2_EXPECTED_SHA=$w2sha
-STAGE_W2_RUNNER_OVERRIDE_PROBE=PASS
-RUN_STAGE=W2_SCOPED_MYPY COMMAND=mypy src/crypto_trader/q_t_alert_family.py src/crypto_trader/q_t_onset_observability.py src/crypto_trader/q_t_probability_calibration.py src/crypto_trader/q_t_scaling.py src/crypto_trader/surge_evaluation.py
+  local target="$1"
+  local fixture_root="$TMP_ROOT/w2-scoped-runner-output"
+  local repo="$fixture_root/repo" fakebin="$fixture_root/fakebin"
+  local runner_main_sha w2sha runner_exit=0
+  mkdir -p "$repo/scripts" "$repo/src/crypto_trader" "$fakebin"
+  "$REAL_GIT" -C "$repo" init -b main >/dev/null
+  "$REAL_GIT" -C "$repo" config user.name "W2 Scoped Runner Output Test"
+  "$REAL_GIT" -C "$repo" config user.email "w2-runner-output@example.invalid"
+  for source in q_t_alert_family.py q_t_onset_observability.py q_t_probability_calibration.py q_t_scaling.py surge_evaluation.py trading_execution.py unclassified_dependency.py; do
+    printf "# synthetic path placeholder; no W2 implementation is inspected\n" > "$repo/src/crypto_trader/$source"
+  done
+  cat > "$repo/scripts/run_tests.sh" <<'SH'
+#!/usr/bin/env bash
+printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\n"
+printf "collected 1 item\n1 passed in 0.01s\n"
+printf "RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=0\n"
+printf "STAGE_FULL_PYTEST=PASS\n"
+printf "STAGE_FAILURE_COUNT=0\nALL_STAGES=PASS\n"
+SH
+  chmod +x "$repo/scripts/run_tests.sh"
+  "$REAL_GIT" -C "$repo" add -- scripts/run_tests.sh src
+  "$REAL_GIT" -C "$repo" commit -m "synthetic W2 runner main fixture" >/dev/null
+  runner_main_sha="$("$REAL_GIT" -C "$repo" rev-parse HEAD)"
+  "$REAL_GIT" -C "$repo" update-ref refs/remotes/origin/main "$runner_main_sha"
+  "$REAL_GIT" -C "$repo" switch -c w2/sample-branch >/dev/null
+  printf "W2 branch pin fixture\n" > "$repo/w2-fixture.txt"
+  "$REAL_GIT" -C "$repo" add -- w2-fixture.txt
+  "$REAL_GIT" -C "$repo" commit -m "synthetic W2 runner branch fixture" >/dev/null
+  w2sha="$("$REAL_GIT" -C "$repo" rev-parse HEAD)"
+  cat > "$fakebin/ruff" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+  cat > "$fakebin/mypy" <<'SH'
+#!/usr/bin/env bash
+cat >&2 <<'DIAGNOSTICS'
 src/crypto_trader/q_t_alert_family.py:41: error: W2 scoped alert-family diagnostic [arg-type]
 src/crypto_trader/q_t_probability_calibration.py:72: error: W2 scoped calibration diagnostic [arg-type]
 src/crypto_trader/q_t_scaling.py:93: error: W2 scoped scaling diagnostic [arg-type]
 src/crypto_trader/q_t_onset_observability.py:24: error: SHARED scoped onset diagnostic [arg-type]
-RUN_STAGE_EXIT=W2_SCOPED_MYPY EXIT_CODE=1
-STAGE_W2_SCOPED_MYPY=FAIL
-STAGE_W2_SCOPED_MYPY_DETAIL=exit_code:1
-RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
-FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited W2 baseline
-1 failed in 0.10s
-RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
-STAGE_FULL_PYTEST=FAIL
-ALL_STAGES=FAIL
-===== Summary =====
-FAIL: main at $main_sha (exit 1)
-FAIL: w1/sample-branch at $w1sha (exit 1)
-FAIL: w2/sample-branch at $w2sha (exit 1)
-ALL_BRANCHES=FAIL
-LOG
+src/crypto_trader/trading_execution.py:20: error: W1 scoped dependency diagnostic [arg-type]
+src/crypto_trader/unclassified_dependency.py:30: error: UNKNOWN scoped dependency diagnostic [arg-type]
+Found 6 errors in 7 files (checked 5 source files)
+DIAGNOSTICS
+exit 1
+SH
+  cat > "$fakebin/pytest" <<'SH'
+#!/usr/bin/env bash
+printf "collected 1 item\n1 passed in 0.01s\n"
+exit 0
+SH
+  chmod +x "$fakebin/ruff" "$fakebin/mypy" "$fakebin/pytest"
+  {
+    printf "PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n"
+    printf "===== main =====\nEXPECTED=%s\nACTUAL=%s\n" "$runner_main_sha" "$runner_main_sha"
+    printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\nRUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1\nSTAGE_FULL_PYTEST=FAIL\nALL_STAGES=FAIL\n"
+    printf "===== w1/sample-branch =====\nEXPECTED=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\nRUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1\nSTAGE_FULL_PYTEST=FAIL\nALL_STAGES=FAIL\n"
+    printf "===== w2/sample-branch =====\nEXPECTED=%s\nACTUAL=%s\n" "$w2sha" "$w2sha"
+    printf "RUNNER_OVERRIDE=w2 uses the W2-scoped fail-closed runner for w2/sample-branch.\n"
+    if env PATH="$fakebin:$PATH" REPO_ROOT="$repo" W2_MAIN_SHA="$runner_main_sha" W2_EXPECTED_SHA="$w2sha" bash "$W2_SCOPED_RUNNER"; then
+      runner_exit=0
+    else
+      runner_exit=$?
+    fi
+    printf "FAIL: branch w2/sample-branch at %s (exit %s)\n" "$w2sha" "$runner_exit"
+    printf "===== Summary =====\nALL_BRANCHES=FAIL\n"
+  } > "$target" 2>&1
+  printf "%s\n" "$runner_main_sha" > "$fixture_root/main.sha"
+  printf "%s\n" "$w2sha" > "$fixture_root/w2.sha"
+  [[ "$runner_exit" -eq 1 ]] || fail "W2 scoped runner fixture did not preserve its mypy failure"
 }
-
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
@@ -520,7 +542,8 @@ new_fixture w2-scoped-mypy-diagnostics new
 ROOT="$TMP_ROOT/w2-scoped-mypy-diagnostics"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
 write_w2_scoped_mypy_diagnostics_log "$ROOT/vm_test.log" "$MAIN_SHA"
-run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-scoped-mypy.out"
+W2_RUN_MAIN_SHA="$(cat "$TMP_ROOT/w2-scoped-runner-output/main.sha")"
+run_publisher "$ROOT/owner" W1 "$ROOT/vm_test.log" 1 "$W2_RUN_MAIN_SHA" "$ROOT/local" "$ROOT/w1-scoped-mypy.out"
 contains "$ROOT/w1-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W1_REPORT="$ROOT/owner/VM Result 1.txt"
@@ -531,7 +554,7 @@ not_contains "$W1_REPORT" 'W2 scoped alert-family diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped calibration diagnostic'
 not_contains "$W1_REPORT" 'W2 scoped scaling diagnostic'
 not_contains "$W1_REPORT" 'SHARED scoped onset diagnostic'
-run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w2-scoped-mypy.out"
+run_publisher "$ROOT/owner" W2 "$ROOT/vm_test.log" 1 "$W2_RUN_MAIN_SHA" "$ROOT/local" "$ROOT/w2-scoped-mypy.out"
 contains "$ROOT/w2-scoped-mypy.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W2_REPORT="$ROOT/owner/VM Result 2.txt"
@@ -546,6 +569,16 @@ contains "$W2_REPORT" 'q_t_probability_calibration.py:72: error: W2 scoped calib
 contains "$W2_REPORT" 'q_t_scaling.py:93: error: W2 scoped scaling diagnostic'
 not_contains "$W2_REPORT" 'SHARED scoped onset diagnostic'
 not_contains "$W2_REPORT" 'trading_execution.py'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_INVENTORY_STATUS=CAPTURED'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=6'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_W2_OWNED_COUNT=3'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_SHARED_COUNT=1'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_UNKNOWN_COUNT=1'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_OTHER_WORKER_COUNT=1'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_PATH=src/crypto_trader/q_t_onset_observability.py OWNER=SHARED COUNT=1'
+contains "$W2_REPORT" 'W2_SCOPED_MYPY_DIAGNOSTIC_PATH=src/crypto_trader/unclassified_dependency.py OWNER=UNKNOWN COUNT=1'
+not_contains "$W2_REPORT" 'W1 scoped dependency diagnostic'
+not_contains "$W2_REPORT" 'UNKNOWN scoped dependency diagnostic'
 [[ "$W1_BLOB_BEFORE" == "$(blob_oid "$ROOT/owner" HEAD 'VM Result 1.txt')" ]] || fail 'W2 scoped mypy append changed Result 1 counterpart blob'
 contains "$W2_LOCAL_DIR/vm_test.log" 'SHARED scoped onset diagnostic'
 
