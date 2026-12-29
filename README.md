@@ -96,12 +96,14 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** Stage 1 is synthetic/read-only; it separates definitely-early warning recall from actionable-entry recall and binds fill-intent evidence to exact #489 source episodes.
-- **Latest exact-head owner Result 1:** run `20261229T004117Z-1411539` tested `bddae4b2e0b968381298aa839fa03e54caca0a57` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Publisher prechecks PASS; threshold Ruff/pytest 42/42; scorecard Ruff/mypy/pytest 42/42; fail-closed regression PASS; quote-pilot Ruff/pytest 19/19; same-run baseline comparison PASS (53 existing W1-owned failures / 0 new).
-- **Lead disposition:** focused synthetic Stage 1 GO at `bddae4...`; PR acceptance HOLD / NOT ACCEPTED while the repository-wide stages remain FAIL.
-- **Global status remains FAIL:** repository Ruff (15 findings), repository mypy (34 errors), full pytest (1,174 collected, 1,145 passed, 28 failed, 1 skipped). `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; the baseline comparison is not repository-green or #487 acceptance.
-- **Publisher handoff follow-up:** current W1 head `9e4967c9cc55e5c89e1de19108bce8903deaab1d` adds W2 scoped-mypy ownership counts/path inventory to Result 2 and a synthetic regression that runs the actual W1-owned W2 scoped runner. These publisher/harness changes are not owner-tested yet; exact-current-head Section 5 remains required. W1 will consume only Result 1.
-- **Next:** run the active Section 5 from current W1 `AGENTS.md`; require every precheck PASS before VMware starts. Keep #521 OPEN / DRAFT. Issue #522 (legacy #457 mypy debt) is queued after #521 acceptance; do not start it now.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic/read-only Stage 1 separates definitely-early warning recall from actionable-entry recall and binds intent/fill evidence to exact #489 source episodes.
+- **Latest owner Result 1:** run `20261229T053504Z-1466053` tested W1 code head `910f8cc10c08a76b2c30171c84d3e83dbaab062d` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. All prechecks, publisher harness, fail-closed harnesses and W2 scoped-runner harness passed.
+- **Focused W1 gates PASS:** threshold Ruff + pytest 42/42; scorecard Ruff + mypy + pytest 42/42; runner fail-closed regression; quote-pilot Ruff + pytest 19/19. Same-run full-pytest baseline comparison PASS: 53 existing W1-owned failures / 0 new.
+- **Global status remains FAIL:** repository Ruff 15 findings; repository mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; no repository-green or #487 acceptance.
+- **Mypy provenance:** 27 W1-owned signatures (25 Binance Spot, 2 trading execution) are lead-classified legacy #457 debt; queued in #522 after #521 acceptance. Seven other global mypy errors are outside W1 report scope. Current main/W1 blobs match for both source files and their tests.
+- **Baseline inventory boundary:** Result 1 publishes 53 baseline / 0 new, but not the 53 node IDs or first-introducing commits. The worker-visible report lists 12 current trading-execution failures; the remaining baseline inventory is not inferred.
+- **Lead disposition:** focused synthetic Stage 1 GO; PR #521 HOLD / NOT ACCEPTED until repository-wide required stages are green. Keep OPEN / DRAFT.
+- **Next:** the documentation status refresh needs one final Section 5 run at the new branch head; W1 will consume only Result 1. Keep #522 queued; do not start it.
 - **Safety:** synthetic/read-only only. No market data, fitting, selection, threshold promotion, testnet or live trading; #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 <!-- /W1-STATUS -->
 
