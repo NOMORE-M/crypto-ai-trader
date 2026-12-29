@@ -96,15 +96,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable publisher/harness head:** `631fca6fc5d5ad25cfd06f0ea0355a3d9701d97f`.
-- **Existing owner project-code run:** `20261229T081039Z-1682703` exact at `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`; threshold 42/42, scorecard 42/42 (Ruff/mypy/pytest), quote-pilot 19/19; baseline 53 / 0 new PASS.
-- **Global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
-- **Mypy comparator:** `W1_MYPY_NO_NEW_SIGNATURE_COMPARISON` is PASS only with complete command/exit/status/ref/final-SHA proof and zero branch-only signatures. Overall comparison is NEEDS_REVIEW while four main-only signatures remain unverified; paths/counts are retained without claiming they are source-fixed.
-- **W2 scoped-mypy hand-off:** W1-owned imported diagnostics go to Result 1's distinct `CROSS_LANE_W2_SCOPED_MYPY_W1_OWNED` section; W2/SHARED/UNKNOWN message text is suppressed. Inventory requires recorded command, exit 0/1, completed stage and exact expected/actual/final refs; abnormal runs remain NOT_AVAILABLE.
-- **Final static output fix:** 14 cross-lane output format strings were corrected to single newline escapes in `631fca6...`; static read-back confirms one field per line. Publisher/harness execution still pending.
-- **Validation pending:** new publisher/harness executable changes have no `bash -n`, candidate harness or VM PASS yet. W2 read-only import provenance / `--follow-imports=silent` work remains outstanding; then one combined no-merge Section 5 batch, not repeated per-commit runs.
-- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 queued. No merge, cleanup, W2/shared source edits, indicators, market data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1. No market-data use, fitting, candidate or threshold selection, model promotion, trading, testnet or live activity.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 PR head:** `c63768e213204fccd69d1692bd5d6a9730c1248a`.
+- **Latest owner W1 report:** run `20261229T091853Z-1713265` was PRECHECK-only FAIL: publisher harness exit 1, VM exit 126, `BRANCH=RUN_NOT_STARTED`; W1 project-code stages did not execute. Shell syntax, candidate fail-closed harness and W2-runner harness prechecks passed.
+- **W1 publisher-harness repair:** static inspection found the W2 scoped-mypy fixture checked `w2-scoped-mypy.out` without first invoking the W2 publisher for that fixture. Commit `c63768e213204fccd69d1692bd5d6a9730c1248a` adds the missing W2 publication before the existing Result 2 assertions. The test then checks Result 1 remains byte-identical. Static read-back only; no `bash -n` or publisher harness PASS is claimed for this repair.
+- **W2 provenance handoff:** W2's read-only import/dependency diagnosis is complete (W2 PR comment `8180312875`). The 09:18 combined attempt was blocked solely at W1's publisher harness precheck; after candidate prechecks pass, run one combined no-merge Section 5 batch at exact current refs.
+- **Last W1 project-code owner evidence:** Result 1 run `20261229T081039Z-1682703`, exact at tested code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`: threshold 42/42, scorecard 42/42, quote-pilot 19/19 and same-run 53-baseline/0-new W1 comparison passed. This does not validate publisher-harness commit `c63768e`.
+- **Global required stages remain FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
+- **Mypy policy:** zero branch-only W1 signatures can pass the no-new-signature comparator only with complete command/exit/status/ref proof; four unverified main-only signatures keep overall resolution at NEEDS_REVIEW. Incomplete evidence is NOT_AVAILABLE.
+- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED. #522, #486 and #517 remain queued. No merge, branch cleanup, W2/shared source edits or downstream work.
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
