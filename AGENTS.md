@@ -559,7 +559,8 @@ LIVE READINESS (build now, enable only on the owner's word)
 During this freeze:
 - Do not create PRs, branches, issues, handoffs, worktrees, or new task queues.
 - Do not start feature, indicator, model, calibration, training, market-data, research or implementation work.
-- Do not create commits on worker branches. Do not rebase, merge, force-push, close, delete or rename existing branches or PRs.
+- Do not create commits on worker branches. Do not rebase, merge, force-push, delete or rename existing branches.
+- W1 #521, W2 #519 and safety PR #510 stay OPEN / DRAFT. The research lead may close a PR only after confirming it is explicitly parked or superseded, posting a disposition comment, and preserving its unmerged branch. Workers may not close PRs during the freeze.
 - Preserve the existing commits, tests, reports, issue discussions and branch history. Do not discard work merely because it is unvalidated.
 - W1 PR #521 and W2 PR #519 remain OPEN / DRAFT / NOT ACCEPTED and frozen in place. Existing parked PRs (#510, #359, #335 and #327) remain untouched pending the branch/issue audit.
 - Do not post repeated READ-FIRST checkpoints, status comments or new task instructions. The research lead will maintain one canonical status in `CONTINUE.md` and the mission board.
