@@ -97,9 +97,10 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE:** [PR #521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) remains OPEN / DRAFT. Stage 1 is synthetic/read-only; it separates definitely-early warning recall from actionable-entry recall and binds fill-intent evidence to exact #489 source episodes.
-- **Latest owner run:** W1 Result 1 run `20261228T232912Z-1344468` tested `8575f3fe9019877fb7727e479ae3f43dcea8eae8` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. All publisher prechecks PASS, including the new actual W2 scoped-mypy diagnostic fixture. Threshold Ruff/pytest 42/42; scorecard Ruff/mypy/pytest PASS (42/42); fail-closed and quote-pilot checks PASS; W1 same-run baseline 53 existing failures / 0 new.
-- **Global status remains FAIL:** repository Ruff (15 findings), repository mypy (34 errors) and full pytest (1,145 passed / 28 failed / 1 skipped). `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; the baseline comparison is not repository-green or #487 acceptance.
-- **Next:** final exact-head Section 5 run after this status-only update. Consume only W1 `VM Result 1.txt`; verify exact current SHA and all required focused evidence. Keep #521 OPEN / DRAFT; do not merge, clean up or start #486/#517.
+- **Latest owner Result 1:** run `20261228T235258Z-1372518` tested W1 head `8c2f3afee2637ae1327a49a8bd0b0936325745a1` exactly against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. All publisher prechecks PASS, including the publisher regression harness, candidate/main fail-closed harnesses and W2 scoped-runner harness; exact W2 pins and `main=1,w1=1,w2=1` passed.
+- **Focused W1 gates PASS:** threshold Ruff/pytest (42/42); scorecard Ruff/mypy/pytest (42/42); runner fail-closed regression; quote-pilot Ruff/pytest (19/19). Same-run W1 baseline comparison PASS: 53 baseline failures / 0 new.
+- **Global status remains FAIL:** repository Ruff (15 findings), repository mypy (34 errors), full pytest (1,174 collected, 1,145 passed, 28 failed, 1 skipped). `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL`; the baseline comparison is not repository-green or #487 acceptance.
+- **Next:** this README/W1 status refresh is documentation-only and changes the branch head; run the active Section 5 owner command on the resulting exact head. Consume only W1 `VM Result 1.txt`. Keep #521 OPEN / DRAFT; do not merge, clean up or start #486/#517.
 - **Safety:** synthetic/read-only only. No market data, fitting, selection, threshold promotion, testnet or live trading; #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 <!-- /W1-STATUS -->
 
