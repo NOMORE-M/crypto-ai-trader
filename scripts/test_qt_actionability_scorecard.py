@@ -1695,7 +1695,7 @@ def test_buy_pressure_future_candle_append_does_not_change_feature_row_result() 
         previous_close_row_id="feature-row-1",
         candle_open_at=datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
         candle_close_at=datetime(2026, 3, 16, 10, 10, tzinfo=UTC),
-        previous_close_available_at=datetime(2026, 3, 16, 10, 5, 1, tzinfo=UTC),
+        previous_close_available_at=datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
         feature_available_at=datetime(2026, 3, 16, 10, 10, 1, tzinfo=UTC),
         feature_row_as_of=datetime(2026, 3, 16, 10, 11, tzinfo=UTC),
         previous_close=Decimal("100"),
