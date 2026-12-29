@@ -97,15 +97,13 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable head before status refresh:** `ea5104f71e6aa1b8d8fc23d93b07327c44dd2426`.
-- **Latest owner W1 Result 1:** `20261229T081039Z-1682703`, 08:10:39 UTC, exact at project-code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`.
-- **Existing focused PASS:** threshold Ruff/pytest 42/42; scorecard Ruff/mypy/pytest 42/42; quote-pilot Ruff/pytest 19/19; candidate prechecks/runner regression PASS.
-- **Existing baseline PASS:** 53 W1-owned baseline failures / 0 new.
-- **Aggregate FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. No repository-green or #487 acceptance claim.
-- **Mypy policy change (publisher code pushed, owner validation pending):** same-run main/W1 W1-owned signatures use a no-new-signatures policy; PASS only with complete command/exit/status/ref provenance and zero branch-only signatures. Main-only signatures are separately marked NEEDS_REVIEW with path/count rows unless none remain. The four previous main-only signatures are not yet source-reviewed because the raw retained owner log is unavailable here.
-- **Cross-lane publisher hand-off (owner validation pending):** W1-owned diagnostics from W2 scoped mypy are routed into a separate Result-1-only section; W2/SHARED/UNKNOWN message text remains suppressed; ownership counts/path rows are recorded. Result 2 is not consumed or edited by W1.
-- **Validation boundary:** 08:10 project-code evidence predates the new publisher/harness commits. No shell syntax/harness/VM PASS is claimed for those commits. Wait for W2's read-only diagnosis/docs, then run one combined no-merge Section 5 batch with the current candidate scripts.
-- **Disposition:** #521 remains OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 remain queued. No merge, cleanup, W2/shared source edits, indicators, market-data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 executable head:** `5e30bde97b0acb74b1f020d9a788c9f4c01eda2f`.
+- **Existing owner Result 1:** run `20261229T081039Z-1682703` exact at project-code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`; threshold 42/42, scorecard 42/42 (Ruff/mypy/pytest), quote-pilot 19/19, and 53-baseline/0-new W1 comparison passed.
+- **Existing global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
+- **Publisher comparator:** no-new W1 signatures; exact commands, numeric exits restricted to 0/1, completed statuses and matching expected/actual/final SHAs are required. Main-only paths/counts remain NEEDS_REVIEW unless none remain; no source fix is inferred.
+- **W2 scoped-mypy hand-off:** W1-owned imported diagnostics are sent to a distinct Result-1-only `CROSS_LANE_W2_SCOPED_MYPY_W1_OWNED` section with path/count and exact W1 diagnostic lines. W2/SHARED/UNKNOWN message text is withheld; path/count inventory is retained. Missing/abnormal scoped-mypy execution stays NOT_AVAILABLE/unknown.
+- **Validation pending:** publisher/harness code changed after the last owner run. Static read-back only; no shell syntax or harness PASS is claimed. W2's read-only import diagnosis / scoped runner investigation remains in progress. Then request one combined no-merge Section 5 run, not repeated per-commit batches.
+- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED; #522, #486 and #517 remain queued. No merge, cleanup, W2/shared source changes, indicators, market-data, training, threshold promotion, testnet or live activity. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
