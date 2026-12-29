@@ -97,11 +97,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Current main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Comparator code commit: `1cea454e48b507b1248c2185f5a40ffca1a17649`; documentation updates followed, so resolve the exact W1 remote tip at run time.
+- **Current main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Comparator code commit: `1cea454e48b507b1248c2185f5a40ffca1a17649`; newline-output fix: `508bcb8d75ad323a3712ef688ffdf175f9a4800b`. documentation updates followed, so resolve the exact W1 remote tip at run time.
 - **Latest owner Result 1:** run `20261229T064156Z-1541413` tested prior head `089446561007d09c8b7ae9b13d4b8c5edd2f3070`, not the current head. It is stale for current acceptance.
 - **Prior focused checks PASS at that prior SHA:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed regression; quote-pilot Ruff + 19/19; same-run full-pytest baseline 53 / 0 new W1-owned failures.
 - **Prior global status FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Aggregate FAIL is not #487 acceptance.
-- **New W1 mypy comparator:** current publisher compares exact W1-owned `path:line[:column]:error-message` signatures between main and W1 in the same VM log. Result 1 receives counts only; main, shared and W2 diagnostic text is not published. Harness includes same-signature PASS and mismatch FAIL cases. These new edits have not yet been run.
+- **New W1 mypy comparator:** current publisher compares exact W1-owned `path:line[:column]:error-message` signatures between main and W1 in the same VM log. Result 1 receives counts only; main, shared and W2 diagnostic text is not published. Harness includes same-signature PASS and mismatch FAIL cases. These new edits have not yet been run. The comparator output is line-delimited after the latest publisher fix.
 - **Next owner gate:** run the candidate W1 publisher harness before VMware; after the standard Section 5 mainline publisher, run the candidate W1 publisher on the same retained VM log so Result 1 contains the comparator. Require exact current SHA and a non-NOT_AVAILABLE signature comparison; read only Result 1.
 - **Baseline inventory complete:** W1.md records the 53 historical node IDs, main definition presence, W1 refactor differences and introducing commits where verified. This is provenance, not a current-main failure rerun.
 - **Mypy debt:** 27 W1-owned signatures from #457 remain queued in #522 after #521 acceptance. Do not start #522.
