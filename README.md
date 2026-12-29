@@ -97,11 +97,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 is merged under collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** current W2 head is 2c6364d80020e66ec478719b4bac8ac24a112810, based on main fb37eff0c017508676502c1c6c44c3d25cef3bbf.
-- **Latest owner report:** 20261229T004140Z-1425834 tested exact W2 head. Scoped Ruff PASS (nine paths); four focused modules PASS (20/20, 26/26, 21/21, 103/103 = 170/170); W2 same-run baseline comparison PASS (21 baseline / 0 new).
-- **Outstanding code gate:** scoped mypy FAIL, exit 1, four errors. Result 2 records the count but no actual diagnostic paths/messages. Do not guess or edit from the count; direct mypy is unavailable in the assistant runtime.
-- **Baseline inventory:** docs/research/w2_514_baseline_failure_inventory.md records the 21-node W2 #514 list, file-origin provenance and current-main test-definition checks. The Result 2 comparator exposes aggregate counts, not per-node main-side matches.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** the W2 candidate is current main plus the post-collection evaluator repair; exact current SHA is recorded in PR #519 metadata.
+- **Latest owner report:** 20261229T004140Z-1425834 tested the pre-documentation W2 head. Scoped Ruff PASS; four focused modules PASS (170/170); same-run W2 baseline comparison PASS (21 baseline / 0 new).
+- **Outstanding code gate:** scoped mypy FAIL, four errors. That old Result 2 records the error count but no diagnostic paths/messages; no source change is inferred from the count.
+- **Baseline inventory:** docs/research/w2_514_baseline_failure_inventory.md records the 21-node #514 ownership list and file-origin provenance; Result 2 does not publish per-node main-side failure IDs.
+- **Publisher reporting update:** W1 candidate head 653ac012 adds exact-stage W2 mypy ownership counts and path inventory, with a regression fixture for W2/SHARED/UNKNOWN/W1 routing. It has not yet had a real owner run; a fresh Section 5 run must classify the four actual errors before any type fix.
 - **Repository status:** repository Ruff, repository mypy and full pytest FAIL (1,120 passed / 53 failed / 1 skipped). This is not repository-green or #514 acceptance.
-- **Next gate:** W1 publisher must surface the scoped-mypy ownership/path counts (W2-owned vs SHARED vs UNKNOWN) or actual W2-owned diagnostics while preserving shared-path and cross-worker isolation. Then repair only demonstrated W2 issues and repeat exact-head validation.
-- **Scope and safety:** no W1 scripts/source were edited; no indicators, schema expansion, market data, owner data, model training, calibration fitting, threshold selection, promotion, testnet or live activity. #495/#507/#510/#484 remain parked.
+- **Scope and safety:** no W1 scripts/source edited by W2; no indicators, schema expansion, market data, owner data, model training, calibration fitting, threshold selection, promotion, testnet or live activity. #495/#507/#510/#484 remain parked.
 <!-- /W2-STATUS -->
