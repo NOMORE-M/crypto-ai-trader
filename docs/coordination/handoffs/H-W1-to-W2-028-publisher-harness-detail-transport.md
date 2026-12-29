@@ -54,3 +54,10 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - Commit `9b2e7236c204b82351dd9e3dae63657cc5333d65` rebuilds the harness from the last intact publisher-harness version and reapplies direct, helper, ERR-trap and EXIT-fallback marker self-tests in the correct pre-fixture location. GitHub read-back confirms one 1,276-line script, no malformed first marker check and one definition of each fixture helper.
 - These are source-integrity checks, not execution. Rerun the current Section 5 owner command; the full candidate publisher harness must pass before VMware starts. W1 consumes Result 1 only.
 
+
+## Follow-up from the 13:07 UTC W1 precheck
+
+- W1 Result 1 run `20261229T130754Z-1732389` failed publisher harness precheck in marker self-test assertion at line 95; VM exit 126 and `BRANCH=RUN_NOT_STARTED`. Other listed prechecks passed; no W1 project stage ran.
+- The direct/helper/ERR marker tests used six sed capture expressions with doubled backslashes, making expected/actual line captures empty. Commit `5a6fbb7c1b4690374d5e718b5327c00ef83682f2` corrects all six BRE capture expressions. A separate shell smoke check verified matching `95` extraction; this is not a full publisher-harness PASS.
+- Rerun current Section 5 owner block. W1 consumes Result 1 only.
+
