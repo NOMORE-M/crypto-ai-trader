@@ -31,3 +31,10 @@
 - Candidate publisher regression harness failed with exit 1. Other listed sync/pin/syntax/fail-closed/W2-runner prechecks passed. The report contains no harness detail; local owner log `/tmp/vm_publisher_precheck.details.log` does.
 - No W2 test/type-check was executed; baseline and mypy inventory are NOT_AVAILABLE for this run. This is a W1-owned publisher precheck blocker, not a W2 code regression.
 - W2 handed the exact failure to W1; no W2 source/test changes. Preserve previous 08:11 exact code evidence as historical only. Do not request another batch until W1 fixes and verifies the candidate publisher harness.
+
+
+## 29 December 2026 — repeat publisher precheck failure (10:58 UTC)
+- Consumed only `vm-results:VM Result 2.txt`; latest report blob `f95bee018868611df6c2d7ab09096255615db3b2`, run `20261229T105844Z-1724212`, UTC `2026-12-29T10:58:44Z`, invocation main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`.
+- PRECHECK_STATUS=FAIL; `PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1`; all other listed prechecks passed. VM invocation exit 126; `BRANCH=RUN_NOT_STARTED`; expected/actual SHA not reported. W2 scoped stages and same-run baseline are NOT_AVAILABLE; no W2 code conclusion follows.
+- W1 PR #521 is at `20fb297c62cffab28660cedccd3a1a90de8f3fa1` (253 ahead / 0 behind). Its latest commit changes only `docs/coordination/W1.md`; candidate publisher/harness blobs remain `4a6bf793b0df48280f8c0a732e6ce10ee7c1c3f2` / `74e8aa100ce9fc08ae63eec0415d87f49da8a289`. W1's static Section 5 text audit does not execute the candidate harness or identify the failing fixture.
+- Formal follow-up is `docs/coordination/handoffs/H-W2-to-W1-027-latest-publisher-harness-precheck-blocked.md`. W1 must inspect the owner-local `/tmp/vm_publisher_precheck.details.log`, diagnose the exact runtime assertion and verify its repair before another combined batch. W2 made no source/test or W1-owned file changes.
