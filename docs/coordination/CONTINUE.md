@@ -66,10 +66,28 @@ These three closures only remove stale PRs from the active review queue. No unme
 
 ## 6. Branch and report preservation
 
-- Preserve W1 branch `w1/early-warning-actionability-scorecard-20261228`.
-- Preserve W2 branch `w2/qt-evaluator-post-collection-fixes-20261228`.
-- The repository also contains older W2 branches. Their PR/issue ownership and merge status must be inventoried before any branch deletion. **No branch deletion is authorised by this ledger.**
-- `vm-results` is report-only and contains exactly `VM Result 1.txt` and `VM Result 2.txt`. Keep both histories and digests; workers must only read their own report.
+### Remote branch inventory — read-only snapshot
+
+W1 has one branch:
+- `w1/early-warning-actionability-scorecard-20261228` — PR #521 OPEN / DRAFT / frozen.
+
+W2 has twelve branches:
+- `w2/qt-evaluator-post-collection-fixes-20261228` — PR #519 OPEN / DRAFT / frozen.
+- `w2/partial-entry-protection-recovery-order-20261228` — PR #510 OPEN / DRAFT / parked.
+- `w2/long-only-order-builder-20261225` — PR #359 CLOSED as deferred; branch preserved.
+- `w2/c8-learning-labels-extraction-20261224` — PR #335 CLOSED as parked; branch preserved.
+- `w2/family-false-alert-bound-stress-20261227` — PR #502 MERGED; remote branch still exists.
+- `w2/bidirectional-surge-event-observations-20261225` — branch/PR disposition not yet mapped.
+- `w2/closeout-pr420-fill-side-handoff-20261226` — branch/PR disposition not yet mapped.
+- `w2/closeout-qt-labeler-fill-review-20261226` — branch/PR disposition not yet mapped.
+- `w2/d1-docs-status-20261225` — branch/PR disposition not yet mapped.
+- `w2/review-w1-persisted-order-identity-20261225` — branch/PR disposition not yet mapped.
+- `w2/three-way-qt-calibration-split-20261227` — branch/PR disposition not yet mapped.
+- `w2/trial-ledger-validation-firewall-20261228` — branch/PR disposition not yet mapped.
+
+The six branches whose PR/merge disposition is not fully mapped must be audited before any deletion. The merged #502 branch should also be checked against the exact merge commit before pruning. **No branch deletion is authorised by this ledger.** Preserve all unmerged code and commit history.
+
+`vm-results` is report-only and contains exactly `VM Result 1.txt` and `VM Result 2.txt`. Keep both histories and digests; workers must only read their own report.
 
 ## 7. Cleanup sequence — research lead only
 
