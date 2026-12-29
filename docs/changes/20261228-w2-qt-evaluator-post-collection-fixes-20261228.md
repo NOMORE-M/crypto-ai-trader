@@ -6,5 +6,6 @@
 - Narrow optional endpoints/entry evidence and Literal mapping without relaxing runtime gates.
 - Correct W2 import order, Mapping/Sequence imports, optional-value narrowing and strict four-class zip.
 - Read-only 21-node baseline inventory: docs/research/w2_514_baseline_failure_inventory.md; file-origin provenance is recorded without inferring per-node main failures.
-- Latest Result 2 run 20261229T004140Z-1425834 tested exact head 2c6364d...: Ruff PASS (9 paths), focused pytest PASS (170), mypy FAIL (4 errors; diagnostic paths/messages absent).
-- Same-run W2 baseline comparison PASS (21 baseline / 0 new); global Ruff/mypy/full pytest FAIL. #514 remains unaccepted; no repository-green or market-performance claim.
+- Latest Result 2 run 20261229T004140Z-1425834 tested pre-doc W2 head 2c6364d...: Ruff PASS (9 paths), focused pytest PASS (170), mypy FAIL (4 errors; diagnostics absent).
+- W1 publisher candidate 653ac012 adds scoped-mypy ownership counts/path inventory plus a synthetic regression fixture; actual owner output is still required. No W2 source repair is guessed.
+- Same-run W2 baseline comparison PASS (21 baseline / 0 new); global Ruff/mypy/full pytest FAIL. #514 remains unaccepted.
