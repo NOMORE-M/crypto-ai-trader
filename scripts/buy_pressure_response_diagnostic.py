@@ -53,6 +53,7 @@ def calculate_buy_pressure_response(
     evidence: BuyPressureResponseEvidence,
 ) -> BuyPressureResponseResult:
     """Calculate the complementary accepted / unrewarded positive-flow split."""
+
     def not_evaluable(reason: str) -> BuyPressureResponseResult:
         return BuyPressureResponseResult(
             BuyPressureStatus.NOT_EVALUABLE,
@@ -73,26 +74,32 @@ def calculate_buy_pressure_response(
     if any(not isinstance(value, str) or not value.strip() for value in identities):
         return not_evaluable("row_or_instrument_identity_missing")
 
-    timestamps = (
-        evidence.candle_open_at,
-        evidence.candle_close_at,
-        evidence.previous_close_available_at,
-        evidence.feature_available_at,
-        evidence.feature_row_as_of,
-    )
-    if any(
-        not isinstance(value, datetime)
-        or value.tzinfo is None
-        or value.utcoffset() is None
-        for value in timestamps
-    ):
-        return not_evaluable("point_in_time_availability_missing_or_naive")
-
     candle_open = evidence.candle_open_at
     candle_close = evidence.candle_close_at
     previous_available = evidence.previous_close_available_at
     feature_available = evidence.feature_available_at
     row_as_of = evidence.feature_row_as_of
+    if (
+        not isinstance(candle_open, datetime)
+        or not isinstance(candle_close, datetime)
+        or not isinstance(previous_available, datetime)
+        or not isinstance(feature_available, datetime)
+        or not isinstance(row_as_of, datetime)
+    ):
+        return not_evaluable("point_in_time_availability_missing_or_naive")
+    if (
+        candle_open.tzinfo is None
+        or candle_open.utcoffset() is None
+        or candle_close.tzinfo is None
+        or candle_close.utcoffset() is None
+        or previous_available.tzinfo is None
+        or previous_available.utcoffset() is None
+        or feature_available.tzinfo is None
+        or feature_available.utcoffset() is None
+        or row_as_of.tzinfo is None
+        or row_as_of.utcoffset() is None
+    ):
+        return not_evaluable("point_in_time_availability_missing_or_naive")
     if not (
         previous_available <= candle_open
         and candle_open < candle_close
@@ -101,19 +108,22 @@ def calculate_buy_pressure_response(
     ):
         return not_evaluable("point_in_time_availability_order_invalid")
 
-    price_values = (
-        evidence.open_price,
-        evidence.high_price,
-        evidence.low_price,
-        evidence.close_price,
-        evidence.previous_close,
-    )
-    if any(
-        not isinstance(value, Decimal) or not value.is_finite()
-        for value in price_values
+    open_price = evidence.open_price
+    high = evidence.high_price
+    low = evidence.low_price
+    close = evidence.close_price
+    previous_close = evidence.previous_close
+    if (
+        not isinstance(open_price, Decimal)
+        or not isinstance(high, Decimal)
+        or not isinstance(low, Decimal)
+        or not isinstance(close, Decimal)
+        or not isinstance(previous_close, Decimal)
     ):
         return not_evaluable("ohlc_or_previous_close_missing_or_non_finite")
-    open_price, high, low, close, previous_close = price_values
+    price_values = (open_price, high, low, close, previous_close)
+    if any(not value.is_finite() for value in price_values):
+        return not_evaluable("ohlc_or_previous_close_missing_or_non_finite")
     if any(value <= 0 for value in price_values):
         return not_evaluable("ohlc_or_previous_close_must_be_positive")
     if high < low or high < max(open_price, close) or low > min(open_price, close):
@@ -124,9 +134,9 @@ def calculate_buy_pressure_response(
     if (
         not isinstance(quote_volume, Decimal)
         or not isinstance(taker_buy_quote_volume, Decimal)
-        or not quote_volume.is_finite()
-        or not taker_buy_quote_volume.is_finite()
     ):
+        return not_evaluable("quote_volume_evidence_missing_or_non_finite")
+    if not quote_volume.is_finite() or not taker_buy_quote_volume.is_finite():
         return not_evaluable("quote_volume_evidence_missing_or_non_finite")
     if quote_volume <= 0 or taker_buy_quote_volume < 0:
         return not_evaluable("quote_volume_domain_invalid")

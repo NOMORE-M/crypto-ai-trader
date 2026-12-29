@@ -1570,24 +1570,39 @@ def test_buy_pressure_zero_true_range_is_not_evaluable() -> None:
 
 
 @pytest.mark.parametrize(
-    ("changes", "reason"),
+    ("evidence", "reason"),
     (
-        ({"quote_volume": Decimal(0)}, "quote_volume_domain_invalid"),
-        ({"taker_buy_quote_volume": Decimal("-1")}, "quote_volume_domain_invalid"),
         (
-            {"taker_buy_quote_volume": Decimal("101")},
+            _buy_pressure_evidence(quote_volume=Decimal(0)),
+            "quote_volume_domain_invalid",
+        ),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=Decimal("-1")),
+            "quote_volume_domain_invalid",
+        ),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=Decimal("101")),
             "taker_buy_quote_volume_exceeds_quote_volume",
         ),
-        ({"taker_buy_quote_volume": None}, "quote_volume_evidence_missing_or_non_finite"),
-        ({"high_price": None}, "ohlc_or_previous_close_missing_or_non_finite"),
-        ({"close_price": Decimal("102")}, "ohlc_geometry_invalid"),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=None),
+            "quote_volume_evidence_missing_or_non_finite",
+        ),
+        (
+            _buy_pressure_evidence(high_price=None),
+            "ohlc_or_previous_close_missing_or_non_finite",
+        ),
+        (
+            _buy_pressure_evidence(close_price=Decimal("102")),
+            "ohlc_geometry_invalid",
+        ),
     ),
 )
 def test_buy_pressure_missing_or_invalid_inputs_fail_closed(
-    changes: dict[str, object],
+    evidence: BuyPressureResponseEvidence,
     reason: str,
 ) -> None:
-    result = calculate_buy_pressure_response(_buy_pressure_evidence(**changes))
+    result = calculate_buy_pressure_response(evidence)
 
     assert result.status is BuyPressureStatus.NOT_EVALUABLE
     assert result.reason == reason
@@ -1596,30 +1611,41 @@ def test_buy_pressure_missing_or_invalid_inputs_fail_closed(
 
 
 @pytest.mark.parametrize(
-    ("changes", "reason"),
+    ("evidence", "reason"),
     (
-        ({"feature_available_at": None}, "point_in_time_availability_missing_or_naive"),
         (
-            {"feature_row_as_of": datetime(2026, 3, 16, 10, 5, tzinfo=UTC)},
+            _buy_pressure_evidence(feature_available_at=None),
+            "point_in_time_availability_missing_or_naive",
+        ),
+        (
+            _buy_pressure_evidence(
+                feature_row_as_of=datetime(2026, 3, 16, 10, 5, tzinfo=UTC)
+            ),
             "point_in_time_availability_order_invalid",
         ),
         (
-            {
-                "previous_close_available_at": datetime(
+            _buy_pressure_evidence(
+                previous_close_available_at=datetime(
                     2026, 3, 16, 10, 1, tzinfo=UTC
                 )
-            },
+            ),
             "point_in_time_availability_order_invalid",
         ),
-        ({"instrument_id": ""}, "row_or_instrument_identity_missing"),
-        ({"feature_row_id": ""}, "row_or_instrument_identity_missing"),
+        (
+            _buy_pressure_evidence(instrument_id=""),
+            "row_or_instrument_identity_missing",
+        ),
+        (
+            _buy_pressure_evidence(feature_row_id=""),
+            "row_or_instrument_identity_missing",
+        ),
     ),
 )
 def test_buy_pressure_past_only_timing_and_row_identity_fail_closed(
-    changes: dict[str, object],
+    evidence: BuyPressureResponseEvidence,
     reason: str,
 ) -> None:
-    result = calculate_buy_pressure_response(_buy_pressure_evidence(**changes))
+    result = calculate_buy_pressure_response(evidence)
 
     assert result.status is BuyPressureStatus.NOT_EVALUABLE
     assert result.reason == reason
