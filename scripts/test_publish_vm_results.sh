@@ -187,6 +187,209 @@ ALL_BRANCHES=FAIL
 LOG
 }
 
+write_comparison_pass_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_baseline_w1_failure - main baseline detail
+STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_baseline_w1_failure - same W1 baseline detail
+STAGE_FULL_PYTEST=FAIL
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $main_sha (exit 1)
+FAIL: w1/sample-branch at $w1sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
+write_worker_scoped_evidence_log() {
+  local target="$1" main_sha="$2"
+  local w1sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  cat > "$target" <<LOG
+PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
+===== main =====
+EXPECTED=$main_sha
+ACTUAL=$main_sha
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited W1 baseline
+FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited W2 baseline
+2 failed in 0.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w1/sample-branch =====
+EXPECTED=$w1sha
+ACTUAL=$w1sha
+RUN_STAGE=THRESHOLD_PYTEST COMMAND=pytest tests/test_early_warning_threshold.py
+collected 3 items
+3 passed in 0.01s
+RUN_STAGE_EXIT=THRESHOLD_PYTEST EXIT_CODE=0
+STAGE_THRESHOLD_PYTEST=PASS
+RUN_STAGE=SCORECARD_PYTEST COMMAND=pytest scripts/test_qt_actionability_scorecard.py
+collected 4 items
+1 failed, 3 passed in 0.02s
+RUN_STAGE_EXIT=SCORECARD_PYTEST EXIT_CODE=1
+STAGE_SCORECARD_PYTEST=FAIL
+STAGE_W1_SCOPED_RUFF=PASS
+W1_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/early_warning_threshold.py scripts/qt_actionability_scorecard.py
+W1_SCOPED_RUFF_EXIT_CODE=0
+STAGE_W1_SCOPED_MYPY=PASS
+W1_SCOPED_MYPY_COMMAND=mypy scripts/qt_actionability_scorecard.py
+W1_SCOPED_MYPY_EXIT_CODE=0
+STAGE_W2_SCOPED_RUFF=FAIL
+W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py
+W2_SCOPED_RUFF_EXIT_CODE=1
+STAGE_W1_BASELINE_CAPTURE=PASS
+FULL_PYTEST_WORKER_BASELINE_COMPARISON=PASS
+FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1
+FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=0
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_trading_execution.py::test_known_w1_baseline - inherited baseline
+1 failed in 2.10s
+RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1
+STAGE_FULL_PYTEST=FAIL
+ALL_STAGES=FAIL
+===== w2/sample-branch =====
+EXPECTED=$w2sha
+ACTUAL=$w2sha
+STAGE_W2_SCOPED_RUFF=PASS
+W2_SCOPED_RUFF_COMMAND=ruff check src/crypto_trader/q_t_alert_family.py tests/test_q_t_alert_family.py
+W2_SCOPED_RUFF_EXIT_CODE=0
+STAGE_W2_SCOPED_MYPY=PASS
+W2_SCOPED_MYPY_COMMAND=mypy src/crypto_trader/q_t_alert_family.py
+W2_SCOPED_MYPY_EXIT_CODE=0
+RUN_STAGE=W2_FOCUSED_ALERT_FAMILY COMMAND=pytest tests/test_q_t_alert_family.py
+collected 2 items
+2 passed in 0.01s
+RUN_STAGE_EXIT=W2_FOCUSED_ALERT_FAMILY EXIT_CODE=0
+STAGE_W2_FOCUSED_ALERT_FAMILY=PASS
+RUN_STAGE=W2_FOCUSED_ONSET_OBSERVABILITY COMMAND=pytest tests/test_q_t_onset_observability.py
+collected 3 items
+3 passed in 0.01s
+RUN_STAGE_EXIT=W2_FOCUSED_ONSET_OBSERVABILITY EXIT_CODE=0
+STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS
+RUN_STAGE=W2_FOCUSED_PROBABILITY_CALIBRATION COMMAND=pytest tests/test_q_t_probability_calibration.py
+collected 4 items
+4 passed in 0.01s
+RUN_STAGE_EXIT=W2_FOCUSED_PROBABILITY_CALIBRATION EXIT_CODE=0
+STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS
+RUN_STAGE=W2_FOCUSED_SURGE_EVALUATION COMMAND=pytest tests/test_surge_evaluation.py
+collected 5 items
+5 passed in 0.01s
+RUN_STAGE_EXIT=W2_FOCUSED_SURGE_EVALUATION EXIT_CODE=0
+STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS
+STAGE_W2_BASELINE_CAPTURE=PASS
+W2_MODULE_ALERT_FAMILY_COMMAND=pytest tests/test_q_t_alert_family.py
+W2_MODULE_ALERT_FAMILY_EXIT_CODE=0
+W2_MODULE_ONSET_OBSERVABILITY_COMMAND=pytest tests/test_q_t_onset_observability.py
+W2_MODULE_ONSET_OBSERVABILITY_EXIT_CODE=0
+W2_MODULE_PROBABILITY_CALIBRATION_COMMAND=pytest tests/test_q_t_probability_calibration.py
+W2_MODULE_PROBABILITY_CALIBRATION_EXIT_CODE=0
+W2_MODULE_SURGE_EVALUATION_COMMAND=pytest tests/test_surge_evaluation.py
+W2_MODULE_SURGE_EVALUATION_EXIT_CODE=0
+RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
+FAILED tests/test_q_t_alert_family.py::test_known_w2_baseline - inherited baseline
+1 failed in 2.20s
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+ALL_STAGES=FAIL
+===== Summary =====
+FAIL: main at $main_sha (exit 1)
+FAIL: w1/sample-branch at $w1sha (exit 1)
+FAIL: w2/sample-branch at $w2sha (exit 1)
+ALL_BRANCHES=FAIL
+LOG
+}
+
+
+write_w2_scoped_mypy_diagnostics_log() {
+  local target="$1"
+  local fixture_root="$TMP_ROOT/w2-scoped-runner-output"
+  local repo="$fixture_root/repo" fakebin="$fixture_root/fakebin"
+  local runner_main_sha w2sha runner_exit=0
+  mkdir -p "$repo/scripts" "$repo/src/crypto_trader" "$fakebin"
+  "$REAL_GIT" -C "$repo" init -b main >/dev/null
+  "$REAL_GIT" -C "$repo" config user.name "W2 Scoped Runner Output Test"
+  "$REAL_GIT" -C "$repo" config user.email "w2-runner-output@example.invalid"
+  for source in q_t_alert_family.py q_t_onset_observability.py q_t_probability_calibration.py q_t_scaling.py surge_evaluation.py trading_execution.py unclassified_dependency.py; do
+    printf "# synthetic path placeholder; no W2 implementation is inspected\n" > "$repo/src/crypto_trader/$source"
+  done
+  cat > "$repo/scripts/run_tests.sh" <<'SH'
+#!/usr/bin/env bash
+printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\n"
+printf "collected 1 item\n1 passed in 0.01s\n"
+printf "RUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=0\n"
+printf "STAGE_FULL_PYTEST=PASS\n"
+printf "STAGE_FAILURE_COUNT=0\nALL_STAGES=PASS\n"
+SH
+  chmod +x "$repo/scripts/run_tests.sh"
+  "$REAL_GIT" -C "$repo" add -- scripts/run_tests.sh src
+  "$REAL_GIT" -C "$repo" commit -m "synthetic W2 runner main fixture" >/dev/null
+  runner_main_sha="$("$REAL_GIT" -C "$repo" rev-parse HEAD)"
+  "$REAL_GIT" -C "$repo" update-ref refs/remotes/origin/main "$runner_main_sha"
+  "$REAL_GIT" -C "$repo" switch -c w2/sample-branch >/dev/null
+  printf "W2 branch pin fixture\n" > "$repo/w2-fixture.txt"
+  "$REAL_GIT" -C "$repo" add -- w2-fixture.txt
+  "$REAL_GIT" -C "$repo" commit -m "synthetic W2 runner branch fixture" >/dev/null
+  w2sha="$("$REAL_GIT" -C "$repo" rev-parse HEAD)"
+  cat > "$fakebin/ruff" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+  cat > "$fakebin/mypy" <<'SH'
+#!/usr/bin/env bash
+cat >&2 <<'DIAGNOSTICS'
+src/crypto_trader/q_t_alert_family.py:41: error: W2 scoped alert-family diagnostic [arg-type]
+src/crypto_trader/q_t_probability_calibration.py:72: error: W2 scoped calibration diagnostic [arg-type]
+src/crypto_trader/q_t_scaling.py:93: error: W2 scoped scaling diagnostic [arg-type]
+src/crypto_trader/q_t_onset_observability.py:24: error: SHARED scoped onset diagnostic [arg-type]
+src/crypto_trader/trading_execution.py:20: error: W1 scoped dependency diagnostic [arg-type]
+src/crypto_trader/unclassified_dependency.py:30: error: UNKNOWN scoped dependency diagnostic [arg-type]
+Found 6 errors in 7 files (checked 5 source files)
+DIAGNOSTICS
+exit 1
+SH
+  cat > "$fakebin/pytest" <<'SH'
+#!/usr/bin/env bash
+printf "collected 1 item\n1 passed in 0.01s\n"
+exit 0
+SH
+  chmod +x "$fakebin/ruff" "$fakebin/mypy" "$fakebin/pytest"
+  {
+    printf "PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n"
+    printf "===== main =====\nEXPECTED=%s\nACTUAL=%s\n" "$runner_main_sha" "$runner_main_sha"
+    printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\nRUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1\nSTAGE_FULL_PYTEST=FAIL\nALL_STAGES=FAIL\n"
+    printf "===== w1/sample-branch =====\nEXPECTED=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nACTUAL=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    printf "RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader\nRUN_STAGE_EXIT=FULL_PYTEST EXIT_CODE=1\nSTAGE_FULL_PYTEST=FAIL\nALL_STAGES=FAIL\n"
+    printf "===== w2/sample-branch =====\nEXPECTED=%s\nACTUAL=%s\n" "$w2sha" "$w2sha"
+    printf "RUNNER_OVERRIDE=w2 uses the W2-scoped fail-closed runner for w2/sample-branch.\n"
+    if env PATH="$fakebin:$PATH" REPO_ROOT="$repo" W2_MAIN_SHA="$runner_main_sha" W2_EXPECTED_SHA="$w2sha" bash "$W2_SCOPED_RUNNER"; then
+      runner_exit=0
+    else
+      runner_exit=$?
+    fi
+    printf "FAIL: branch w2/sample-branch at %s (exit %s)\n" "$w2sha" "$runner_exit"
+    printf "===== Summary =====\nALL_BRANCHES=FAIL\n"
+  } > "$target" 2>&1
+  printf "%s\n" "$runner_main_sha" > "$fixture_root/main.sha"
+  printf "%s\n" "$w2sha" > "$fixture_root/w2.sha"
+  [[ "$runner_exit" -eq 1 ]] || fail "W2 scoped runner fixture did not preserve its mypy failure"
+}
+
 run_publisher() {
   local repo="$1" worker="$2" logfile="$3" testexit="$4" mainsha="$5" localbase="$6" out="$7" precheck="${8:-PASS}"
   if ! (
