@@ -97,9 +97,9 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 is merged under collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** exact owner run 20261229T053544Z-1509113 tested current W2 head `af84cc2347637b8df94bb00d029c614c3a33b085` against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** current documentation head is `96943a2289739e0caf8a94bcbd7451e7d96455aa` on main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. The five commits after tested implementation head `af84cc2347637b8df94bb00d029c614c3a33b085` are documentation-only.
 - **Passed W2 gates:** scoped Ruff on nine Python paths; four focused modules separately (20/20, 26/26, 21/21, 103/103 = 170/170); same-run baseline comparison (21 baseline / 0 new).
-- **Outstanding gate:** scoped mypy exits 1. Publisher marks its inventory CAPTURED but reports zero diagnostics/paths/counts; the scoped-mypy count line is polluted with pytest-like totals and the diagnostic block contains pytest material, not mypy errors. This remains a publisher-capture defect; do not guess source fixes.
+- **Outstanding gate:** the exact-head owner run on `af84cc2...` has scoped mypy exit 1. Publisher marks its inventory CAPTURED but reports zero diagnostics/paths/counts; the scoped-mypy count line is polluted with pytest-like totals and the diagnostic block contains pytest material, not mypy errors. This remains a publisher-capture defect; do not guess source fixes.
 - **Repository state:** repository Ruff (18 findings), repository mypy (31 errors) and full pytest (1,120 passed / 53 failed / 1 skipped) remain FAIL. #514 is not accepted.
 - **Baseline inventory:** docs/research/w2_514_baseline_failure_inventory.md records 21 historical W2 failure names and provenance; comparison output is aggregate-only, not per-node main-side proof.
 - **Next gate:** W1 inspects retained raw VM log and fixes actual-stage mypy capture/count association; then publish a fresh Result 2 inventory. W2 will fix only diagnostics proven W2-owned. Shared onset remains SHARED.
