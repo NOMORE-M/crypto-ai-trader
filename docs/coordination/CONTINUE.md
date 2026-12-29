@@ -1,6 +1,6 @@
 # CONTINUE.md — canonical repository state
 
-Last reconciled: 30 December 2026, 09:06 AEDT  
+Last reconciled: 30 December 2026, 09:08 AEDT  
 Repository: `NOMORE-M/crypto-ai-trader`  
 Authority: this file on `main`, together with `AGENTS.md`. Read live refs from GitHub; never use a chat transcript or an archived snapshot as current state.
 
@@ -29,10 +29,10 @@ This freeze supersedes all historical numbered work queues and old comments that
 
 | Workstream | Issue / PR | Branch | Current PR head | Latest owner report | Current disposition |
 |---|---|---|---|---|---|
-| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`; behind current documentation-only main) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`; latest commit is documentation-only main sync; behind current documentation-only main) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`; last compare: 318 ahead / 10 behind main `01f511a...`) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`; latest commit is documentation-only main sync; last compare: 172 ahead / 9 behind main `01f511a...`) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
 
-Main was `0f169451e9dbe93c354e0b60141a85cd6fbc666d` before this ledger update. At that comparison W1 was 318 ahead / 8 behind and W2 was 172 ahead / 7 behind; both PRs reported mergeable=false. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. The newer main commits are coordination/archive/readme changes only. Both worker branches are behind current main; **do not sync them during the freeze**. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
+The last branch comparison before this ledger edit used main `01f511aec8b72e0eb66042d35aef0f8527ae027f`: W1 was 318 ahead / 10 behind; W2 was 172 ahead / 9 behind; both PRs reported mergeable=false. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. The newer main commits are coordination/archive/readme changes only. Both worker branches are behind main; **do not sync them during the freeze**. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
 
 ### W1 evidence boundary
 
