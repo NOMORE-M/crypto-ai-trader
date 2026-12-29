@@ -97,15 +97,17 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1. No market-data use, fitting, candidate/threshold selection, model promotion, trading, testnet or live activity.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 PR head (docs tip):** `fe8c6b9bebe42799f6679c38b5e09dceb23b763a`; **publisher/harness code fix:** `c63768e213204fccd69d1692bd5d6a9730c1248a`.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Latest W1 harness commit:** `4d9a2d0abe2af35abb1cacb914fa35bb4d655fc6` (test-only fixture correction).
 - **Latest W1 owner report:** Result 1 run `20261229T095113Z-1715344` (09:51:13 UTC) is PRECHECK-only FAIL: `PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=FAIL:exit_code:1`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. No W1/W2 project branch stages ran. All other listed syntax, fail-closed and W2-runner prechecks passed.
-- **Publisher harness status:** commit `c63768e213204fccd69d1692bd5d6a9730c1248a` added the missing W2 publisher invocation to the cross-lane fixture. However, the subsequent 09:51 owner run still fails at the publisher harness stage. Therefore that insertion was not the complete fix; do not claim the harness passes or infer the remaining failure from the published summary.
-- **Required diagnostic:** Section 5 retained the precise command, exit and stdout/stderr in `/tmp/vm_publisher_precheck.details.log`. Read only the `PRECHECK_STAGE=PUBLISHER_HARNESS` block before making another source change or rerunning Section 5.
-- **W2 handoff:** W2's read-only import provenance work is complete (W2 PR comment `8180312875`). No W2 source or Result 2 inspection/edit was done by W1.
+- **Harness root cause:** the mypy-reduction fixture searched the entire append-only Result 1 report for the generic text `W1 Binance mypy detail`. An earlier fixture had correctly written that same text, so the later negative assertion failed on historical report content rather than current reduction output.
+- **Harness correction:** commit `4d9a2d0abe2af35abb1cacb914fa35bb4d655fc6` gives the main-only reduction diagnostic a unique marker and checks that marker is absent. Publisher behavior is unchanged. Static GitHub read-back only; no `bash -n` or harness PASS is claimed.
+- **Next validation:** one combined, no-merge Section 5 run at current exact refs after this candidate correction. Do not treat the prior PRECHECK-only run as W1/W2 project-code validation.
+- **W2 handoff:** W2's read-only import provenance work is complete (W2 PR comment `8180312875`). W1 has not read Result 2 or W2 source/docs.
 - **Last W1 project-code owner evidence:** Result 1 run `20261229T081039Z-1682703`, exact at tested code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`: threshold 42/42, scorecard 42/42, quote-pilot 19/19 and same-run 53-baseline/0-new W1 comparison passed. It predates the current publisher/harness changes.
 - **Global required stages remain FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
 - **Mypy policy:** zero branch-only W1 signatures can pass the no-new comparator only with complete command/exit/status/ref proof; four unverified main-only signatures keep overall resolution at NEEDS_REVIEW. Incomplete evidence is NOT_AVAILABLE.
 - **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED. #522, #486 and #517 remain queued. No merge, branch cleanup, W2/shared source edits or downstream work.
+
 ## Worker 2 status — surge timing and point-in-time evaluation
 
 <!-- W2-STATUS -->
