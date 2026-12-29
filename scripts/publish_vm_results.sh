@@ -55,7 +55,9 @@ declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() STAGE_STATUS=() FAILCOUNT=() 
 declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
 declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_COLLECTED_EXPLICIT=() RUN_SUMMARY_SEEN=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
 declare -A W2_MYPY_DIAG_COUNTS=() W2_MYPY_DIAG_PATH_COUNTS=() MYPY_W1_SIGNATURE_SET=()
-declare -a W2_MYPY_DIAG_PATH_KEYS=() RUN_KEYS=()
+declare -A W1_CROSS_W2_MYPY_COUNTS=() W1_CROSS_W2_MYPY_PATH_COUNTS=() W1_CROSS_W2_MYPY_STAGE_STATUS=()
+declare -A W1_MYPY_MAIN_ONLY_PATH_COUNTS=()
+declare -a W2_MYPY_DIAG_PATH_KEYS=() W1_CROSS_W2_MYPY_PATH_KEYS=() W1_CROSS_W2_MYPY_LINES=() RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
 safe_line() {
@@ -145,7 +147,14 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     stage_name="${BASH_REMATCH[1]#STAGE_}"
     stage_status="${BASH_REMATCH[2]}"
     case "$stage_name" in
-      W1_*|W2_*) [[ "$stage_name" == "$WORKER"_* ]] || { ACTIVE=""; continue; } ;;
+      W1_*|W2_*)
+        if [[ "$WORKER" == "W1" && "$stage_name" == "W2_SCOPED_MYPY" && "$CURRENT" == w2/* ]]; then
+          W1_CROSS_W2_MYPY_STAGE_STATUS["$CURRENT"]="$stage_status"
+          ACTIVE=""
+          continue
+        fi
+        [[ "$stage_name" == "$WORKER"_* ]] || { ACTIVE=""; continue; }
+        ;;
     esac
     STAGE_STATUS["$CURRENT::$stage_name"]="$stage_status"
     STAGEOUT["$CURRENT"]+="$line"$'\n'
@@ -194,19 +203,32 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       if [[ -z "${RUN_COLLECTED[$run_key]:-}" ]]; then RUN_COLLECTED["$run_key"]="$summary_total"; fi
     fi
     diagnostic_path="$(diagnostic_path_from_line "$line")"
-    # During a W1 publication, collect exact W1-owned global mypy signatures
-    # from both main and the selected W1 branch. Only aggregate counts leave
-    # this parser; neither main diagnostics nor other-lane diagnostics are
-    # written into Result 1.
+    # Collect W1-owned global MYPY signatures from main and selected W1 branch.
     if [[ "$WORKER" == "W1" && "$ACTIVE" == "MYPY" &&
           "$line" =~ ^[^[:space:]:]+\.py:[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
       if [[ -n "$diagnostic_path" && "$(diagnostic_path_owner "$diagnostic_path")" == "W1" ]]; then
         MYPY_W1_SIGNATURE_SET["$CURRENT::$line"]=1
       fi
     fi
-    # Record ownership metadata only in Result 2 and only for the exact W2_SCOPED_MYPY command.
-    # Shared diagnostics are represented by counts/path inventory, never by their message text.
-    # Unexpected W1-owned lines are counted without exposing their paths or details.
+    # W2 scoped mypy can import W1 modules. Give only W1-owned diagnostic
+    # text to Result 1. W2, SHARED and UNKNOWN diagnostic text stays out.
+    if [[ "$WORKER" == "W1" && "$ACTIVE" == "W2_SCOPED_MYPY" && "$CURRENT" == w2/* &&
+          "$line" =~ ^[^[:space:]:]+\.py:[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
+      cross_owner="UNKNOWN"
+      if [[ -n "$diagnostic_path" ]]; then cross_owner="$(diagnostic_path_owner "$diagnostic_path")"; fi
+      case "$cross_owner" in W1|W2|SHARED|UNKNOWN) ;; *) cross_owner="UNKNOWN" ;; esac
+      cross_key="$CURRENT::W2_SCOPED_MYPY::$cross_owner"
+      W1_CROSS_W2_MYPY_COUNTS["$cross_key"]=$(( ${W1_CROSS_W2_MYPY_COUNTS[$cross_key]:-0} + 1 ))
+      cross_total_key="$CURRENT::W2_SCOPED_MYPY::TOTAL"
+      W1_CROSS_W2_MYPY_COUNTS["$cross_total_key"]=$(( ${W1_CROSS_W2_MYPY_COUNTS[$cross_total_key]:-0} + 1 ))
+      if [[ "$cross_owner" == "W1" ]]; then
+        cross_path_key="$CURRENT::W2_SCOPED_MYPY::W1::$diagnostic_path"
+        if [[ -z "${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]+present}" ]]; then W1_CROSS_W2_MYPY_PATH_KEYS+=("$cross_path_key"); fi
+        W1_CROSS_W2_MYPY_PATH_COUNTS["$cross_path_key"]=$(( ${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]:-0} + 1 ))
+        W1_CROSS_W2_MYPY_LINES+=("$(safe_line "$line")")
+      fi
+    fi
+    # The W2 publisher retains its separate W2-only inventory and message policy.
     if [[ "$WORKER" == "W2" && "$ACTIVE" == "W2_SCOPED_MYPY" &&
           "$line" =~ ^[^[:space:]:]+\.py:[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
       diagnostic_owner="UNKNOWN"
@@ -316,22 +338,31 @@ if [[ "$SELECTED" != "RUN_NOT_STARTED" &&
   fi
 fi
 
-# Compare the exact W1-owned global mypy diagnostic signatures from this same
-# invocation's main and selected-branch runs. A signature is its source
-# path, line/optional column, and full error message. Require exact refs,
-# completed MYPY stages, and identical commands on both refs.
+# Compare W1-owned global MYPY signatures as a no-new-signatures regression check.
+# Main-only signatures are absent from branch output; their source attribution
+# is explicitly NEEDS_REVIEW rather than being guessed from set subtraction.
+# Require matching commands, completed command exits/stage statuses and exact refs.
+W1_MYPY_SIGNATURE_POLICY="no_new_branch_signatures"
 W1_MYPY_SIGNATURE_COMPARISON="NOT_AVAILABLE"
+W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS="NOT_AVAILABLE"
 W1_MYPY_MAIN_SIGNATURE_COUNT="unknown"
 W1_MYPY_BRANCH_SIGNATURE_COUNT="unknown"
 W1_MYPY_COMMON_SIGNATURE_COUNT="unknown"
 W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT="unknown"
 W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT="unknown"
+declare -A W1_MYPY_MAIN_ONLY_PATH_COUNTS=()
 if [[ "$WORKER" == "W1" && "$SELECTED" != "RUN_NOT_STARTED" ]]; then
   main_mypy_key="main::MYPY"
   branch_mypy_key="$SELECTED::MYPY"
   if [[ -n "${RUN_COMMAND[$main_mypy_key]:-}" &&
         -n "${RUN_COMMAND[$branch_mypy_key]:-}" &&
+        "${RUN_COMMAND[$main_mypy_key]}" != "not_recorded" &&
+        "${RUN_COMMAND[$branch_mypy_key]}" != "not_recorded" &&
         "${RUN_COMMAND[$main_mypy_key]}" == "${RUN_COMMAND[$branch_mypy_key]}" &&
+        -n "${RUN_EXIT[$main_mypy_key]:-}" &&
+        -n "${RUN_EXIT[$branch_mypy_key]:-}" &&
+        "${RUN_EXIT[$main_mypy_key]}" =~ ^[0-9]+$ &&
+        "${RUN_EXIT[$branch_mypy_key]}" =~ ^[0-9]+$ &&
         "${STAGE_STATUS[$main_mypy_key]:-}" =~ ^(PASS|FAIL)$ &&
         "${STAGE_STATUS[$branch_mypy_key]:-}" =~ ^(PASS|FAIL)$ &&
         "${EXPECTED[main]:-}" =~ ^[0-9a-fA-F]{40}$ &&
@@ -355,15 +386,58 @@ if [[ "$WORKER" == "W1" && "$SELECTED" != "RUN_NOT_STARTED" ]]; then
     for signature in "${!MAIN_W1_MYPY_SIGNATURES[@]}"; do
       if [[ -n "${BRANCH_W1_MYPY_SIGNATURES[$signature]:-}" ]]; then
         W1_MYPY_COMMON_SIGNATURE_COUNT=$((W1_MYPY_COMMON_SIGNATURE_COUNT + 1))
+      else
+        signature_path="${signature%%:*}"
+        W1_MYPY_MAIN_ONLY_PATH_COUNTS["$signature_path"]=$(( ${W1_MYPY_MAIN_ONLY_PATH_COUNTS[$signature_path]:-0} + 1 ))
       fi
     done
     W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=$((W1_MYPY_MAIN_SIGNATURE_COUNT - W1_MYPY_COMMON_SIGNATURE_COUNT))
     W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=$((W1_MYPY_BRANCH_SIGNATURE_COUNT - W1_MYPY_COMMON_SIGNATURE_COUNT))
-    if [[ "$W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT" -eq 0 && "$W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT" -eq 0 ]]; then
-      W1_MYPY_SIGNATURE_COMPARISON="PASS"
-    else
-      W1_MYPY_SIGNATURE_COMPARISON="FAIL"
-    fi
+    if [[ "$W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT" -eq 0 ]]; then W1_MYPY_SIGNATURE_COMPARISON="PASS"; else W1_MYPY_SIGNATURE_COMPARISON="FAIL"; fi
+    if [[ "$W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT" -eq 0 ]]; then W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS="NONE"; else W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS="NEEDS_REVIEW"; fi
+  fi
+fi
+
+# Inventory the W2 scoped-mypy output for W1 publication only when its exact
+# branch refs and the command exit plus stage status prove the stage ran.
+W1_CROSS_W2_MYPY_INVENTORY_STATUS="NOT_AVAILABLE"
+W1_CROSS_W2_MYPY_TOTAL_COUNT="unknown"
+W1_CROSS_W2_MYPY_W1_OWNED_COUNT="unknown"
+W1_CROSS_W2_MYPY_W2_OWNED_COUNT="unknown"
+W1_CROSS_W2_MYPY_SHARED_COUNT="unknown"
+W1_CROSS_W2_MYPY_UNKNOWN_COUNT="unknown"
+W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES=()
+W1_CROSS_W2_MYPY_PATH_ROWS=()
+if [[ "$WORKER" == "W1" ]]; then
+  W2_BRANCH_COUNT=0 W2_SELECTED_FOR_W1=""
+  for candidate_branch in "${BRANCHES[@]}"; do
+    if [[ "$candidate_branch" == w2/* ]]; then W2_BRANCH_COUNT=$((W2_BRANCH_COUNT + 1)); W2_SELECTED_FOR_W1="$candidate_branch"; fi
+  done
+  cross_w2_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY"
+  if [[ "$W2_BRANCH_COUNT" -eq 1 && -n "${RUN_COMMAND[$cross_w2_key]:-}" && -n "${RUN_EXIT[$cross_w2_key]:-}" &&
+        "${RUN_EXIT[$cross_w2_key]}" =~ ^[0-9]+$ &&
+        "${W1_CROSS_W2_MYPY_STAGE_STATUS[$W2_SELECTED_FOR_W1]:-}" =~ ^(PASS|FAIL)$ &&
+        "${EXPECTED[$W2_SELECTED_FOR_W1]:-}" =~ ^[0-9a-fA-F]{40}$ &&
+        "${EXPECTED[$W2_SELECTED_FOR_W1]}" == "${ACTUAL[$W2_SELECTED_FOR_W1]:-}" &&
+        "${FINALSHA[$W2_SELECTED_FOR_W1]:-}" == "${ACTUAL[$W2_SELECTED_FOR_W1]:-}" ]]; then
+    W1_CROSS_W2_MYPY_INVENTORY_STATUS="CAPTURED"
+    cross_total_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::TOTAL"
+    cross_w1_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W1"
+    cross_w2_owned_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W2"
+    cross_shared_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::SHARED"
+    cross_unknown_key="$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::UNKNOWN"
+    W1_CROSS_W2_MYPY_TOTAL_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_total_key]:-0}"
+    W1_CROSS_W2_MYPY_W1_OWNED_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_w1_key]:-0}"
+    W1_CROSS_W2_MYPY_W2_OWNED_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_w2_owned_key]:-0}"
+    W1_CROSS_W2_MYPY_SHARED_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_shared_key]:-0}"
+    W1_CROSS_W2_MYPY_UNKNOWN_COUNT="${W1_CROSS_W2_MYPY_COUNTS[$cross_unknown_key]:-0}"
+    W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES=("${W1_CROSS_W2_MYPY_LINES[@]}")
+    for cross_path_key in "${W1_CROSS_W2_MYPY_PATH_KEYS[@]}"; do
+      [[ "$cross_path_key" == "$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W1::"* ]] || continue
+      cross_path="${cross_path_key#"$W2_SELECTED_FOR_W1::W2_SCOPED_MYPY::W1::"}"
+      cross_count="${W1_CROSS_W2_MYPY_PATH_COUNTS[$cross_path_key]}"
+      W1_CROSS_W2_MYPY_PATH_ROWS+=("$cross_path OWNER=W1 COUNT=$cross_count")
+    done
   fi
 fi
 
@@ -459,13 +533,31 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   done
   printf 'STAGE_EXECUTION_EVIDENCE_END\n'
   if [[ "$WORKER" == "W1" ]]; then
-    printf 'W1_MYPY_SIGNATURE_POLICY=exact_path_line_column_error_message\n'
+    printf 'W1_MYPY_SIGNATURE_POLICY=%s\n' "$W1_MYPY_SIGNATURE_POLICY"
     printf 'W1_MYPY_SIGNATURE_COMPARISON=%s\n' "$W1_MYPY_SIGNATURE_COMPARISON"
+    printf 'W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS=%s\n' "$W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS"
     printf 'W1_MYPY_MAIN_SIGNATURE_COUNT=%s\n' "$W1_MYPY_MAIN_SIGNATURE_COUNT"
     printf 'W1_MYPY_BRANCH_SIGNATURE_COUNT=%s\n' "$W1_MYPY_BRANCH_SIGNATURE_COUNT"
     printf 'W1_MYPY_COMMON_SIGNATURE_COUNT=%s\n' "$W1_MYPY_COMMON_SIGNATURE_COUNT"
     printf 'W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=%s\n' "$W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT"
     printf 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=%s\n' "$W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT"
+    printf 'W1_MYPY_MAIN_ONLY_PATHS_BEGIN\n'
+    for only_path in $(printf '%s\n' "${!W1_MYPY_MAIN_ONLY_PATH_COUNTS[@]}" | LC_ALL=C sort); do
+      printf 'W1_MYPY_MAIN_ONLY_PATH=%s COUNT=%s\n' "$only_path" "${W1_MYPY_MAIN_ONLY_PATH_COUNTS[$only_path]}"
+    done
+    printf 'W1_MYPY_MAIN_ONLY_PATHS_END\n'
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_INVENTORY_STATUS=%s\n' "$W1_CROSS_W2_MYPY_INVENTORY_STATUS"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=%s\n' "$W1_CROSS_W2_MYPY_TOTAL_COUNT"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_OWNED_COUNT=%s\n' "$W1_CROSS_W2_MYPY_W1_OWNED_COUNT"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W2_OWNED_COUNT=%s\n' "$W1_CROSS_W2_MYPY_W2_OWNED_COUNT"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_SHARED_COUNT=%s\n' "$W1_CROSS_W2_MYPY_SHARED_COUNT"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_UNKNOWN_COUNT=%s\n' "$W1_CROSS_W2_MYPY_UNKNOWN_COUNT"
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATHS_BEGIN\n'
+    for cross_row in "${W1_CROSS_W2_MYPY_PATH_ROWS[@]}"; do printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATH=%s\n' "$cross_row"; done
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_PATHS_END\n'
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_DIAGNOSTICS_BEGIN\n'
+    for cross_line in "${W1_CROSS_W2_MYPY_DIAGNOSTIC_LINES[@]}"; do printf '%s\n' "$cross_line"; done
+    printf 'CROSS_LANE_W2_SCOPED_MYPY_W1_DIAGNOSTICS_END\n'
   fi
   if [[ "$WORKER" == "W2" ]]; then
     w2_mypy_key="$SELECTED::W2_SCOPED_MYPY"
