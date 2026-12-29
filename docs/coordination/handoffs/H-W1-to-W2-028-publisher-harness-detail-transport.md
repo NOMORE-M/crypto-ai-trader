@@ -46,3 +46,11 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - An isolated Bash check confirms fallback marker emission and preserves a non-zero exit status. It is not a publisher-harness PASS.
 - Rerun the current Section 5 owner block. W1 consumes Result 1 only; no W2 source or Result 2 inspection is requested.
 
+
+## Follow-up from the 12:59 UTC owner precheck and harness repair
+
+- W1 Result 1 run `20261229T125952Z-1731437` records publisher harness precheck FAIL, `CASE:bootstrap:LINE:0`, VM exit 126 and `BRANCH=RUN_NOT_STARTED`. No W1 project tests ran.
+- Investigation found the W1 harness's marker assertion line had been malformed and the later helper-test block had been appended after the final PASS marker, duplicating the rest of the script and leaving the initial marker check invalid.
+- Commit `9b2e7236c204b82351dd9e3dae63657cc5333d65` rebuilds the harness from the last intact publisher-harness version and reapplies direct, helper, ERR-trap and EXIT-fallback marker self-tests in the correct pre-fixture location. GitHub read-back confirms one 1,276-line script, no malformed first marker check and one definition of each fixture helper.
+- These are source-integrity checks, not execution. Rerun the current Section 5 owner command; the full candidate publisher harness must pass before VMware starts. W1 consumes Result 1 only.
+

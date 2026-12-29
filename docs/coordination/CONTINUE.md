@@ -283,3 +283,15 @@ This W1 checkpoint supersedes earlier W1 branch and owner-precheck snapshots in 
 - Next gate: run the exact current `AGENTS.md` Section 5 block at live refs. The entire publisher harness, including the abnormal-exit self-test, must pass before VMware starts. Then inspect W1 Result 1 only, verify exact current W1 head SHA, focused W1 checks and same-run baseline proof.
 - No market rows, candidate threshold selection, features/indicators, model fitting/training, validation/test reopening, testnet, live activity or branch cleanup.
 
+## 12. W1 current checkpoint — 29 December 2026, 13:00 UTC
+
+This supersedes earlier W1 refs and owner-precheck snapshots in sections 8–11. It uses only W1 `VM Result 1.txt`.
+
+- Main: `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+- W1 latest publisher-harness head: `9b2e7236c204b82351dd9e3dae63657cc5333d65`. PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
+- W2 ref used in the prior owner invocation: `73f49ba6e1c20229715ce48628cdb3749d17e9c4`. W1 has not inspected Result 2 or W2 implementation.
+- Latest W1 Result 1 run `20261229T125952Z-1731437`, blob `fadfec30e800dde342701018b8f870c3c2d46abe`: publisher harness precheck failed; transported marker `CASE:bootstrap:LINE:0`; VM exit 126 / `BRANCH=RUN_NOT_STARTED`; no W1 project-stage validation or baseline capture ran.
+- Root cause was a corrupted W1 harness file: its marker smoke-check had lost the report-path/assertion tail, while a helper-test edit had appended a duplicate test-script segment after the final PASS line. Commit `9b2e7236c204b82351dd9e3dae63657cc5333d65` restores the last intact harness base and cleanly reapplies marker handling. GitHub read-back verifies one 1,276-line harness body, a single fixture/helper declaration set, one final PASS line, no malformed marker line, and direct/helper/ERR/EXIT self-tests before publisher fixtures.
+- No `bash -n`, actual publisher harness PASS or VMware result is claimed for this commit. Next gate: current Section 5 prechecks; VMware starts only if all pass. Then W1 reads Result 1 only and evaluates exact-head W1 tests plus same-run baseline proof.
+- No market rows, candidate selection, features/indicators, training, validation/test reopening, testnet, live activity or cleanup.
+
