@@ -96,17 +96,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1. No market-data use, fitting, candidate/threshold selection, model promotion, trading, testnet or live activity.
-- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Current W1 harness/test-fixture commit:** `18bd3c723e65b60379a017ea76fdffdc554ca840`.
-- **Latest owner Section 5 attempt:** 29 December 2026, local log run `20261229T102020Z-1716558`; prechecks stopped before VMware (`VM_TEST_EXIT=126`, `SHELL_CHECK_STATUS=FAIL`). Syntax checks and the fail-closed harness passed, but the publisher harness used a stale candidate copy (candidate blob `2f2497d...` vs current remote `69c40b2...`). No W1/W2 project branch stages ran.
-- **Fresh exact-source harness:** extracting the exact remote harness blob `69c40b2c37f62591f60f180b1eefb72b3dec6a95` removed the stale-copy mismatch but exposed a second test-fixture inconsistency: the W2 publisher assertions expected W2-owned Ruff/mypy diagnostics and three new W2 pytest failures, while the synthetic W2 branch contained only an UNKNOWN-path placeholder failure. The publisher correctly omitted that unknown diagnostic.
-- **Harness correction:** commit `18bd3c723e65b60379a017ea76fdffdc554ca840` updates only `scripts/test_publish_vm_results.sh` so the W2 fixture models its asserted W2-owned diagnostics and baseline comparison. Static GitHub read-back only; this new commit has not yet had a fresh harness execution.
-- **Next validation:** fetch the current W1 branch and run the fresh isolated publisher harness once. Do not run combined Section 5 until that harness passes. No W1/W2 project-code validation is claimed from the 10:20 attempt.
-- **W2 handoff:** W2's read-only import provenance work is complete (W2 PR comment `8180312875`). W1 has not read Result 2 or W2 source/docs.
-- **Last W1 project-code owner evidence:** Result 1 run `20261229T081039Z-1682703`, exact at tested code SHA `0d6b6e7b2d468c6a187457bd0a4717818552ed1b`: threshold 42/42, scorecard 42/42, quote-pilot 19/19 and same-run 53-baseline/0-new W1 comparison passed. It predates the current publisher/harness changes.
-- **Global required stages remain FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
-- **Mypy policy:** zero branch-only W1 signatures can pass the no-new comparator only with complete command/exit/status/ref proof; four unverified main-only signatures keep overall resolution at NEEDS_REVIEW. Incomplete evidence is NOT_AVAILABLE.
-- **Disposition:** #521 OPEN / DRAFT / NOT ACCEPTED. #522, #486 and #517 remain queued. No merge, branch cleanup, W2/shared source edits or downstream work.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED:** synthetic-only warning/actionability scorecard and threshold repairs. No market-row inspection, indicator changes, fitting, candidate/threshold selection, validation/test use, model promotion, trading, testnet or live activity.
+- **Main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **W1 harness fixture correction:** commit `b4d2c280880a592f5a2f40430e7778900818ea38`; harness blob `74e8aa100ce9fc08ae63eec0415d87f49da8a289`.
+- **Latest fresh harness attempt:** exact pre-fix harness blob `fb3994857b81df86a8e05fc9c9b7023c171f94f4` exited 1 at the local-log assertion for “SHARED onset mypy detail”. The two fixture diagnostics now use that marker; explicit W1/W2 report-negative assertions remain. GitHub read-back verifies the correction; no post-fix shell execution is claimed.
+- **Local execution limitation:** this runtime has no repository checkout and `git ls-remote https://github.com/NOMORE-M/crypto-ai-trader.git HEAD` exited 128 because github.com could not be resolved. Candidate `bash -n` and publisher harness commands are therefore NOT_RUN here.
+- **Latest W1 owner report:** `20261229T095113Z-1715344` in `vm-results:VM Result 1.txt` is PRECHECK FAIL / VM exit 126 / `BRANCH=RUN_NOT_STARTED`; expected/actual SHA are not reported and no project branch stages ran. Reject this as acceptance evidence.
+- **Previous W1 project-code evidence:** run `20261229T081039Z-1682703` tested `0d6b6e7b2d468c6a187457bd0a4717818552ed1b` (threshold 42/42, scorecard 42/42, quote-pilot 19/19, same-run 53 baseline / 0 new W1 failures). Historical only; it does not test the current head.
+- **Repository-wide status remains FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. No repository-green claim.
+- **Next gate:** execute candidate publisher / fail-closed prechecks on the corrected exact harness; only after PASS, run one combined Section 5 `--no-merge` batch at exact current refs and consume only Result 1. #486 and #517 remain queued behind #487 acceptance.
+- **Disposition:** keep #521 OPEN / DRAFT / NOT ACCEPTED. No merge, cleanup, W2/shared source edit or downstream work.
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
