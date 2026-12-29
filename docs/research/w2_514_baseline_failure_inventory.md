@@ -64,3 +64,10 @@ Earliest tracked file commit: aebb4601b3bcb3efd3f6557ace7ee7c978119722, PR #306,
 ## Scope decision
 
 All 21 nodes belong to the #514 W2 repair inventory. The latest same-run owner comparison reports 21 baseline names and zero new W2 names; no broader legacy remediation is inferred from the repository-wide 53-failure total. Preserve the frozen Q_t schema, four-state outcome simplex, actual forecast-availability timestamps, STOP_FIRST precedence, conservative interval lower-bound timing, tau-overlap censoring, physical q_episode_id identity and UNKNOWN distinctions.
+
+## Latest exact-head validation addendum — 29 December 2026
+
+- Owner run `20261229T053544Z-1509113` tested exact current W2 head `af84cc2347637b8df94bb00d029c614c3a33b085` against main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`.
+- Focused W2 modules passed 170/170, scoped Ruff passed, and same-run baseline comparison remained 21 baseline / 0 new.
+- Scoped W2 mypy exited 1. The publisher marked its inventory CAPTURED but reported total=0, W2-owned=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=0, with no path rows. Its scoped-mypy count line contains pytest-like totals and the diagnostic block contains pytest traceback/coverage material rather than mypy path:line:error entries.
+- This is a report-capture limitation, not evidence that the baseline list changed or that mypy passed. The report does not expose the current 21 per-node main-side failure set, and no new per-node comparison is claimed.
