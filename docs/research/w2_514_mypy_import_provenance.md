@@ -6,15 +6,16 @@
 
 ## Exact owner evidence and code boundary
 
-W2 consumed only `vm-results:VM Result 2.txt`. Run `20261229T140808Z-1780349` at `2026-12-29T14:08:08Z` tested branch `w2/qt-evaluator-post-collection-fixes-20261228` at exact `EXPECTED_SHA=ACTUAL_SHA=73f49ba6e1c20229715ce48628cdb3749d17e9c4`, with invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`.
+W2 consumed only `vm-results:VM Result 2.txt`. Latest run `20261229T170213Z-1823028` at `2026-12-29T17:02:13Z` tested branch `w2/qt-evaluator-post-collection-fixes-20261228` at exact `EXPECTED_SHA=ACTUAL_SHA=fc35aa77778c0347c009d92de4bd750593b234de`, with invocation main `3de94755c0a3a64038a2a8a507d84f04809083a4`. The W2 branch has since received documentation-only handoffs/status updates; no source/test paths changed after this tested code SHA.
 
 - W2 scoped Ruff: PASS across the nine scoped source/test paths.
 - Focused W2 tests: alert family 20/20; onset observability 26/26; probability calibration 21/21; surge evaluation 103/103 (170/170).
 - Same-run W2 failure-name baseline: 21 existing / 0 new, PASS.
 - Original normal five-root scoped mypy: exit 1, four diagnostics. Publisher inventory: total 4, W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Result 2 intentionally withholds foreign diagnostic paths and messages.
-- Repository Ruff 18 findings, global mypy 31 errors, full pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped: all remain FAIL.
+- Repository Ruff 18 findings, global mypy 31 errors, full pytest 1,181 collected / 1,127 passed / 53 failed / 1 skipped: all remain FAIL.
+- The prior Result 2 run `20261229T140808Z-1780349` tested older W2 code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4`; the 17:02 run supersedes it for current code-stage evidence.
 
-The current W2 branch has since been synced to main by documentation-only merge `e747a22aa1d6cb5bc3d70a7a120571bb46e98459`; its first parent is the previously tested W2 head and second parent is main `b983fd6d910f807a2597c0ccebe420fd0c6d393f`. This merge changes the shared continuation ledger only; it does not rerun project code.
+The W2 branch incorporated main `3de94755c0a3a64038a2a8a507d84f04809083a4` in documentation-only merge `af082b0337b61ccfec92b404deed737bf0e5c7ae`; the earlier documentation-only sync merge `e747a22aa1d6cb5bc3d70a7a120571bb46e98459` incorporated main `b983fd6d910f807a2597c0ccebe420fd0c6d393f`. Neither merge changed project source/test code.
 
 ## Original five-root command — retain as a required normal-mode result
 
