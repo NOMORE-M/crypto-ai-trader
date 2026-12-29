@@ -109,9 +109,13 @@ write_scoped_log() {
   local w2sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   local main_w1_execution_signature="W1 execution mypy detail"
   local branch_w1_binance_line="src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail"
+  local main_w1_binance_detail="W1 Binance mypy detail"
   local branch_mypy_command="mypy" main_mypy_exit="RUN_STAGE_EXIT=MYPY EXIT_CODE=1" main_mypy_detail="STAGE_MYPY_DETAIL=exit_code:1" branch_expected="$w1sha"
   if [[ "$mode" == "mismatch" ]]; then main_w1_execution_signature="W1 main-only execution mypy detail"; fi
-  if [[ "$mode" == "reduction" ]]; then branch_w1_binance_line=""; fi
+  if [[ "$mode" == "reduction" ]]; then
+    branch_w1_binance_line=""
+    main_w1_binance_detail="W1 main-only Binance mypy detail"
+  fi
   if [[ "$mode" == "interrupted" ]]; then main_mypy_exit=""; main_mypy_detail=""; fi
   if [[ "$mode" == "exit-127" ]]; then main_mypy_exit="RUN_STAGE_EXIT=MYPY EXIT_CODE=127"; main_mypy_detail="STAGE_MYPY_DETAIL=exit_code:127"; fi
   if [[ "$mode" == "command-mismatch" ]]; then branch_mypy_command="mypy --strict"; fi
@@ -123,7 +127,7 @@ EXPECTED=$main_sha
 ACTUAL=$main_sha
 RUN_STAGE=MYPY COMMAND=mypy
 src/crypto_trader/trading_execution.py:20: error: $main_w1_execution_signature
-src/crypto_trader/exchanges/binance/spot.py:21: error: W1 Binance mypy detail
+src/crypto_trader/exchanges/binance/spot.py:21: error: $main_w1_binance_detail
 src/crypto_trader/q_t_alert_family.py:30: error: W2-only mypy path filter fixture
 src/crypto_trader/q_t_onset_observability.py:31: error: SHARED-only mypy path filter fixture
 src/crypto_trader/unclassified_dependency.py:32: error: UNKNOWN-only mypy path filter fixture
@@ -532,7 +536,8 @@ contains "$W1_REPORT" 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=1'
 not_contains "$W1_REPORT" 'W1 main-only execution mypy detail'
 
 # Main-only reductions with zero branch-only signatures are a no-new PASS;
-# their source-level attribution remains explicitly NEEDS_REVIEW.
+# their source-level attribution remains explicitly NEEDS_REVIEW. Use a unique
+# main-only marker because each synthetic report appends to the same report file.
 write_scoped_log "$ROOT/mypy-reduction.log" "$MAIN_SHA" reduction
 run_publisher "$ROOT/owner" W1 "$ROOT/mypy-reduction.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/w1-mypy-reduction.out"
 contains "$ROOT/w1-mypy-reduction.out" 'RESULTS_PUBLISH=PASS'
@@ -547,7 +552,7 @@ contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_SIGNATURE_COUNT=1'
 contains "$W1_REPORT" 'W1_MYPY_BRANCH_ONLY_SIGNATURE_COUNT=0'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_RESOLUTION_STATUS=NEEDS_REVIEW'
 contains "$W1_REPORT" 'W1_MYPY_MAIN_ONLY_PATH=src/crypto_trader/exchanges/binance/spot.py COUNT=1'
-not_contains "$W1_REPORT" 'W1 Binance mypy detail'
+not_contains "$W1_REPORT" 'W1 main-only Binance mypy detail'
 
 # Missing exit, command mismatch and ref mismatch must leave comparison NOT_AVAILABLE.
 for mode in interrupted command-mismatch ref-mismatch exit-127; do
