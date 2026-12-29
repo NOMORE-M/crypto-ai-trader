@@ -97,11 +97,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 is merged under collection-repair acceptance with known baseline; repository-wide quality remains non-green.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** current documentation head is `96943a2289739e0caf8a94bcbd7451e7d96455aa` on main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. The five commits after tested implementation head `af84cc2347637b8df94bb00d029c614c3a33b085` are documentation-only.
-- **Passed W2 gates:** scoped Ruff on nine Python paths; four focused modules separately (20/20, 26/26, 21/21, 103/103 = 170/170); same-run baseline comparison (21 baseline / 0 new).
-- **Outstanding gate:** the exact-head owner run on `af84cc2...` has scoped mypy exit 1. Publisher marks its inventory CAPTURED but reports zero diagnostics/paths/counts; the scoped-mypy count line is polluted with pytest-like totals and the diagnostic block contains pytest material, not mypy errors. This remains a publisher-capture defect; do not guess source fixes.
-- **Repository state:** repository Ruff (18 findings), repository mypy (31 errors) and full pytest (1,120 passed / 53 failed / 1 skipped) remain FAIL. #514 is not accepted.
-- **Baseline inventory:** docs/research/w2_514_baseline_failure_inventory.md records 21 historical W2 failure names and provenance; comparison output is aggregate-only, not per-node main-side proof.
-- **Next gate:** W1 inspects retained raw VM log and fixes actual-stage mypy capture/count association; then publish a fresh Result 2 inventory. W2 will fix only diagnostics proven W2-owned. Shared onset remains SHARED.
-- **Scope and safety:** no W1 scripts/source edited by W2; no indicators, schema expansion, market data, owner data, model training, calibration fitting, threshold selection, promotion, testnet or live activity. #495/#507/#510/#484 remain parked.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; W2 branch/PR head `06a34827db7cc3b71599158d3f39f63b1444d307`; W1 publisher branch `1dbe5342741e7a7afd6f88bd4d8fcd681bc93585`.
+- **Latest W2 owner evidence:** Result 2 run `20261229T081108Z-1697102` tested the W2 head exactly (`EXPECTED_SHA=ACTUAL_SHA=06a348...`). Prechecks and publisher/fail-closed/W2-runner harnesses PASS.
+- **Passed W2 gates:** scoped Ruff on nine Python paths; four focused modules separately (20/20, 26/26, 21/21, 103/103 = 170/170); same-run full-pytest baseline comparison (21 baseline / 0 new).
+- **Mypy ownership result:** five-source W2 scoped mypy still exits 1 with four diagnostics. Publisher now captures the stage accurately (`COLLECTED=4`, `ERRORS=4`): total 4, W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Other-worker paths/messages remain withheld from Result 2. The publisher capture defect is resolved, but the mypy process is still FAIL and #514 acceptance remains open pending a W1/research-lead decision on a worker-isolated type check or alternate acceptance rule. No W2 source fix is inferred.
+- **Repository state:** repository Ruff (18 findings), global mypy (31 errors) and full pytest (1,174 collected / 1,120 passed / 53 failed / 1 skipped) remain FAIL. No repository-green claim.
+- **Baseline inventory:** `docs/research/w2_514_baseline_failure_inventory.md` records the 21-name historical W2 failure inventory; the live same-run comparator reports aggregate counts (21 / 0).
+- **Scope and safety:** no W1 scripts/source edits by W2; no indicators, schema expansion, market data, owner data, model training, calibration fitting, threshold selection, promotion, testnet or live activity. #495/#507/#510/#484 remain parked.
 <!-- /W2-STATUS -->
