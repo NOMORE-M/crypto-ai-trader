@@ -8,7 +8,7 @@ W2_SCOPED_RUNNER="$SCRIPT_DIR/run_tests_w2_scoped.sh"
 HARNESS_CASE_ID="bootstrap"
 
 fail() {
-  local failure_line="${BASH_LINENO[1]:-${BASH_LINENO[0]:-0}}"
+  local failure_line="${BASH_LINENO[0]:-${LINENO:-0}}"
   [[ "$failure_line" =~ ^[0-9]{1,6}$ ]] || failure_line=0
   printf 'PUBLISHER_HARNESS_FAILURE_CASE=%s\n' "$HARNESS_CASE_ID" >&2
   printf 'PUBLISHER_HARNESS_FAILURE_LINE=%s\n' "$failure_line" >&2
