@@ -97,7 +97,7 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W1-STATUS -->
 - **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Current refs:** main `fb37eff0c017508676502c1c6c44c3d25cef3bbf`; W1 branch/PR head `1cea454e48b507b1248c2185f5a40ffca1a17649` (205 ahead / 0 behind).
+- **Current main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Comparator code commit: `1cea454e48b507b1248c2185f5a40ffca1a17649`; documentation updates followed, so resolve the exact W1 remote tip at run time.
 - **Latest owner Result 1:** run `20261229T064156Z-1541413` tested prior head `089446561007d09c8b7ae9b13d4b8c5edd2f3070`, not the current head. It is stale for current acceptance.
 - **Prior focused checks PASS at that prior SHA:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed regression; quote-pilot Ruff + 19/19; same-run full-pytest baseline 53 / 0 new W1-owned failures.
 - **Prior global status FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Aggregate FAIL is not #487 acceptance.
