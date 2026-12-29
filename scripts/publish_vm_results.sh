@@ -54,7 +54,8 @@ declare -a BRANCHES=()
 declare -A SEEN=() EXPECTED=() ACTUAL=() STAGES=() FAILCOUNT=() STATUS=() FINALSHA=() EXITCODE=()
 declare -A STAGEOUT=() DIAG=() DIAGCOUNT=() PYFAIL=() PYCOUNT=() PYFAIL_SET=() FULLPYTEST_RUN=()
 declare -A RUN_COMMAND=() RUN_EXIT=() RUN_COLLECTED=() RUN_COLLECTED_EXPLICIT=() RUN_SUMMARY_SEEN=() RUN_PASSED=() RUN_FAILED=() RUN_SKIPPED=() RUN_ERRORS=() WORKER_EVIDENCE=()
-declare -a RUN_KEYS=()
+declare -A W2_MYPY_DIAG_COUNTS=() W2_MYPY_DIAG_PATH_COUNTS=()
+declare -a W2_MYPY_DIAG_PATH_KEYS=() RUN_KEYS=()
 CURRENT="" ACTIVE=""
 PRECHECK=""
 safe_line() {
@@ -89,7 +90,9 @@ diagnostic_path_owner() {
 
 diagnostic_path_from_line() {
   local value="$1"
-  if [[ "$value" =~ (src|tests|scripts)/[A-Za-z0-9_./-]+ ]]; then
+  if [[ "$value" =~ ^([^:[:space:]]+\.py):[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ "$value" =~ (src|tests|scripts)/[A-Za-z0-9_./-]+ ]]; then
     value="${BASH_REMATCH[0]}"
     printf '%s' "${value%%:*}"
   fi
@@ -189,6 +192,34 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       if [[ -z "${RUN_COLLECTED[$run_key]:-}" ]]; then RUN_COLLECTED["$run_key"]="$summary_total"; fi
     fi
     diagnostic_path="$(diagnostic_path_from_line "$line")"
+    # Record ownership metadata only in Result 2 and only for the exact W2_SCOPED_MYPY command.
+    # Shared diagnostics are represented by counts/path inventory, never by their message text.
+    # Unexpected W1-owned lines are counted without exposing their paths or details.
+    if [[ "$WORKER" == "W2" && "$ACTIVE" == "W2_SCOPED_MYPY" &&
+          "$line" =~ ^[^[:space:]:]+\.py:[0-9]+(:[0-9]+)?:[[:space:]]error: ]]; then
+      diagnostic_owner="UNKNOWN"
+      if [[ -n "$diagnostic_path" ]]; then
+        diagnostic_owner="$(diagnostic_path_owner "$diagnostic_path")"
+      else
+        diagnostic_path="UNRESOLVED_PATH"
+      fi
+      case "$diagnostic_owner" in
+        W1) diagnostic_bucket="OTHER_WORKER" ;;
+        W2|SHARED|UNKNOWN) diagnostic_bucket="$diagnostic_owner" ;;
+        *) diagnostic_bucket="UNKNOWN" ;;
+      esac
+      owner_key="$CURRENT::W2_SCOPED_MYPY::$diagnostic_bucket"
+      W2_MYPY_DIAG_COUNTS["$owner_key"]=$(( ${W2_MYPY_DIAG_COUNTS[$owner_key]:-0} + 1 ))
+      total_key="$CURRENT::W2_SCOPED_MYPY::TOTAL"
+      W2_MYPY_DIAG_COUNTS["$total_key"]=$(( ${W2_MYPY_DIAG_COUNTS[$total_key]:-0} + 1 ))
+      if [[ "$diagnostic_bucket" != "OTHER_WORKER" ]]; then
+        path_key="$CURRENT::W2_SCOPED_MYPY::$diagnostic_bucket::$diagnostic_path"
+        if [[ -z "${W2_MYPY_DIAG_PATH_COUNTS[$path_key]+present}" ]]; then
+          W2_MYPY_DIAG_PATH_KEYS+=("$path_key")
+        fi
+        W2_MYPY_DIAG_PATH_COUNTS["$path_key"]=$(( ${W2_MYPY_DIAG_PATH_COUNTS[$path_key]:-0} + 1 ))
+      fi
+    fi
     if worker_owns_diagnostic_line "$diagnostic_path"; then
       n="${DIAGCOUNT[$CURRENT]:-0}"
       if [[ "$n" -lt 180 ]]; then DIAG["$CURRENT"]+="$(safe_line "$line")"$'\n'; DIAGCOUNT["$CURRENT"]=$((n+1)); fi
@@ -364,6 +395,28 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
     fi
   done
   printf 'STAGE_EXECUTION_EVIDENCE_END\n'
+  if [[ "$WORKER" == "W2" ]]; then
+    w2_mypy_key="$SELECTED::W2_SCOPED_MYPY"
+    if [[ -n "${RUN_COMMAND[$w2_mypy_key]+present}" && -n "${RUN_EXIT[$w2_mypy_key]:-}" ]]; then
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_INVENTORY_STATUS=CAPTURED\n"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_TOTAL_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::TOTAL]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_W2_OWNED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::W2]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_SHARED_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::SHARED]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_UNKNOWN_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::UNKNOWN]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_OTHER_WORKER_COUNT=%s\n" "${W2_MYPY_DIAG_COUNTS[$SELECTED::W2_SCOPED_MYPY::OTHER_WORKER]:-0}"
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_PATHS_BEGIN\n"
+      for path_key in "${W2_MYPY_DIAG_PATH_KEYS[@]}"; do
+        [[ "$path_key" == "$SELECTED::W2_SCOPED_MYPY::"* ]] || continue
+        path_owner_and_value="${path_key#"$SELECTED::W2_SCOPED_MYPY::"}"
+        path_owner="${path_owner_and_value%%::*}"
+        path_value="${path_owner_and_value#*::}"
+        printf "W2_SCOPED_MYPY_DIAGNOSTIC_PATH=%s OWNER=%s COUNT=%s\n" "$path_value" "$path_owner" "${W2_MYPY_DIAG_PATH_COUNTS[$path_key]}"
+      done
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_PATHS_END\n"
+    else
+      printf "W2_SCOPED_MYPY_DIAGNOSTIC_INVENTORY_STATUS=NOT_AVAILABLE\n"
+    fi
+  fi
   if [[ -n "${DIAG[$SELECTED]:-}" ]]; then printf 'DIAGNOSTICS_BEGIN\n%sDIAGNOSTICS_END\n' "${DIAG[$SELECTED]}"; else printf 'DIAGNOSTICS=none_selected_from_log\n'; fi
   if [[ -n "${PYFAIL[$SELECTED]:-}" ]]; then printf 'PYTEST_FAILURE_SUMMARY_BEGIN\n%sPYTEST_FAILURE_SUMMARY_END\n' "${PYFAIL[$SELECTED]}"; else printf 'PYTEST_FAILURE_SUMMARY=none_selected_from_log\n'; fi
   printf '============================================================\n\n'
