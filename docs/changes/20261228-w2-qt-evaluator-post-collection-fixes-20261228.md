@@ -15,3 +15,10 @@
 - Prechecks PASS; scoped Ruff PASS across nine paths; focused modules PASS (20/20, 26/26, 21/21, 103/103 = 170/170); same-run baseline 21 / 0 PASS.
 - Scoped mypy still exits 1 with four diagnostics. Publisher now records COLLECTED=4 / ERRORS=4 and inventory total 4: W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Foreign paths/messages remain omitted. This resolves the earlier missing-capture/count-association defect, but the command remains failed.
 - No W2 code repair is inferred. W1/research-lead decision needed on a separate worker-isolated mypy check or explicit alternative acceptance rule; preserve global mypy FAIL. #514 remains OPEN / NOT ACCEPTED.
+
+
+## 29 December 2026 — scoped-mypy import provenance
+- Added `docs/research/w2_514_mypy_import_provenance.md` with the static local import graph for the five requested source roots and the current strict mypy config/default `follow_imports=normal` behavior.
+- W1-owned dependencies reachable from those roots are `early_warning_threshold.py` and `exchanges/base.py`; exact assignment of the four OTHER_WORKER diagnostics remains unavailable in Result 2. W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4 in latest exact owner run `20261229T081108Z-1697102`.
+- A five-root `--follow-imports=silent` command would suppress errors from W2 transitive imports too. The note proposes only a supplemental diagnostic with the 12 W2-owned dependency roots explicit; it is not executed and does not replace the original normal check or global mypy result.
+- No W2 source changes or direct type-check/test runs were made. W1 owns the runner/publisher and the next combined owner batch uses its current Section 5 candidate.
