@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Integration regression suite for the worker-isolated vm-results publisher.
-set -euo pipefail
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PUBLISHER="$SCRIPT_DIR/publish_vm_results.sh"
@@ -15,6 +15,15 @@ fail() {
   echo "FAIL: $1" >&2
   exit 1
 }
+
+on_unhandled_failure() {
+  local exit_status="$1" failure_line="$2"
+  [[ "$failure_line" =~ ^[0-9]{1,6}$ ]] || failure_line=0
+  printf 'PUBLISHER_HARNESS_FAILURE_CASE=%s\n' "$HARNESS_CASE_ID" >&2
+  printf 'PUBLISHER_HARNESS_FAILURE_LINE=%s\n' "$failure_line" >&2
+  exit "$exit_status"
+}
+trap 'status=$?; failure_line="${BASH_LINENO[0]:-${LINENO:-0}}"; trap - ERR; on_unhandled_failure "$status" "$failure_line"' ERR
 contains() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
 not_contains() { ! grep -Fq -- "$2" "$1" || fail "unexpected '$2' in $1"; }
 if [[ "${1:-}" == "--self-test-failure-marker" ]]; then
