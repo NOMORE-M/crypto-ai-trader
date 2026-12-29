@@ -11,6 +11,13 @@ from scripts.qt_actionability_scorecard import (
     CompleteFillIntentEvidence,
     FamilyBudgetStatus,
     FamilyFalseAlertEvidence,
+    FirstWarningEvidence,
+    FirstWarningState,
+    PairedLeadEpisodeEvidence,
+    PairedLeadStatus,
+    ScorecardError,
+    identify_paired_minimum_lead_cohort,
+    paired_minimum_lead_identification,
     IntentEvidenceStatus,
     ScorecardError,
     ScorecardSupportStatus,
@@ -1091,3 +1098,280 @@ def test_not_evaluable_onset_cannot_expose_recall_or_eq_metrics(
             family_false_alert=_family_evidence(),
             complete_fill_intent_evidence=_intent_evidence(episodes),
         )
+
+
+
+PAIR_BASE = datetime(2026, 3, 16, tzinfo=UTC)
+
+
+def _paired_lead_episode(
+    *,
+    episode_id: str = "physical-q-1",
+    lower_minute: int | None = 22,
+    upper_minute: int | None = 28,
+    reference_minute: int | None = 25,
+    challenger_minute: int | None = 15,
+    reference_state: FirstWarningState = FirstWarningState.WARNING,
+    challenger_state: FirstWarningState = FirstWarningState.WARNING,
+    minimum_lead: timedelta = timedelta(minutes=5),
+    horizon_complete: bool = True,
+    tau_overlap: bool = False,
+    outcome_resolved: bool = True,
+) -> PairedLeadEpisodeEvidence:
+    def warning(
+        state: FirstWarningState,
+        minute: int | None,
+    ) -> FirstWarningEvidence:
+        available = (
+            None if minute is None else PAIR_BASE + timedelta(minutes=minute)
+        )
+        return FirstWarningEvidence(state=state, available_at=available)
+
+    return PairedLeadEpisodeEvidence(
+        q_episode_id=episode_id,
+        horizon_name="1h",
+        tau_id="fixed_45m",
+        target_touch_lower_bound_at=(
+            None
+            if lower_minute is None
+            else PAIR_BASE + timedelta(minutes=lower_minute)
+        ),
+        target_touch_upper_bound_at=(
+            None
+            if upper_minute is None
+            else PAIR_BASE + timedelta(minutes=upper_minute)
+        ),
+        reference_warning=warning(reference_state, reference_minute),
+        challenger_warning=warning(challenger_state, challenger_minute),
+        minimum_lead=minimum_lead,
+        horizon_complete=horizon_complete,
+        tau_overlap=tau_overlap,
+        outcome_resolved=outcome_resolved,
+    )
+
+
+def test_paired_minimum_lead_bounds_for_earlier_later_and_equal_warnings() -> None:
+    earlier = paired_minimum_lead_identification(_paired_lead_episode())
+    later = paired_minimum_lead_identification(
+        _paired_lead_episode(reference_minute=15, challenger_minute=25)
+    )
+    equal = paired_minimum_lead_identification(
+        _paired_lead_episode(reference_minute=15, challenger_minute=15)
+    )
+
+    assert (earlier.status, earlier.lower_bound, earlier.upper_bound) == (
+        PairedLeadStatus.EVALUABLE,
+        0,
+        1,
+    )
+    assert (later.status, later.lower_bound, later.upper_bound) == (
+        PairedLeadStatus.EVALUABLE,
+        -1,
+        0,
+    )
+    assert (equal.lower_bound, equal.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_strict_boundary_at_challenger_cutoff() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=10, upper_minute=20)
+    )
+
+    assert result.status is PairedLeadStatus.EVALUABLE
+    assert (result.lower_bound, result.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_allows_reference_cutoff_at_interval_lower_bound() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=30, upper_minute=35)
+    )
+
+    assert (result.lower_bound, result.upper_bound) == (0, 1)
+
+
+def test_paired_minimum_lead_later_challenger_strict_boundaries() -> None:
+    upper_at_reference = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=10,
+            upper_minute=20,
+            reference_minute=15,
+            challenger_minute=25,
+        )
+    )
+    lower_at_challenger = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=30,
+            upper_minute=35,
+            reference_minute=15,
+            challenger_minute=25,
+        )
+    )
+
+    assert (upper_at_reference.lower_bound, upper_at_reference.upper_bound) == (
+        0,
+        0,
+    )
+    assert (lower_at_challenger.lower_bound, lower_at_challenger.upper_bound) == (
+        -1,
+        0,
+    )
+
+
+def test_paired_minimum_lead_interval_before_or_after_both_cutoffs_is_zero() -> None:
+    before = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=5, upper_minute=10)
+    )
+    after = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=31, upper_minute=35)
+    )
+
+    assert (before.lower_bound, before.upper_bound) == (0, 0)
+    assert (after.lower_bound, after.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_genuine_no_warning_is_not_unknown() -> None:
+    reference_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            lower_minute=22,
+            upper_minute=28,
+            reference_minute=15,
+            challenger_minute=None,
+        )
+    )
+    challenger_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.NO_WARNING,
+            challenger_state=FirstWarningState.WARNING,
+            lower_minute=22,
+            upper_minute=28,
+            reference_minute=None,
+            challenger_minute=15,
+        )
+    )
+    neither = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.NO_WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            reference_minute=None,
+            challenger_minute=None,
+        )
+    )
+
+    assert (reference_only.lower_bound, reference_only.upper_bound) == (-1, 0)
+    assert (challenger_only.lower_bound, challenger_only.upper_bound) == (0, 1)
+    assert (neither.lower_bound, neither.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_no_warning_boundary_is_strict() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=5,
+            upper_minute=20,
+            reference_state=FirstWarningState.WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            reference_minute=15,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.EVALUABLE
+    assert (result.lower_bound, result.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_unknown_warning_returns_not_evaluable() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            challenger_state=FirstWarningState.UNKNOWN,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.lower_bound is None
+    assert result.upper_bound is None
+    assert result.reason == "warning_evidence_unknown"
+
+
+def test_paired_minimum_lead_missing_warning_timestamp_is_not_evaluable() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            challenger_state=FirstWarningState.WARNING,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.reason == "warning_availability_missing_or_naive"
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    (
+        ({"horizon_complete": False}, "incomplete_horizon"),
+        ({"tau_overlap": True}, "tau_overlap"),
+        ({"outcome_resolved": False}, "unresolved_outcome"),
+        ({"lower_minute": None}, "target_touch_interval_missing"),
+        ({"upper_minute": None}, "target_touch_interval_missing"),
+    ),
+)
+def test_paired_minimum_lead_incomplete_or_censored_support_is_not_evaluable(
+    changes: dict[str, object],
+    reason: str,
+) -> None:
+    result = paired_minimum_lead_identification(_paired_lead_episode(**changes))
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.lower_bound is None
+    assert result.upper_bound is None
+    assert result.reason == reason
+
+
+def test_paired_minimum_lead_naive_interval_is_not_evaluable() -> None:
+    evidence = _paired_lead_episode()
+    result = paired_minimum_lead_identification(
+        replace(
+            evidence,
+            target_touch_lower_bound_at=datetime(2026, 3, 16, 0, 22),
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.reason == "target_touch_interval_invalid"
+
+
+def test_paired_minimum_lead_result_preserves_physical_episode_identity() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(episode_id="physical-episode-identity")
+    )
+
+    assert result.q_episode_id == "physical-episode-identity"
+    assert (result.horizon_name, result.tau_id) == ("1h", "fixed_45m")
+
+
+def test_paired_minimum_lead_cohort_keeps_one_row_per_physical_episode() -> None:
+    episodes = (
+        _paired_lead_episode(episode_id="q-1"),
+        _paired_lead_episode(episode_id="q-2"),
+    )
+    results = identify_paired_minimum_lead_cohort(episodes)
+
+    assert tuple(item.q_episode_id for item in results) == ("q-1", "q-2")
+    assert all(item.status is PairedLeadStatus.EVALUABLE for item in results)
+
+
+def test_paired_minimum_lead_cohort_rejects_duplicate_cell_episode_rows() -> None:
+    episode = _paired_lead_episode(episode_id="same-physical-q")
+    duplicate_cell = replace(episode, tau_id="another_tau")
+
+    with pytest.raises(ScorecardError, match="paired_lead_duplicate_physical_episode"):
+        identify_paired_minimum_lead_cohort((episode, duplicate_cell))
+
+
+def test_paired_minimum_lead_cohort_rejects_mixed_horizon_or_tau() -> None:
+    episode = _paired_lead_episode(episode_id="q-1")
+    other_cell = replace(episode, episode_id="q-2", tau_id="another_tau")
+
+    with pytest.raises(ScorecardError, match="paired_lead_cohort_mixes_horizon_or_tau"):
+        identify_paired_minimum_lead_cohort((episode, other_cell))

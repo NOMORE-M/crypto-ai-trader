@@ -75,6 +75,183 @@ class IntentEvidenceStatus(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class FirstWarningState(StrEnum):
+    """Distinguish a real no-alert policy result from unavailable evidence."""
+
+    WARNING = "WARNING"
+    NO_WARNING = "NO_WARNING"
+    UNKNOWN = "UNKNOWN"
+
+
+class PairedLeadStatus(StrEnum):
+    EVALUABLE = "EVALUABLE"
+    NOT_EVALUABLE = "NOT_EVALUABLE"
+
+
+@dataclass(frozen=True, slots=True)
+class FirstWarningEvidence:
+    state: FirstWarningState
+    available_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.state, FirstWarningState):
+            raise ScorecardError("paired_lead_warning_state_invalid")
+        if self.state is not FirstWarningState.WARNING and self.available_at is not None:
+            raise ScorecardError("non_warning_state_cannot_have_availability_time")
+
+
+@dataclass(frozen=True, slots=True)
+class PairedLeadEpisodeEvidence:
+    """Paired policy evidence for one physical Q episode and one exact H/tau."""
+
+    q_episode_id: str
+    horizon_name: str
+    tau_id: str
+    target_touch_lower_bound_at: datetime | None
+    target_touch_upper_bound_at: datetime | None
+    reference_warning: FirstWarningEvidence
+    challenger_warning: FirstWarningEvidence
+    minimum_lead: timedelta
+    horizon_complete: bool = True
+    tau_overlap: bool = False
+    outcome_resolved: bool = True
+
+    def __post_init__(self) -> None:
+        identities = (self.q_episode_id, self.horizon_name, self.tau_id)
+        if any(not isinstance(value, str) or not value.strip() for value in identities):
+            raise ScorecardError("paired_lead_episode_identity_required")
+        if not isinstance(self.reference_warning, FirstWarningEvidence):
+            raise ScorecardError("paired_lead_reference_warning_invalid")
+        if not isinstance(self.challenger_warning, FirstWarningEvidence):
+            raise ScorecardError("paired_lead_challenger_warning_invalid")
+        if not isinstance(self.minimum_lead, timedelta) or self.minimum_lead < timedelta(0):
+            raise ScorecardError("paired_lead_minimum_must_be_nonnegative")
+
+
+@dataclass(frozen=True, slots=True)
+class PairedLeadIdentificationResult:
+    q_episode_id: str
+    horizon_name: str
+    tau_id: str
+    status: PairedLeadStatus
+    lower_bound: int | None
+    upper_bound: int | None
+    reason: str | None = None
+
+
+def paired_minimum_lead_identification(
+    evidence: PairedLeadEpisodeEvidence,
+) -> PairedLeadIdentificationResult:
+    """Return sharp paired lead-difference bounds for one physical Q episode.
+
+    The difference is challenger minus reference. A value of +1 means only
+    the challenger qualifies at a feasible onset; -1 means only reference
+    qualifies. The strict rule is T > warning_available_at + minimum_lead.
+    """
+    def not_evaluable(reason: str) -> PairedLeadIdentificationResult:
+        return PairedLeadIdentificationResult(
+            evidence.q_episode_id,
+            evidence.horizon_name,
+            evidence.tau_id,
+            PairedLeadStatus.NOT_EVALUABLE,
+            None,
+            None,
+            reason,
+        )
+
+    if not evidence.horizon_complete:
+        return not_evaluable("incomplete_horizon")
+    if evidence.tau_overlap:
+        return not_evaluable("tau_overlap")
+    if not evidence.outcome_resolved:
+        return not_evaluable("unresolved_outcome")
+
+    lower = evidence.target_touch_lower_bound_at
+    upper = evidence.target_touch_upper_bound_at
+    if not isinstance(lower, datetime) or not isinstance(upper, datetime):
+        return not_evaluable("target_touch_interval_missing")
+    if (
+        lower.tzinfo is None
+        or lower.utcoffset() is None
+        or upper.tzinfo is None
+        or upper.utcoffset() is None
+        or upper < lower
+    ):
+        return not_evaluable("target_touch_interval_invalid")
+
+    reference = evidence.reference_warning
+    challenger = evidence.challenger_warning
+    if (
+        reference.state is FirstWarningState.UNKNOWN
+        or challenger.state is FirstWarningState.UNKNOWN
+    ):
+        return not_evaluable("warning_evidence_unknown")
+    for warning in (reference, challenger):
+        if warning.state is FirstWarningState.WARNING:
+            available = warning.available_at
+            if (
+                not isinstance(available, datetime)
+                or available.tzinfo is None
+                or available.utcoffset() is None
+            ):
+                return not_evaluable("warning_availability_missing_or_naive")
+
+    reference_cutoff = (
+        reference.available_at + evidence.minimum_lead
+        if reference.state is FirstWarningState.WARNING
+        else None
+    )
+    challenger_cutoff = (
+        challenger.available_at + evidence.minimum_lead
+        if challenger.state is FirstWarningState.WARNING
+        else None
+    )
+
+    if reference_cutoff is None and challenger_cutoff is None:
+        bounds = (0, 0)
+    elif reference_cutoff is None:
+        bounds = (0, 1) if upper > challenger_cutoff else (0, 0)
+    elif challenger_cutoff is None:
+        bounds = (-1, 0) if upper > reference_cutoff else (0, 0)
+    elif reference_cutoff == challenger_cutoff:
+        bounds = (0, 0)
+    elif challenger_cutoff < reference_cutoff:
+        possible = upper > challenger_cutoff and lower <= reference_cutoff
+        bounds = (0, 1) if possible else (0, 0)
+    else:
+        possible = upper > reference_cutoff and lower <= challenger_cutoff
+        bounds = (-1, 0) if possible else (0, 0)
+
+    return PairedLeadIdentificationResult(
+        evidence.q_episode_id,
+        evidence.horizon_name,
+        evidence.tau_id,
+        PairedLeadStatus.EVALUABLE,
+        bounds[0],
+        bounds[1],
+    )
+
+
+def identify_paired_minimum_lead_cohort(
+    episodes: Sequence[PairedLeadEpisodeEvidence],
+) -> tuple[PairedLeadIdentificationResult, ...]:
+    """Evaluate one exact H/tau cohort without counting cells as episodes."""
+    if not episodes:
+        return ()
+    horizon = episodes[0].horizon_name
+    tau = episodes[0].tau_id
+    seen: set[str] = set()
+    results: list[PairedLeadIdentificationResult] = []
+    for episode in episodes:
+        if episode.q_episode_id in seen:
+            raise ScorecardError("paired_lead_duplicate_physical_episode")
+        if episode.horizon_name != horizon or episode.tau_id != tau:
+            raise ScorecardError("paired_lead_cohort_mixes_horizon_or_tau")
+        seen.add(episode.q_episode_id)
+        results.append(paired_minimum_lead_identification(episode))
+    return tuple(results)
+
+
 @dataclass(frozen=True, slots=True)
 class CompleteFillIntentEvidence:
     """Typed warning-linked intent and complete timestamp sequence for a filled BUY."""
