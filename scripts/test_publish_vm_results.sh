@@ -90,24 +90,24 @@ if bash "$SCRIPT_DIR/test_publish_vm_results.sh" --self-test-failure-marker mark
   fail "direct failure marker self-test unexpectedly succeeded"
 fi
 contains "$TMP_ROOT/failure-marker-smoke.out" 'PUBLISHER_HARNESS_FAILURE_CASE=marker-smoke'
-expected_direct_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-smoke.out" | head -n 1)"
-actual_direct_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-smoke.out" | head -n 1)"
+expected_direct_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-smoke.out" | head -n 1)"
+actual_direct_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-smoke.out" | head -n 1)"
 [[ -n "$expected_direct_line" && "$expected_direct_line" == "$actual_direct_line" ]] || fail "direct marker line mismatch"
 
 if bash "$SCRIPT_DIR/test_publish_vm_results.sh" --self-test-failure-marker marker-helper --through-helper > "$TMP_ROOT/failure-marker-helper.out" 2>&1; then
   fail "helper failure marker self-test unexpectedly succeeded"
 fi
 contains "$TMP_ROOT/failure-marker-helper.out" 'PUBLISHER_HARNESS_FAILURE_CASE=marker-helper'
-expected_helper_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-helper.out" | head -n 1)"
-actual_helper_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-helper.out" | head -n 1)"
+expected_helper_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-helper.out" | head -n 1)"
+actual_helper_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-helper.out" | head -n 1)"
 [[ -n "$expected_helper_line" && "$expected_helper_line" == "$actual_helper_line" ]] || fail "helper marker line mismatch"
 
 if bash "$SCRIPT_DIR/test_publish_vm_results.sh" --self-test-err-marker > "$TMP_ROOT/failure-marker-err.out" 2>&1; then
   fail "ERR trap marker self-test unexpectedly succeeded"
 fi
 contains "$TMP_ROOT/failure-marker-err.out" 'PUBLISHER_HARNESS_FAILURE_CASE=err-trap-smoke'
-expected_err_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-err.out" | head -n 1)"
-actual_err_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\\([1-9][0-9]*\\)$/\\1/p' "$TMP_ROOT/failure-marker-err.out" | head -n 1)"
+expected_err_line="$(sed -n 's/^PUBLISHER_HARNESS_EXPECTED_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-err.out" | head -n 1)"
+actual_err_line="$(sed -n 's/^PUBLISHER_HARNESS_FAILURE_LINE=\([1-9][0-9]*\)$/\1/p' "$TMP_ROOT/failure-marker-err.out" | head -n 1)"
 [[ -n "$expected_err_line" && "$expected_err_line" == "$actual_err_line" ]] || fail "ERR marker line mismatch"
 
 if bash "$SCRIPT_DIR/test_publish_vm_results.sh" --self-test-exit-marker > "$TMP_ROOT/failure-marker-exit.out" 2>&1; then
