@@ -196,31 +196,57 @@ def paired_minimum_lead_identification(
             ):
                 return not_evaluable("warning_availability_missing_or_naive")
 
+    reference_available = reference.available_at
+    challenger_available = challenger.available_at
     reference_cutoff = (
-        reference.available_at + evidence.minimum_lead
-        if reference.state is FirstWarningState.WARNING
+        reference_available + evidence.minimum_lead
+        if (
+            reference.state is FirstWarningState.WARNING
+            and reference_available is not None
+        )
         else None
     )
     challenger_cutoff = (
-        challenger.available_at + evidence.minimum_lead
-        if challenger.state is FirstWarningState.WARNING
+        challenger_available + evidence.minimum_lead
+        if (
+            challenger.state is FirstWarningState.WARNING
+            and challenger_available is not None
+        )
         else None
     )
 
     if reference_cutoff is None and challenger_cutoff is None:
         bounds = (0, 0)
     elif reference_cutoff is None:
-        bounds = (0, 1) if upper > challenger_cutoff else (0, 0)
+        if lower > challenger_cutoff:
+            bounds = (1, 1)
+        elif upper <= challenger_cutoff:
+            bounds = (0, 0)
+        else:
+            bounds = (0, 1)
     elif challenger_cutoff is None:
-        bounds = (-1, 0) if upper > reference_cutoff else (0, 0)
+        if lower > reference_cutoff:
+            bounds = (-1, -1)
+        elif upper <= reference_cutoff:
+            bounds = (0, 0)
+        else:
+            bounds = (-1, 0)
     elif reference_cutoff == challenger_cutoff:
         bounds = (0, 0)
     elif challenger_cutoff < reference_cutoff:
-        possible = upper > challenger_cutoff and lower <= reference_cutoff
-        bounds = (0, 1) if possible else (0, 0)
+        if lower > challenger_cutoff and upper <= reference_cutoff:
+            bounds = (1, 1)
+        elif upper <= challenger_cutoff or lower > reference_cutoff:
+            bounds = (0, 0)
+        else:
+            bounds = (0, 1)
     else:
-        possible = upper > reference_cutoff and lower <= challenger_cutoff
-        bounds = (-1, 0) if possible else (0, 0)
+        if lower > reference_cutoff and upper <= challenger_cutoff:
+            bounds = (-1, -1)
+        elif upper <= reference_cutoff or lower > challenger_cutoff:
+            bounds = (0, 0)
+        else:
+            bounds = (-1, 0)
 
     return PairedLeadIdentificationResult(
         evidence.q_episode_id,
