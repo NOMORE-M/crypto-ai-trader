@@ -98,3 +98,8 @@ W1's current publisher candidate adds a Result-1-only `CROSS_LANE_W2_SCOPED_MYPY
 After that batch, W2 will use the exact owner report to confirm the W1 hand-off counts and rerun the original nine-path Ruff, five-root normal mypy, four focused modules and same-run baseline at the exact W2 code head. The supplemental closure check requires explicit W1/lead agreement and candidate-runner harness coverage before it can be used as an acceptance gate.
 
 PR #519 remains OPEN/DRAFT and #514 remains NOT ACCEPTED while the existing scoped-mypy stage exits 1. No source change, mainline merge, downstream task, market-data access, fitting, training, threshold selection, testnet or live activity is authorized by this diagnosis.
+
+
+## Cross-worker handoff
+
+The formal W1 action and Result-1-only routing request are recorded in [H-W2-to-W1-025](../coordination/handoffs/H-W2-to-W1-025-mypy-import-provenance.md).
