@@ -46,16 +46,14 @@ Result 2 `1823028` tested exact W2 code SHA `fc35aa7...`. W2 scoped Ruff passed;
 
 Current W2 PR head `5bb51248...` is a documentation-only merge of the previous continuation ledger after the tested code SHA. The three added `tests/test_q_t_labels.py` properties were included in full-suite collection, but Result 2 did not separately report that module or their individual outcomes. Do not claim a dedicated focused-label gate passed. Handoff H-W2-to-W1-029 is preserved.
 
-## 4. Other existing open PRs — parked register
+## 4. Other PR dispositions — parked register
 
-These are not current worker tasks. Preserve them; do not sync, merge, close or delete during the freeze.
+- **#510:** partial LONG BUY protection recovery; remains OPEN / DRAFT / unmergeable and parked. Preserve its branch; no advancement during the freeze.
+- **#359:** CLOSED as deferred; branch `w2/long-only-order-builder-20261225` preserved.
+- **#335:** CLOSED as parked; branch `w2/c8-learning-labels-extraction-20261224` preserved.
+- **#327:** CLOSED as superseded by the current main agent/coordination workflow; branch `docs/agents-research-lead-worker-assignments-20261223` preserved.
 
-- #510 — partial LONG BUY protection recovery; stale base, OPEN / DRAFT / unmergeable.
-- #359 — legacy SHORT order-builder cleanup; deferred / unmergeable.
-- #335 — historical-label extraction; parked / stale base.
-- #327 — old research-lead/worker assignment docs; deferred and superseded by current `AGENTS.md`.
-
-No new PR is to be created for cleanup. The old per-item cleanup PR instruction has been removed from `AGENTS.md`.
+These three closures only remove stale PRs from the active review queue. No unmerged code was merged or deleted. No branch deletion is authorised. No new PR is to be created for cleanup.
 
 ## 5. Existing issue register
 
