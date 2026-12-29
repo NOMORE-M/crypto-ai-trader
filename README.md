@@ -97,13 +97,13 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 merged under collection-repair acceptance with known baseline.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** branch `w2/qt-evaluator-post-collection-fixes-20261228`, targeting current `main`; use live PR #519 metadata for the current head. W2 is synced to main, including the mandatory worker read-first protocol.
-- **Latest owner Result 2:** run `20261229T140808Z-1780349` tested code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; prechecks/publisher harness PASS.
-- **Historical scoped PASS at that tested SHA:** Ruff nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run W2 baseline 21 existing / 0 new.
-- **Scoped mypy FAIL:** normal five-root command has four diagnostics; owner inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure 11 W2 + 1 SHARED; W1 imported boundaries `early_warning_threshold.py` and `exchanges/base.py`. Silent-import proposal is unexecuted and not an acceptance substitute.
-- **Three new label-property tests UNRUN:** added to `tests/test_q_t_labels.py`; no source calculation changed. Result 2 predates these additions. Current exact-head owner validation is required.
-- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` records PASS/GAP/NOT_EVALUABLE. Paired-reference multiclass Brier/log-loss remains a GAP. `docs/research/w2_495_post_merge_closeout_packet.md` prepares #495 closeout after #514 acceptance.
-- **Repository remains FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain sequenced.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** branch `w2/qt-evaluator-post-collection-fixes-20261228`, targeting current `main`; use PR #519 metadata for the docs tip. Exact tested W2 code SHA is `fc35aa77778c0347c009d92de4bd750593b234de`; current docs tip is a docs-only descendant.
+- **Latest owner Result 2:** run `20261229T170213Z-1823028` tested `fc35aa77778c0347c009d92de4bd750593b234de` exactly against main `3de94755c0a3a64038a2a8a507d84f04809083a4`; prechecks and publisher harness PASS.
+- **W2 scoped PASS:** Ruff nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run baseline 21 existing / 0 new.
+- **Scoped mypy FAIL:** four diagnostics, all OTHER_WORKER (W2=0 / SHARED=0 / UNKNOWN=0 / OTHER_WORKER=4). Static closure remains 11 W2 + 1 SHARED; W1 imported boundaries are `early_warning_threshold.py` and `exchanges/base.py`.
+- **Full suite:** 1,181 collected / 1,127 passed / 53 failed / 1 skipped; W2 baseline still 21 existing / 0 new. The report does not itemize the three new label tests separately; handoff H-W2-to-W1-029 requests a dedicated focused label stage.
+- **Repository remains FAIL:** Ruff 18 findings; global mypy 31 errors; full pytest 53 failures. No repository-green claim; #514 NOT ACCEPTED.
+- **Research notes:** four-state audit records PASS/GAP/NOT_EVALUABLE; paired-reference multiclass Brier/log-loss remains GAP. #495 post-merge packet is prepared but actual audit is blocked until #514 acceptance.
 - **Safety:** synthetic-only; no market/owner data, calibration refit, threshold selection, feature/schema changes, testnet or live activity.
 
 
@@ -204,11 +204,11 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 <!-- W2-STATUS -->
 - **W2 #512 DONE:** PR #512 merged under collection-repair acceptance with known baseline.
-- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** branch `w2/qt-evaluator-post-collection-fixes-20261228`, targeting current `main`; use live PR #519 metadata for the current head. W2 is synced to main, including the mandatory worker read-first protocol.
-- **Latest owner Result 2:** run `20261229T140808Z-1780349` tested code SHA `73f49ba6e1c20229715ce48628cdb3749d17e9c4` exactly against invocation main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; prechecks/publisher harness PASS.
-- **Historical scoped PASS at that tested SHA:** Ruff nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run W2 baseline 21 existing / 0 new.
-- **Scoped mypy FAIL:** normal five-root command has four diagnostics; owner inventory W2=0, SHARED=0, UNKNOWN=0, OTHER_WORKER=4. Corrected closure 11 W2 + 1 SHARED; W1 imported boundaries `early_warning_threshold.py` and `exchanges/base.py`. Silent-import proposal is unexecuted and not an acceptance substitute.
-- **Three new label-property tests UNRUN:** added to `tests/test_q_t_labels.py`; no source calculation changed. Result 2 predates these additions. Current exact-head owner validation is required.
-- **Research notes:** `docs/research/w2_514_four_state_contract_gap_audit.md` records PASS/GAP/NOT_EVALUABLE. Paired-reference multiclass Brier/log-loss remains a GAP. `docs/research/w2_495_post_merge_closeout_packet.md` prepares #495 closeout after #514 acceptance.
-- **Repository remains FAIL:** Ruff 18; mypy 31; pytest 1,174 collected / 1,120 passed / 53 failed / 1 skipped. #514 NOT ACCEPTED; #495/#507/#510/#484 remain sequenced.
+- **W2 #514 ACTIVE / PR #519 OPEN-DRAFT:** branch `w2/qt-evaluator-post-collection-fixes-20261228`, targeting current `main`; use PR #519 metadata for the docs tip. Exact tested W2 code SHA is `fc35aa77778c0347c009d92de4bd750593b234de`; current docs tip is a docs-only descendant.
+- **Latest owner Result 2:** run `20261229T170213Z-1823028` tested `fc35aa77778c0347c009d92de4bd750593b234de` exactly against main `3de94755c0a3a64038a2a8a507d84f04809083a4`; prechecks and publisher harness PASS.
+- **W2 scoped PASS:** Ruff nine paths; focused modules 20/20, 26/26, 21/21 and 103/103 (170 total); same-run baseline 21 existing / 0 new.
+- **Scoped mypy FAIL:** four diagnostics, all OTHER_WORKER (W2=0 / SHARED=0 / UNKNOWN=0 / OTHER_WORKER=4). Static closure remains 11 W2 + 1 SHARED; W1 imported boundaries are `early_warning_threshold.py` and `exchanges/base.py`.
+- **Full suite:** 1,181 collected / 1,127 passed / 53 failed / 1 skipped; W2 baseline still 21 existing / 0 new. The report does not itemize the three new label tests separately; handoff H-W2-to-W1-029 requests a dedicated focused label stage.
+- **Repository remains FAIL:** Ruff 18 findings; global mypy 31 errors; full pytest 53 failures. No repository-green claim; #514 NOT ACCEPTED.
+- **Research notes:** four-state audit records PASS/GAP/NOT_EVALUABLE; paired-reference multiclass Brier/log-loss remains GAP. #495 post-merge packet is prepared but actual audit is blocked until #514 acceptance.
 - **Safety:** synthetic-only; no market/owner data, calibration refit, threshold selection, feature/schema changes, testnet or live activity.
