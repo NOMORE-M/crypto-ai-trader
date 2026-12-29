@@ -96,16 +96,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** current-head owner VM evidence is recorded below; synthetic-only Stage 1 boundaries remain unchanged.
-- **Main invocation:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **W1 tested code head:** `425159693382d9d289ae21801c53ebbb72bccbbe` (`EXPECTED_SHA=ACTUAL_SHA`).
-- **Latest W1 Result 1:** `20261229T073655Z-1604331` at `2026-12-29T07:36:55Z`; prechecks PASS; invocation exit 1; aggregate `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL` (three failed stages).
-- **Focused PASS:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed/candidate publisher/W2 scoped-runner harnesses; quote-pilot Ruff + 19/19.
-- **Baseline PASS:** same-run full-pytest W1 comparison = 53 baseline failures / 0 new W1-owned failures.
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
+- **Main invocation:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **Latest exact W1 tested head:** `18191abb7550c90dc74aed4c5df7791bd6a1e0a0`.
+- **Latest W1 Result 1:** run `20261229T075539Z-1643489` at `2026-12-29T07:55:39Z`; expected=actual=current tested head; prechecks PASS; VMware exit 1; `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL` (three failed stages).
+- **Focused PASS:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; candidate fail-closed/W2 scoped-runner/publisher harnesses; runner fail-closed regression; quote-pilot Ruff + 19/19.
+- **Baseline PASS:** same-run W1 full-pytest comparison = 53 baseline W1-owned failures / 0 new.
 - **Global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
-- **Same-run W1 mypy signatures:** main 31, branch 27, common 27, main-only 4, branch-only 0. All 27 branch signatures match the known #457-origin W1 inventory (25 Binance Spot, 2 trading execution). Comparator status is FAIL because its current predicate requires exact equality; no branch-only signature is reported. The other seven global mypy errors are not attributed by this worker-filtered report.
-- **07:10 incident resolved:** that attempt used main's legacy-filename publisher and stopped before VMware; the 07:36 run used the candidate W1 workflow and published the exact-head Result 1. Use the active W1 `AGENTS.md` Section 5, never main's publisher, for numbered report paths.
-- **Next gate:** global Ruff/mypy/full-pytest failures and exact-signature mismatch remain unresolved for acceptance. W1 docs are being refreshed after the tested code SHA; resolve the live remote tip before the next exact-head run.
-- **Queue / boundaries:** #521 remains OPEN / DRAFT; #522, #486 and #517 remain queued. No merge, cleanup, indicators, market data, model fitting/selection, threshold promotion, testnet or live trading. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
+- **Mypy provenance:** main 31, branch 27, common 27, main-only 4, branch-only 0. All branch signatures match known #457 debt (25 Binance Spot, 2 trading execution); no branch-only W1 signature. Exact-set comparator is FAIL because of four main-only signatures. Seven remaining global mypy errors are unassigned by this report.
+- **Publisher incident:** the 07:10 attempt used main's legacy-filename publisher and stopped before VMware; subsequent W1 candidate Section 5 run completed and published numbered Result 1 correctly.
+- **Disposition:** #521 remains OPEN / DRAFT; #522, #486 and #517 stay queued. No merge, cleanup, indicators, market data, model fitting/selection, threshold promotion, testnet or live trading. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
