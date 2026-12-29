@@ -96,19 +96,16 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Worker 1 status — synthetic warning/actionability scorecard
 
 <!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** synthetic-only Stage 1; no indicators, market-data use, fitting, selection or promotion.
-- **Current main:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. Comparator code commit: `1cea454e48b507b1248c2185f5a40ffca1a17649`; newline-output fix: `508bcb8d75ad323a3712ef688ffdf175f9a4800b`. documentation updates followed, so resolve the exact W1 remote tip at run time.
-- **Latest owner Result 1:** run `20261229T064156Z-1541413` tested prior head `089446561007d09c8b7ae9b13d4b8c5edd2f3070`, not the current head. It is stale for current acceptance.
-- **Prior focused checks PASS at that prior SHA:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed regression; quote-pilot Ruff + 19/19; same-run full-pytest baseline 53 / 0 new W1-owned failures.
-- **Prior global status FAIL:** Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. Aggregate FAIL is not #487 acceptance.
-- **New W1 mypy comparator:** current publisher compares exact W1-owned `path:line[:column]:error-message` signatures between main and W1 in the same VM log. Result 1 receives counts only; main, shared and W2 diagnostic text is not published. Harness includes same-signature PASS and mismatch FAIL cases. These new edits have not yet been run. The comparator output is line-delimited after the latest publisher fix.
-- **Next owner gate:** run the active W1 branch's Section 5 command. Its candidate publisher/harness targets the live numbered report files and runs the candidate VM wrapper; it publishes W1 and W2 separately after one no-merge run. Do not use main's Section 5 publisher, which still targets legacy `VM Results W1/W2.txt` names. Require exact current SHA and numeric comparator fields; read only Result 1.
-- **Baseline inventory complete:** W1.md records the 53 historical node IDs, main definition presence, W1 refactor differences and introducing commits where verified. This is provenance, not a current-main failure rerun.
-- **Mypy debt:** 27 W1-owned signatures from #457 remain queued in #522 after #521 acceptance. Do not start #522.
-- **Lead disposition:** focused synthetic Stage 1 GO at an earlier SHA; #521 HOLD / NOT ACCEPTED until exact-head gates and aggregate required stages satisfy acceptance.
-- **Cross-lane handoff:** H-W1-to-W2-024 records main's undefined shared onset `_ONE`; W1 will not modify W2-owned source and will remove its duplicate fix only after W2's correction reaches main. W1 has not read Result 2.
-- **Safety / queue:** keep #521 OPEN / DRAFT; no merge, cleanup, #486/#517/#522, indicators, market data, model fitting/selection, threshold promotion, testnet or live trading. #94 OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
-<!-- /W1-STATUS -->
+- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT:** current-head owner VM evidence is recorded below; synthetic-only Stage 1 boundaries remain unchanged.
+- **Main invocation:** `fb37eff0c017508676502c1c6c44c3d25cef3bbf`. **W1 tested code head:** `425159693382d9d289ae21801c53ebbb72bccbbe` (`EXPECTED_SHA=ACTUAL_SHA`).
+- **Latest W1 Result 1:** `20261229T073655Z-1604331` at `2026-12-29T07:36:55Z`; prechecks PASS; invocation exit 1; aggregate `FINAL_BRANCH_RESULT=FAIL` / `ALL_STAGES=FAIL` (three failed stages).
+- **Focused PASS:** threshold Ruff + 42/42; scorecard Ruff + mypy + 42/42; fail-closed/candidate publisher/W2 scoped-runner harnesses; quote-pilot Ruff + 19/19.
+- **Baseline PASS:** same-run full-pytest W1 comparison = 53 baseline failures / 0 new W1-owned failures.
+- **Global FAIL:** repository Ruff 15 findings; global mypy 34 errors; full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped.
+- **Same-run W1 mypy signatures:** main 31, branch 27, common 27, main-only 4, branch-only 0. All 27 branch signatures match the known #457-origin W1 inventory (25 Binance Spot, 2 trading execution). Comparator status is FAIL because its current predicate requires exact equality; no branch-only signature is reported. The other seven global mypy errors are not attributed by this worker-filtered report.
+- **07:10 incident resolved:** that attempt used main's legacy-filename publisher and stopped before VMware; the 07:36 run used the candidate W1 workflow and published the exact-head Result 1. Use the active W1 `AGENTS.md` Section 5, never main's publisher, for numbered report paths.
+- **Next gate:** global Ruff/mypy/full-pytest failures and exact-signature mismatch remain unresolved for acceptance. W1 docs are being refreshed after the tested code SHA; resolve the live remote tip before the next exact-head run.
+- **Queue / boundaries:** #521 remains OPEN / DRAFT; #522, #486 and #517 remain queued. No merge, cleanup, indicators, market data, model fitting/selection, threshold promotion, testnet or live trading. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED.
 
 ## Worker 2 status — surge timing and point-in-time evaluation
 
