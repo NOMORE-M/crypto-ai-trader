@@ -101,15 +101,15 @@ One active W1 implementation branch at a time. Do not start the next item before
 
 ### ACTIVE: #514 / draft PR #519 — Q_t evaluator regressions
 
-- Branch: `w2/qt-evaluator-post-collection-fixes-20261228`.
-- Current exact head: `06a34827db7cc3b71599158d3f39f63b1444d307`; main: `fb37eff0c017508676502c1c6c44d3c25cef3bbf`; PR #519 remains OPEN/DRAFT.
-- Latest W2-only owner report: Result 2 run `20261229T081108Z-1697102`, tested this exact W2 head (`EXPECTED_SHA=ACTUAL_SHA`) against the exact main invocation SHA. Prechecks and publisher/fail-closed/W2-runner harnesses passed.
-- W2 scoped Ruff passed on all nine Python paths. Focused tests passed separately: alert family 20/20, onset observability 26/26, probability calibration 21/21, surge evaluation 103/103 (170 total). Same-run baseline comparison passed: 21 baseline W2 failure names / 0 new.
-- W2 scoped mypy remains exit 1 with four diagnostics. Publisher capture now reports `COLLECTED=4`, `ERRORS=4` and inventory total 4: W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Foreign paths/messages are intentionally not published. This closes the prior parser/capture ambiguity but does not turn the mypy stage green.
-- No W2 source repair is supported by the ownership evidence. W1/research lead must decide whether to add a separately tested W2-only type check (e.g. `mypy --follow-imports=silent` on the five W2 sources) while preserving the aggregate mypy FAIL, or specify another acceptance path. Any command change must be included in publisher/runner harnesses and validated on the owner VM.
-- Repository Ruff (18), global mypy (31) and full pytest (1,120 passed / 53 failed / 1 skipped) remain FAIL. `FINAL_BRANCH_RESULT=FAIL`, `ALL_STAGES=FAIL`; #514 is NOT ACCEPTED.
-- W2 has handed the exact report to W1/lead on PRs #521 and #519. No W1 scripts, shared source or W1-owned files changed by W2.
-- Keep #519 OPEN/DRAFT. Do not start #495/#507/#510/#484 until #514 is accepted; no indicators/schema changes, fitting, threshold selection, market data, owner data, testnet or live activity.
+- Branch: `w2/qt-evaluator-post-collection-fixes-20261228`; current tip must be refreshed from PR #519 metadata before owner execution. Main: `fb37eff0c017508676502c1c6c44d3c25cef3bbf`.
+- Owner-tested executable/code SHA: `06a34827db7cc3b71599158d3f39f63b1444d307`, Result 2 run `20261229T081108Z-1697102`. Subsequent #519 commits to this checkpoint are documentation-only.
+- W2 scoped Ruff passed on all nine paths. Four focused modules passed separately: 20/20, 26/26, 21/21, 103/103 (170 total). Same-run baseline comparison passed: 21 baseline W2 failure names / 0 new.
+- Original five-source scoped mypy exits 1 with four diagnostics; corrected ownership inventory is total 4, W2-owned 0, SHARED 0, UNKNOWN 0, OTHER_WORKER 4. Exact foreign paths/messages remain hidden from Result 2.
+- Read-only dependency map: `docs/research/w2_514_mypy_import_provenance.md`. `pyproject.toml` has strict mypy, `mypy_path=src`, no explicit `follow_imports`; default is `normal`, so imported modules are followed/type-checked. The W2 graph reaches W1-owned `early_warning_threshold.py` and `exchanges/base.py`; exact per-error assignment cannot be made from Result 2. Onset observability is SHARED and its `_ONE` fix is already in #519.
+- `--follow-imports=silent` follows imports but suppresses imported-module diagnostics. Applied to only the original five roots it could hide W2 transitive errors as well. The provenance note proposes a *supplemental only* dependency-closure check with all 12 W2-owned local roots explicit; it is not yet executed or accepted as a gate. Preserve the original normal five-root stage and global mypy FAIL.
+- W2 has completed the read-only diagnosis and docs. W1's current Section 5 candidate adds a Result-1-only route for W1-owned imported diagnostics; Result 2 remains W2-only. A single combined no-merge Section 5 owner batch is now due after candidate prechecks pass. W1 must consume only Result 1; W2 must consume only Result 2.
+- Repository Ruff (18), global mypy (31) and full pytest (1,120 passed / 53 failed / 1 skipped) remain FAIL. #514 is NOT ACCEPTED. No W1 scripts or source changed by W2.
+- Keep #519 OPEN/DRAFT. Do not start #495/#507/#510/#484 until #514 acceptance; no indicators/schema changes, fitting, threshold selection, market data, owner data, testnet or live activity.
 
 ### NEXT: #495 — exact statistical-grid closeout
 
