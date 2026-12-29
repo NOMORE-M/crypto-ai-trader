@@ -5,6 +5,19 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
+from crypto_trader.q_t_labels import QTOutcomeState
+from crypto_trader.q_t_onset_observability import (
+    QTOnsetEpisode,
+    QTOnsetExecutionStatus,
+    QTOnsetSupportStatus,
+    QTTargetOnsetType,
+    summarize_qt_onset_observability,
+)
+from scripts.buy_pressure_response_diagnostic import (
+    BuyPressureResponseEvidence,
+    BuyPressureStatus,
+    calculate_buy_pressure_response,
+)
 from scripts.qt_actionability_scorecard import (
     AfterCostOutcome,
     CandidateQualityFrontier,
@@ -28,21 +41,6 @@ from scripts.qt_actionability_scorecard import (
     paired_minimum_lead_identification,
     select_mission_constrained_candidate,
     select_warning_first_candidate,
-)
-
-from scripts.buy_pressure_response_diagnostic import (
-    BuyPressureResponseEvidence,
-    BuyPressureStatus,
-    calculate_buy_pressure_response,
-)
-
-from crypto_trader.q_t_labels import QTOutcomeState
-from crypto_trader.q_t_onset_observability import (
-    QTOnsetEpisode,
-    QTOnsetExecutionStatus,
-    QTOnsetSupportStatus,
-    QTTargetOnsetType,
-    summarize_qt_onset_observability,
 )
 
 BASE_DAY = date(2026, 3, 16)
@@ -1239,7 +1237,7 @@ def test_paired_minimum_lead_genuine_no_warning_is_not_unknown() -> None:
         _paired_lead_episode(
             reference_state=FirstWarningState.WARNING,
             challenger_state=FirstWarningState.NO_WARNING,
-            lower_minute=22,
+            lower_minute=18,
             upper_minute=28,
             reference_minute=15,
             challenger_minute=None,
@@ -1249,7 +1247,7 @@ def test_paired_minimum_lead_genuine_no_warning_is_not_unknown() -> None:
         _paired_lead_episode(
             reference_state=FirstWarningState.NO_WARNING,
             challenger_state=FirstWarningState.WARNING,
-            lower_minute=22,
+            lower_minute=18,
             upper_minute=28,
             reference_minute=None,
             challenger_minute=15,
