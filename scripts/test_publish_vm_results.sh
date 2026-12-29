@@ -507,7 +507,7 @@ SH
     else
       runner_exit=$?
     fi
-    printf "FAIL: branch w2/sample-branch at %s (exit %s)\n" "$w2sha" "$runner_exit"
+    printf "FAIL: w2/sample-branch at %s (exit %s)\n" "$w2sha" "$runner_exit"
     printf "===== Summary =====\nALL_BRANCHES=FAIL\n"
   } > "$target" 2>&1
   printf "%s\n" "$runner_main_sha" > "$fixture_root/main.sha"
