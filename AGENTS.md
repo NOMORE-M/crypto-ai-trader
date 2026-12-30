@@ -552,152 +552,37 @@ LIVE READINESS (build now, enable only on the owner's word)
   reconciled by hand. Account and region permission is confirmed by the
   owner only at the live gate, not before.
 
-## 13. CLEANUP PROGRAM: BACK TO SUDDEN LONG-SURGE
+## 13. BOUNDED EXISTING-PR CLOSEOUT — NO NEW WORKSTREAMS
 
-Pure removal and behaviour-preserving refactor. Each item is its own PR in
-its own lane. No item needs another item to be on main first, so nothing
-waits. `TradeDirection.SHORT` stays as a legacy READ value (old rows may
-contain it) and no production path may produce it. Add a test that proves
-this. Do not remove the enum member.
+**Owner release, effective 30 December 2026.** The owner has delegated lead decisions and authorised a narrow closeout of work already represented by existing PRs. This is not a general research or implementation restart. This section overrides the previous cleanup freeze only for the explicit work below.
 
-Rules for every cleanup PR:
-- Record the pre-change main SHA in the PR body. Git history keeps all
-  removed code; no tag is needed.
-- Before deleting a symbol, list its callers (grep and call graph) in the PR
-  and prove surge code does not use it. Keep shared helpers such as
-  first-passage labeling used by surge labels.
-- Characterization test first: freeze a fixture set and assert that surge
-  decisions, surge labels and forecasts are identical before and after.
-- Old registry rows, SQLite schemas and saved artifacts must still load and
-  list, read-only. Do not migrate or drop columns (for example
-  `supports_short`). Add a test that opens an old-format row.
-- State which tests were removed with the code and the new totals. Coverage
-  of the remaining surge path must not fall.
-- Remove the docs of removed code in the same PR.
+- **W1 may work only on existing PR #521 / issue #487 / branch `w1/early-warning-actionability-scorecard-20261228`.** Finish its present scorecard and validation-runner work; fix only reproducible W1-owned defects and complete exact-head validation. No further #486/#454 research progression or new features.
+- **W2 may work only on existing PR #519 / issue #514 / branch `w2/qt-evaluator-post-collection-fixes-20261228`.** Finish the present Q_t evaluator and test closeout; run the Q_t label module as a separately reported gate; fix only reproducible W2-owned defects and complete exact-head validation. Do not start #495, #484 or other queued research.
+- W1 and W2 may make commits only on their named existing branches and may incorporate current `origin/main` by a normal merge or rebase. Never force-push. Preserve current main's canonical `AGENTS.md`, `docs/coordination/CONTINUE.md` and mission-board status; do not restore superseded queues from branch-local historical copies.
+- **PR #510 remains OPEN / DRAFT / PARKED and untouched** until #519 has a final accepted/closed disposition and the research lead explicitly assigns its closeout. No commit, rebase or validation claim for #510 during this phase.
+- No new PRs, branches, issues, worktrees, handoffs, features, indicators, labels, horizons, model heads, market experiments or research queues. Do not take the next item from any historical worker queue.
+- Preserve the frozen Q_t schema, event labels, episode identity, strict availability rules, interval-censoring, warning/no-warning/unknown distinctions, fixed H/tau support and B=0.1 alert budget. Synthetic tests are correctness evidence only; do not claim market lift or economic benefit.
+- Each worker should use the existing PR thread for its single closeout instruction and then report only material head changes and the final evidence. No repetitive READ-FIRST/status comments or per-commit progress narration.
+- **Workers own their PR merges.** W1 may merge #521 and W2 may merge #519 themselves as soon as all section 6 conditions are met on the exact current PR head: the applicable owner VMware report contains `PASS: <branch> at <sha>`, expected/actual/head SHAs match, required stages are PASS, PR targets main, is not draft, GitHub reports mergeable, and the diff stays within lane. Squash merge pinned to that tested SHA and confirm main contains it and the branch is removed.
+- If any test fails, the SHA changes after validation, the PR remains draft/non-mergeable, a conflict occurs, evidence is incomplete, or scope is unclear, the worker must not merge. Record the exact blocker and ask the research lead to decide the next action. Do not require lead approval for a fully passing, exact-head merge.
+- A changed head invalidates prior exact-head evidence. Never merge an untested or failing head, and never relax a required gate merely to merge.
+- Do not delete any branch or close unrelated issues during this bounded closeout. Repository cleanup starts after #521/#519 receive final dispositions and #510 is explicitly resolved.
 
-Worker 2 lane
-- C1 `ai_prediction_decision.py`: `DecisionPolicy` becomes surge-only.
-  Delete the `"directional"` mode and default, the SHORT branch,
-  `minimum_directional_probability`,
-  `direction_model_not_independently_calibrated`, and the
-  `supports_short` branches in the risk manager.
-- C2 Delete the directional research in `learning_application.py` (about
-  1,620 lines), its `APP_MODEL_DIRECTIONAL_BARRIER_*` settings and dashboard
-  entries, its tests, and `docs/DIRECTION_FEATURE_RESEARCH.md`. Keep the
-  early-surge research.
-- C4 Forecast contract: remove `probability_up`, `probability_down` and
-  `direction_calibrated` from `ModelForecast` and the training heads. Bump
-  the model/forecast schema version, add a legacy reader so old registry rows
-  still list and load, and test it. No owner approval is needed; the legacy
-  reader test is the safety.
-- C6 Delete `cross_venue_*.py`, `asset_identity.py`, their tests and docs
-  after proving production does not import them. Move
-  `multi_strategy_research_specification.md` and
-  `LOCAL_FIRST_ARCHITECTURE_RESEARCH.md` to `docs/archive/`.
-- C7 Dead-code sweep for your files: run `vulture src --min-confidence 60`
-  (install in the sandbox only; do not add a dependency). Delete each
-  finding you can prove unused, for example `RiskGate`. Keep protocol,
-  handler and public-API methods.
-- C8 Split `learning_application.py` (12.5k lines) into cohesive modules
-  (labels, splits, calibration, evaluation, training, application),
-  behaviour-preserving, one extraction per PR, each behind characterization
-  tests. Then break the functions over 150 lines.
-- D1 Docs consolidation: shrink README to a landing page, fold
-  `docs/changes/*.md` into `CHANGE_HISTORY.md`, replace
-  `NEXT_SESSION_HANDOVER.md` with a short current-state file plus an
-  archive, retire `docs/COORDINATION.md`, fix the conflicting "current
-  main" statements.
+The mission remains: identify genuine sudden upward LONG Spot surges earlier, at better entry prices, with fewer false alerts and better prediction quality. #347 remains zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
 
-Worker 1 lane
-- C3 Remove unreachable SHORT and `supports_short` logic in
-  `trading_execution.py` and `exchanges/**`, keeping schemas and old rows
-  readable. Binance Spot stays `supports_short=False` as a stored fact.
-- C9 Dead-code sweep for your files (same method as C7), and the `assert`
-  replacement in the money path.
-- C10 Split the functions over 150 lines in `trading_execution.py` and
-  `exchanges/**`, behaviour-preserving, behind characterization tests.
+## 14. CURRENT QUEUE — BOUNDED EXISTING-PR CLOSEOUT
 
-## 14. QUEUES (take the first item in YOUR queue that is not DONE or BLOCKED)
+**Worker 1: ACTIVE CLOSEOUT — #521 only.** Existing branch `w1/early-warning-actionability-scorecard-20261228`. Sync current main safely, preserve canonical docs, finish the current W1 scorecard defects and branch-local validation-runner/harness work, run exact-head owner Result 1, and report the final PR disposition. No new research or follow-on queue.
 
-WORKER 1
-- W1-0 `scripts/vm_test.sh`: make `--no-merge` accept `main`; add a compact
-  summary block (one line per branch, exact tested SHA, final
-  `ALL_BRANCHES=` line) so the owner's paste stays short. Keep it read-only.
-- W1-1 Get PR #298 (unified local-state protocol) through the loop.
-- W1-2 Protective monitor: per-plan counter and log when no fresh quote
-  exists, a defined halt-new-entries threshold, tests for a stale quote at
-  trigger time. Replace the money-path `assert`s (C9).
-- W1-3 C3.
-- W1-4 Absolute, validated journal path required in live mode. Hard
-  max-quantity limit at the shared risk and adapter boundary.
-- W1-5 Failure-case tests and coverage for `paper.py` and `binance/spot.py`
-  (restart mid-order, duplicate fill, timeout then query, clock skew, rate
-  limit).
-- W1-6 Exchange-side protection for a LONG Spot position (OCO /
-  STOP_LOSS_LIMIT) against the mock adapter, failure modes documented, the
-  Binance behaviour verified in the official docs and cited in
-  `docs/research/`.
-- W1-7 Durable `LocalExchangeState` provider and runtime wiring in
-  paper-shadow mode only (compare, never send). Check at task start that
-  #298 is on main; if not, skip to the next item for this task.
-- W1-8 BNB-discount and multi-asset fee attribution from official docs.
-- W1-9 C9 then C10.
-- R Post-merge review of Worker 2's money-path PRs (C1, C4) when they appear
-  on main. Never blocks anything.
+**Worker 2: ACTIVE CLOSEOUT — #519 only.** Existing branch `w2/qt-evaluator-post-collection-fixes-20261228`. Sync current main safely, preserve canonical docs, run all existing focused Q_t modules including `tests/test_q_t_labels.py` as an explicit gate, resolve only W2-owned defects, run exact-head owner Result 2 and report the final PR disposition. No #495/#484 or follow-on queue.
 
-WORKER 2
-- W2-1 C1, then C2.
-- W2-2 Sudden-surge evaluation harness, research-only, on code already on
-  main and the existing paper cost model. First write and freeze in
-  `docs/contracts/model_signal.md`, before looking at any out-of-sample
-  result: the surge event definition (move size, time window, quiet-base
-  condition), the early-detection definition, the entry rule (next-candle
-  open plus spread and slippage), the exit rule (the paper LONG protective
-  path), costs, splits and the metric list. Metrics: precision and recall at
-  the entry threshold, false alarms per symbol per day, lead time before the
-  move, entry cost versus the move, after-cost expectancy per signal,
-  drawdown, calibration, all by time window and for unseen instruments,
-  against a naive baseline (enter on any breakout) and buy-and-hold. Replay
-  signals through entry and exit with `Decimal` costs, tick/lot rounding and
-  no impossible fills. Unit-test it with hand-computed cases. Add the
-  section 1 measures (EQ, CR, GB, maximum adverse excursion, lead time, alert
-  budget) to the metric list, and evaluate the existing exit rules by CR and
-  GB. Findings about the exit logic go to Worker 1 as a handoff, which Worker
-  1 treats as a priority item.
-  REFERENCE-CASE REPLAY. Build it in two parts. (a) Unit tests with a
-  synthetic universe: one symbol with a flat base then a surge, many flat
-  symbols, assert that only the surging symbol is flagged, that the entry
-  lands in the lower part of the move (EQ below the frozen limit), and that
-  the late-entry guard refuses a signal fired near the top. (b) The
-  `scripts/evidence_run.sh towns-case` replay for the owner's TOWNS/USDT
-  observation. It fetches PUBLIC no-key Binance klines (existing client) for
-  TOWNS/USDT and a broad sample of other symbols over the surrounding
-  window, into its own gitignored directory, excludes TOWNS/USDT from any
-  fitting, replays with the frozen rules, and prints: the time and price of
-  the low, the first signal time and price, EQ, the exit, CR, GB, maximum
-  adverse excursion, and which other symbols were flagged in the window.
-  One case is an anecdote. In the same run, report the same measures for
-  every surge event in the fetched window. Until an evidence run is allowed
-  (section 5), real-data results are "none produced". If the surge cannot be
-  found in the fetched data, report that instead of adjusting the rules.
-- W2-2b Late-entry guard in `ai_prediction_decision.py` and its tests, using
-  the limit frozen in W2-2. No hard-coded symbol. Version-bump the decision
-  policy and keep old decisions readable.
-- W2-3 C6, then C4.
-- W2-4 Data sufficiency note for the mission: how many surge events exist per
-  horizon, per symbol and per time window in the available data, from code
-  and tests with synthetic and archive fixtures. Write it to
-  `docs/research/`.
-- W2-5 Audit what has not been audited (section 15): label, split and
-  calibration paths in `learning_application.py`, `sqlite_maintenance.py`,
-  and the cost naming trap (`round_trip_fee_rate` is a per-side rate that
-  is doubled).
-- W2-6 C7, then C8.
-- W2-7 D1.
-- W2-8 `docs/live_readiness.md`: the live-gate checklist with evidence slots.
-- R Post-merge review of Worker 1's money-path PRs (#298, W1-2, W1-3, W1-4,
-  W1-6, W1-7) when they appear on main. Check every Binance claim against
-  the official docs. Never blocks anything.
+**#510: PARKED / NO TOUCH.** Revisit only after #519 has a final disposition and the research lead explicitly issues a closeout instruction. It is not a second active W2 branch.
+
+**Research: PAUSED.** No market data, backfill, training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live activity.
+
+**Lead sequence:** (1) receive final #521 and #519 branch heads and evidence; (2) accept/merge only branches satisfying section 6 exactly; (3) close/park any PR that cannot meet the gate, preserving its branch; (4) resolve #510; (5) only then conduct the final issue/branch cleanup audit. No auto-advance beyond these items.
+
+This bounded release supersedes the previous complete freeze only for #521 and #519. All other queues remain paused. Any additional task requires a new explicit owner release recorded here.
 
 ## 15. AUDIT CHECKLIST
 
