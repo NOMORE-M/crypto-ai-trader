@@ -10,7 +10,7 @@
   "current_task_title": "Implement the repository AI-efficiency and Git-structure redesign in one cohesive PR",
   "active_work_branch": "ai/repo-efficiency-20261230",
   "active_pr": 523,
-  "active_head_sha": "1f37960f52580ecc5a5ec045f811d8705bded17a",
+  "active_head_sha": "232633907d33544584b8054af5ee78fb8f69552a",
   "work_branches": {
     "active": [
       "ai/repo-efficiency-20261230"
@@ -33,14 +33,14 @@
     {
       "order": 3,
       "id": "AI-TEAM-003",
-      "title": "Confirm resolver adoption from W1/W2 actual SSH worktrees",
+      "title": "Confirm resolver adoption from actual VMware SSH worktrees",
       "status": "VALIDATING",
-      "blocker": "Actual VMware execution/adoption confirmations not yet received in this coordinator session."
+      "blocker": "Actual VMware execution/adoption confirmation remains outstanding."
     },
     {
       "order": 4,
       "id": "AI-TEAM-004",
-      "title": "After W1/W2 checkpoints, retire any remaining duplicated task detail in member profiles",
+      "title": "After worker checkpoint, retire any remaining duplicated task detail in member profiles",
       "status": "QUEUED"
     },
     {
@@ -52,6 +52,6 @@
       "status": "VALIDATING"
     }
   ],
-  "update_policy": "Research lead updates this state and ai/team shared policy/queue. Other members update only their own identity branches.",
-  "note": "PR #523 current head 1f37960f52580ecc5a5ec045f811d8705bded17a includes the single-worker consolidation and dynamic active-branch VM command. Actions run 52761034382: record validator PASS, resolver syntax/integration PASS, Ruff FAIL and mypy FAIL; pytest still IN_PROGRESS for both Python versions at last inspection. No VMware validation; do not merge."
+  "update_policy": "Research lead updates this state and ai/team shared policy/queue. The sole implementation worker updates only ai/member/worker-1.",
+  "note": "PR #523 current exact head 232633907d33544584b8054af5ee78fb8f69552a. Actions run 52768108411 succeeded: change-record validator, Python-scope detector and live single-worker resolver/shell fixture PASS; full Python matrix SKIPPED because PR changes no Python/source/test/script/tooling paths. Earlier broad run 52761034382 on prior head recorded Ruff 35, mypy 39 and pytest 74 failures; exact-base main run 52744783176 confirmed Ruff 35 but skipped mypy/pytest. No VMware/SSH validation; do not merge."
 }
