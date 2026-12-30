@@ -1,31 +1,25 @@
 # Sole Implementation Worker Handoff
 
-## Operating model
-There is one implementation worker: `worker-1`, owning all former W1/W2 implementation lanes. Work is strictly sequential. PR #521 is the sole active implementation task.
-
 ## Active task
-- PR #521 — `w1/early-warning-actionability-scorecard-20261228`
-- Exact remote head: `721ecaa4593f22d17c49f26b87af7bd7d1cd4c0c`.
-- Pinned main baseline: `5983c2c23115a816efbf48e306c6a85da7785dea`.
-- Prior exact-head evidence at `7eba6a19f0bb7590d774a37e2a69be5d42ad98ce`: W1-focused suite 292 passed; W1 Ruff/Mypy clean; publisher, fail-closed and W2-scoped harnesses passed. Whole-project suite failed 62 tests (1,111 passed, 1 skipped); Ruff 34 diagnostics; Mypy 12 diagnostics.
-- The old baseline comparison at `7eba6a19...` was strict no-regression (Ruff 35→34, Mypy 39→12, pytest failures 74→62; zero new items) but is not GREEN or acceptance.
-- New source repairs at `721ecaa...`: implement exact Decimal `timedelta`-to-seconds conversion; populate threshold naive-breakout total and component metrics consistently; define missing Decimal `_ONE` in onset observability.
-- These fixes require focused and full project reruns on the new SHA. No validation result from `7eba6a19...` applies to this new commit.
-- Single-worker ownership covers all former W1/W2 modules, tests and scripts. All repository-wide defects remain part of the active task; no cross-worker no-regression merge exception is applicable.
-- PR #521 remains OPEN / DRAFT / NOT ACCEPTED. Do not merge or advance to #519 until all required project gates pass on an exact current head and the owner VM report is published.
+PR #521 — `w1/early-warning-actionability-scorecard-20261228`
+- Exact remote head: `b0d86d26f020fcb57d06a787fc1bb21550f42283`.
+- PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
+- The worker is the sole implementation agent and owns all former W1/W2 code, tests and scripts. All remaining repository-wide quality failures stay inside the active task.
+- Previous exact-head diagnostics at `7eba6a19f0bb7590d774a37e2a69be5d42ad98ce` showed zero new diagnostics/failing test IDs versus pinned main, but full-suite tests and repository lint/type checks failed. Those results do not apply to later commits.
+- Commits after that diagnostic added threshold/onset source fixes, then `scripts/owner_quality_validation.sh` and a concise owner VM command. None has yet been run on the VMware host.
+- No merge, task progression, or GREEN claim until current exact head passes all required project gates.
+
+## Owner validation
+From the clean implementation checkout on this branch, the owner runs only:
+`clear`
+`bash scripts/owner_quality_validation.sh`
+The wrapper verifies current local and remote SHA, runs prechecks, runs main and the exact worker branch with `vm_test.sh --no-merge`, and publishes via `publish_vm_results.sh`. Test and publisher statuses stay separate. It does not merge or delete branches. Full logs remain under `/tmp/w1-quality-validation/<run-id>/`; reports publish to `vm-results`.
 
 ## Next actions
-1. Run focused threshold and onset/scorecard tests, then clear exact repository Ruff and Mypy diagnostics across the full project without ignoring or weakening checks.
-2. Run full `ruff check .`, `mypy`, `pytest --cov=crypto_trader --cov-report=term-missing`, and shell regression harnesses on the exact resulting head.
-3. Once the code gates are green, update this identity handoff/state and provide one exact SHA-pinned owner VM no-merge validation block. Publish and inspect both legacy worker report files as one worker evidence set.
-4. Merge only when all required VM gates are GREEN and the PR is open, ready (not draft), targets main and is mergeable.
+1. Owner executes the short validation command. Read both legacy VM result files together as one worker report set and inspect the exact candidate record.
+2. Use reported stage failures to finish repository-wide Ruff, Mypy, and pytest repair on this branch. Keep a clean failure ledger in the active repair record.
+3. Rerun full checks after fixes. Update this handoff/state at meaningful milestones.
+4. Merge only after all required project checks pass on the exact current head and PR is open, ready (not draft), targets main, and mergeable.
 
 ## Queue
-1. PR #519 — queued until #521 is DONE or explicitly retired.
-2. PR #327 — queued after #519 and PR #523 sequencing conditions.
-3. PR #335 — queued.
-4. PR #359 — queued.
-5. PR #510 — parked unless owner explicitly releases it.
-
-## Evidence policy
-Historical VM reports are stale unless exact expected and actual SHA match the current PR and remote branch. NO_REGRESSION is not GREEN. Do not update `ai/team` or other member branches.
+Next: PR #519 only after #521 is DONE or explicitly retired. PR #327 follows #519 and #523 sequencing. PRs #335 and #359 remain queued. PR #510 remains parked unless released by the owner.
