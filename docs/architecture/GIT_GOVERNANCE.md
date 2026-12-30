@@ -5,7 +5,7 @@
 - `main`: reviewed application code and permanent engineering instructions.
 - `ai/team`: shared roster, collaboration policy, global order and read-only resolver.
 - `ai/member/<id>`: persistent role, authority, current task pointer and personal handoff.
-- `w1/<task>`, `w2/<task>`: temporary implementation branches; one active task per worker.
+- `worker/<task>`: new temporary implementation branches. Existing `w1/*` and `w2/*` refs are legacy task branches owned by the sole worker; only one active task/branch/worktree exists.
 - `vm-results`: append-only, worker-separated VMware evidence.
 - GitHub issues/PRs: task specification, reproduction, acceptance proof, discussion and merge lifecycle.
 
@@ -13,7 +13,7 @@ Identity branches never merge into main. Main does not carry worker-specific dia
 
 ## Working-tree isolation
 
-Use one Git worktree per concurrent writer. Each worktree has one checked-out implementation branch; never share a worktree or switch its branch as a coordination mechanism. Before adding a worktree, inspect `git worktree list --porcelain` and confirm the branch is not already checked out. Use the assigned task branch, not a new branch for each chat. Remove only the completed worker's own worktree after the PR is merged and main is verified. Do not prune or remove unknown worktrees.
+Use one Git worktree for the sole active implementation worker. It has one checked-out task branch; never run two task branches at once or switch the branch underneath active work. Before adding a worktree, inspect `git worktree list --porcelain` and confirm the branch is not already checked out. Use the assigned task branch, not a new branch for each chat. Remove only the completed worker's own worktree after the PR is merged and main is verified. Do not prune or remove unknown worktrees.
 
 The VM validation runner may create temporary detached worktrees for exact-ref tests. These are validation workspaces, not interactive agent worktrees.
 
@@ -31,16 +31,17 @@ Recommended owner-admin settings when repository administration access is availa
 
 ## Why CODEOWNERS is not yet used
 
-AI roles are Git branch/workflow identities, not distinct GitHub users or teams. All visible PRs currently use the repository owner account. A CODEOWNERS entry naming that same account would not provide real Worker 1 / Worker 2 isolation and may create an approval bottleneck. Add CODEOWNERS only when distinct maintainers/teams or a deliberate human approval policy exist. Use GitHub permissions/rulesets—not branch-name matching—to enforce access boundaries.
+AI roles are Git branch/workflow identities, not distinct GitHub users or teams. All visible PRs currently use the repository owner account. CODEOWNERS would not provide meaningful role-level enforcement while identities share the same GitHub principal. Add CODEOWNERS only when distinct maintainers/teams or a deliberate human approval policy exist. Use GitHub permissions/rulesets—not branch-name matching—to enforce access boundaries.
 
-## Parallel-work rules
+## Single-worker execution
 
-- Two active implementation workers are the default. Add more writers only when tasks are genuinely independent and file ownership is disjoint.
-- Allocate file/test ownership in the member profile and task packet before parallel execution.
-- Shared configuration, workflow files and high-contention docs have one designated writer.
-- Reviewers inspect read-only and return path/line, severity, reproduction, impact and recommended correction. They do not patch implementation branches.
+- Exactly one implementation worker is active. Its global queue is strictly sequential to eliminate cross-worker waits, lane handoffs and competing worktrees.
+- The worker owns all former W1 and W2 implementation areas. Existing branch prefixes are compatibility labels only; both resolve to the same worker.
+- The research lead owns the shared queue and policy, not a second coding lane.
+- Reviewer is an optional read-only function for high-risk changes; it does not implement fixes or create a parallel queue.
+- Shared workflows, root policy and shared configuration have one designated writer.
 - Merge only exact tested heads. Revalidate when a branch head or base changes.
-- Measure startup context, time to first reproduction, first-pass acceptance, rework, cross-worker conflicts and owner interruptions. More agents are not an efficiency metric.
+- Measure time to first reproduction, first-pass acceptance, queue waiting, rework and owner interruptions. More agents are not an efficiency metric.
 
 ## Change-history storage
 

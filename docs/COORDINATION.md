@@ -9,6 +9,6 @@ This page is an index, not a task board. Current coordination state has one cano
 - Frozen contracts: [`contracts/`](contracts/)
 - VMware procedure: [`coordination/VM_VALIDATION.md`](coordination/VM_VALIDATION.md)
 - Quality acceptance: [`coordination/QUALITY_REPAIR.md`](coordination/QUALITY_REPAIR.md)
-- Validation evidence: `vm-results`, one report per worker
+- Validation evidence: `vm-results`, both legacy report files belong to the sole worker
 
 `coordination/W1.md` and `W2.md` are retired compatibility aliases. Their prior contents remain in Git history, but must not be used for live task state. Dated handovers are historical. Do not create parallel queues, worker diaries or status snapshots here.

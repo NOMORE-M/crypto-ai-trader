@@ -10,7 +10,7 @@ At the start of every task or continuation, run from the assigned checkout:
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The compact output identifies the member, current checkout, active task, PR, branch, state and live SHAs. Then load only what is needed: `task` (full personal assignment), `policy` (shared rules), `team` (all members/queue), `handoff` (personal resume note), or `validate` (VM/quality procedures). From an unassigned branch, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`. Never infer identity from chat or stale files.
+The compact output identifies the member, current checkout, active task, PR, branch, state and live SHAs. Then load only what is needed: `task` (full personal assignment), `policy` (shared rules), `team` (all members/queue), `handoff` (personal resume note), or `validate` (VM/quality procedures). From an unassigned branch, add `--member <owner|research-lead|worker-1|reviewer>` after `whoami`. Never infer identity from chat or stale files.
 
 Source-of-truth order:
 1. Owner's latest explicit product/risk/authorisation decision.
@@ -19,7 +19,7 @@ Source-of-truth order:
 4. Selected `ai/member/<id>` branch: member role, state and handoff.
 5. Active GitHub issue/PR: exact task requirements, acceptance and technical discussion.
 6. Frozen contracts under `docs/contracts/`.
-7. `vm-results`: append-only validation evidence; a worker reads only its own report.
+7. `vm-results`: append-only validation evidence; the sole worker reads both legacy W1/W2 report files as one evidence set.
 8. Historical files/comments: context only, never task authority.
 
 Do not duplicate task descriptions or status across these sources. Each fact has one authoritative home.
@@ -45,16 +45,17 @@ Do not add DCA/averaging-down logic or treat descending ladder buys as surge ent
 - Never commit credentials, tokens, private data or local runtime artefacts. Never weaken promotion gates or claim market performance without held-out after-cost evidence.
 - Hosted CI is automation, not the authoritative VMware acceptance result. Do not claim CI or publisher success as a VM test PASS.
 
-## 4. Ownership and parallel work
+## 4. Ownership and one-worker execution
 
-The shared roster/rules are on `ai/team`; member authority and lane boundaries are on each `ai/member/<id>` branch. Each implementation worker has one active task, branch and isolated worktree. Queued tasks start only after the previous task has a final disposition.
+There is exactly one implementation worker: `worker-1`. It owns the full application/test/tooling surface, including the former W1 and W2 lanes. Legacy `w1/*` and `w2/*` refs both resolve to that same member; new task branches should use `worker/*`. The former `worker-2` identity is retired and must not be assigned work.
 
-- Edit only your assigned code/test lane. Whole-repository diagnostics do not grant authority to edit another worker's files.
-- Report cross-lane failures with exact path/line, command, diagnostic, impact and minimal reproducer. Continue independent work.
-- Shared configuration, CI and high-contention docs have one designated writer. Coordinate before editing them.
-- Use separate Git worktrees for concurrent writers. Never share a checkout or switch the branch underneath another agent. Inspect `git worktree list --porcelain` before creating/removing one.
-- Never force-push. Never delete `main`, `vm-results`, another member's branch or any branch with an open PR. Identity branches are permanent role records; never merge them into main.
-- Members update only their own identity branch. The research lead alone updates `ai/team` shared policy/queue and its own member branch. The owner controls owner identity and product/risk authorisation.
+- The sole worker has one active task, one implementation branch and one interactive worktree. Finish or explicitly retire the active task before activating the next queue item. Do not run W1/W2 branches concurrently and do not wait for a second implementation worker.
+- The worker may inspect and fix defects anywhere in the repository within the active task and frozen contracts. There is no cross-lane handoff boundary between former W1 and W2 areas.
+- The research lead owns `ai/team`, the global queue and shared policy. The sole worker owns only `ai/member/worker-1` for personal state. The owner controls owner identity, product direction and risk authorisation.
+- Shared GitHub workflows, root policy and shared configuration have one designated writer; coordinate with the research lead before editing.
+- The reviewer is an optional read-only function, not an implementation worker. It has no coding queue and cannot block routine work.
+- Use one dedicated worktree for the sole active task. Inspect `git worktree list --porcelain` before creating/removing it. Never share a writable checkout or switch branches under an active task.
+- Never force-push. Never delete `main`, `vm-results`, another member's identity branch or any branch with an open PR. Identity branches are permanent records and never merge into main.
 
 ## 5. Task workflow
 
@@ -63,8 +64,8 @@ The shared roster/rules are on `ai/team`; member authority and lane boundaries a
 3. Reproduce one root cause before editing. Bugs get a regression test first; refactors get characterisation coverage first.
 4. Trace the actual call path, make the smallest complete fix and retain/add regression coverage. Do not patch symptoms or suppress diagnostics.
 5. Run focused tests/static checks; then exact-ref VMware validation at the task's acceptance gate.
-6. Inspect your diff, update your own `STATE.json` and `HANDOFF.md` at meaningful milestones, and publish only your own VM report.
-7. Workers own their PR lifecycle. Merge only under Section 7. Verify the merge on main before removing only your own completed branch/worktree.
+6. Inspect your diff, update `ai/member/worker-1:STATE.json` and `HANDOFF.md` at meaningful milestones, and read both legacy VM report files as one worker-owned evidence set.
+7. The sole worker owns the PR lifecycle. Merge only under Section 7. Verify the merge on main before removing only the completed task branch/worktree.
 
 Use the matching on-demand skill under `.agents/skills/` for startup, implementation, worktrees, review, validation or merge/cleanup. Skills are procedures, not competing policy sources.
 
@@ -91,7 +92,7 @@ Evidence vocabulary:
 - `GREEN`: every required check passed on the exact candidate SHA.
 - `NOT_RUN`, `UNAVAILABLE` and `FAIL` are distinct. Missing/stale evidence is not PASS.
 
-A worker may merge its own PR only when it targets main, is open and ready (not draft), GitHub says mergeable, current PR head equals the tested SHA, applicable VM gates pass, and the diff stays in its lane. Staged no-regression is allowed only where current quality-repair policy explicitly permits it; never call it GREEN. Pin the merge to the tested SHA, verify main contains it, then clean up only your own completed source branch/worktree.
+The sole worker may merge its own PR only when it targets main, is open and ready (not draft), GitHub says mergeable, current PR head equals the tested SHA, all required VMware checks pass on that exact head, and the scope matches the active task. A NO_REGRESSION result is not sufficient for a normal implementation merge; this serial workflow requires GREEN. Pin the merge to the tested SHA, verify main contains it, then clean up only the completed task branch/worktree.
 
 Each PR adds one new `docs/changes/YYYYMMDD-<branch-slug>.md` record (maximum 10 lines). Do not edit `docs/CHANGE_HISTORY.md` in ordinary PRs; it is the frozen legacy index and no longer a shared write target. The merge workflow finalises each PR's own record.
 

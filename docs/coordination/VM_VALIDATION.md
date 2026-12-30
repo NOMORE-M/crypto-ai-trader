@@ -11,10 +11,8 @@ pipeline. Capture test and publication exit codes separately; a successful
 publisher must never relabel failed tests as green.
 
 PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate
-`main` plus the current W1 #487 and W2 #514/#519 implementation branches
-only when their exact remote refs exist. Always use `--no-merge`.
+the retired `w1/vm-results-publisher-20261228` branch. The W1/W2 report filenames remain for existing evidence compatibility, not separate worker ownership. Use the publisher and
+its regression harness directly from the freshly pulled `main`. Validate `main` plus the sole worker's current active implementation branch. The current active task is #521; #519 is queued and must not be treated as a parallel active task. Include additional refs only when a specific exact-head acceptance run requires them. Always use `--no-merge`.
 
 ```
 clear
@@ -97,8 +95,7 @@ else
 fi
 ```
 
-The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`.
+The publisher appends shared `main` evidence to both legacy report files, routes `w1/*` branches to `VM Results W1.txt`, and routes `w2/*` branches to `VM Results W2.txt`. The sole implementation worker owns and reads both files; the split is retained only for historical branch-family compatibility.
 The `vm-results` branch is an orphaned report-only branch whose entire tree
 contains exactly those two files. Each new publisher commit stages and changes
 only those two paths; the full VM log remains under `/tmp` and is never pushed.
@@ -115,7 +112,7 @@ Test status and publication status remain independent:
   publisher copies local report outputs into a unique
   `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
 
-Workers fetch `origin/vm-results` and consume only their own named report.
+The sole worker fetches `origin/vm-results` and consumes both named reports as one evidence set.
 Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
 record only when EXPECTED_SHA equals ACTUAL_SHA and the current remote branch
 head, FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS.

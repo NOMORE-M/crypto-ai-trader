@@ -24,7 +24,7 @@ Run from the assigned identity/task branch:
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-From an unassigned branch such as `main`, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`.
+From an unassigned branch such as `main`, add `--member <owner|research-lead|worker-1|reviewer>` after `whoami`.
 
 ## Resolver commands
 
@@ -52,4 +52,4 @@ The one-line fetch/show command above is the supported wrapper. The commands abo
 | Validation evidence | `vm-results` (own report only) |
 | Historical audit | Git history and `docs/archive/` |
 
-Two implementation workers, one task/branch/worktree per worker, a coordinator maintaining the shared queue, and an on-demand read-only reviewer for high-risk changes. Keep main and identity branches permanent; implementation branches are task-scoped. Paper-only, training-disabled, live-disabled.
+One implementation worker owns both legacy W1/W2 code areas and works through one serial queue in one task branch/worktree. The research lead maintains the shared queue; an on-demand reviewer may inspect high-risk work read-only. Keep main and identity branches permanent; implementation branches are task-scoped. Paper-only, training-disabled, live-disabled.

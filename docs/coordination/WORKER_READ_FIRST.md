@@ -22,11 +22,11 @@ Then read current `AGENTS.md`, active issue/PR and relevant contracts/source/tes
 
 ## Coordination rules
 
-- One active implementation task, branch and isolated worktree per worker.
-- Never share a writable worktree; keep code/test ownership disjoint.
-- Update only your own member state/handoff. Research lead maintains `ai/team`.
+- Exactly one implementation worker, one active task/branch/worktree, owning both former W1 and W2 code areas.
+- No cross-worker waiting or W1/W2 implementation handoffs. Complete the active task before activating the next queued branch.
+- The sole worker updates only `ai/member/worker-1`; research lead maintains `ai/team`.
 - Use GitHub PRs for technical acceptance and discussion; do not create parallel task diaries.
-- Read only your own `vm-results` report.
+- Read both legacy W1/W2 VM report files as one evidence set.
 - `NO_REGRESSION` is not `GREEN`; missing/stale exact-SHA evidence is not PASS.
 - Preserve paper-only, training-disabled, live-disabled and owner-data restrictions.
 - `docs/coordination/W1.md` and `W2.md` are retired aliases, not live status.

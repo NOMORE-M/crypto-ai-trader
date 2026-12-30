@@ -75,13 +75,13 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 For a fresh chat without a local checkout, start with [START_HERE.md](START_HERE.md). Live GitHub control-plane records are the current source of identity, assignment and handoff; dated chat handovers are not authoritative.
 
-Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
+There is one implementation worker, `worker-1`, covering both legacy W1 and W2 code areas. Roles, authority, current assignments, the single serial queue and handoffs are stored on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the active member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; task work remains on the existing PR branches. `vm-results` stays dedicated to append-only validation reports.
+This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; both `w1/*` and `w2/*` task branches resolve to the sole worker. `vm-results` stays dedicated to append-only validation reports; the sole worker reads both legacy report files.
 
 ## Project documentation
 
@@ -102,8 +102,8 @@ This resolves the member from the current Git branch and displays its current ro
 ## Programme status — project-wide quality repair
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 and W2 remain on their current implementation tasks; exact role, authority, task, queues and handoff state live on the [Git AI team control plane](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and each member's identity branch.
-- **Active PRs:** W1 #521 and W2 #519. Queued follow-ups: W1 #327; W2 #335 then #359. #510 remains parked by default. All changes require current-main sync/rebase and exact-head VMware validation.
+- **Owner directive:** one implementation worker owns the complete project code/test surface and works through one serial queue using the connected VMware host. Legacy W1/W2 branch prefixes no longer imply separate worker identities. Current role, authority, queue and handoff live on the [Git AI team control plane](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team).
+- **Active PR:** sole worker #521. Next: #519, then #327 disposition, #335 and #359. #510 remains parked. Only one implementation branch is active at a time; all PRs require current-main sync/rebase and exact-head VMware validation.
 - **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). Reopening is not merge approval. Preserve each branch's history.
 - **Open non-PR issues:** 11 after housekeeping. Nineteen queued/deferred issues were closed as `not_planned` for that cycle, not marked completed.
 - **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.

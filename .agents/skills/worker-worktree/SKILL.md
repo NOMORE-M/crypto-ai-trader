@@ -1,14 +1,16 @@
 ---
 name: worker-worktree
-description: Create, inspect or remove an isolated Git worktree for an AI implementation worker. Use when multiple workers share one VMware clone or when starting/finishing a task workspace.
+description: Create, inspect or remove the single implementation worker's isolated Git worktree in crypto-ai-trader.
 ---
 
-# Isolated worker worktree
+# Sole implementation worktree
+
+There is exactly one implementation worker. Maintain one interactive worktree and one active task branch for it.
 
 1. Run `git fetch origin` and inspect `git worktree list --porcelain`.
-2. Confirm the task branch exists on origin, is assigned to this member and is not checked out in any worktree.
-3. Add a dedicated sibling worktree for that assigned branch. Check the repository's branch-tracking state before choosing a local branch/ref; never create a competing branch with the same name.
-4. Keep exactly one active implementation branch in this worker worktree. Do not switch it under an active task.
-5. Never share a writable worktree. Do not work in a detached validation worktree.
-6. Before cleanup, verify the PR is merged, main contains the merge, the source branch is no longer active and the path belongs to this worker.
-7. Remove only that known completed worktree. Do not use `--force`, `git worktree prune`, broad recursive deletion or cleanup on unknown paths.
+2. Confirm the next task is ACTIVE in `ai/team:QUEUE.md` / `ai/member/worker-1:STATE.json`, the branch exists on origin and is not checked out elsewhere.
+3. Use the assigned task branch. Existing `w1/*` and `w2/*` branches both belong to worker-1; new branches should use `worker/*`.
+4. Do not create a second implementation worktree or work concurrently on a queued branch.
+5. Do not work in detached validation worktrees or switch the active worktree under an open task.
+6. Before cleanup, verify the PR is merged, main contains the merge, and the source branch is no longer active.
+7. Remove only the known completed worker worktree. Do not use `--force`, `git worktree prune`, broad recursive deletion or cleanup on unknown paths.
