@@ -6,15 +6,13 @@
   "role_branch": "ai/member/research-lead",
   "control_branch": "ai/team",
   "status": "VALIDATING",
-  "current_task_id": "AI-TEAM-001",
-  "current_task_title": "Validate the Git-native AI identity/task resolver from assigned worker branches",
-  "active_work_branch": "ai/team",
-  "active_pr": null,
-  "active_head_sha": null,
+  "current_task_id": "AI-TEAM-005",
+  "current_task_title": "Implement the repository AI-efficiency and Git-structure redesign in one cohesive PR",
+  "active_work_branch": "ai/repo-efficiency-20261230",
+  "active_pr": 523,
+  "active_head_sha": "b67b06e4a1fe6f2821334548a3885d994c1aaf73",
   "work_branches": {
-    "active": [
-      "ai/team"
-    ],
+    "active": ["ai/repo-efficiency-20261230"],
     "queued": []
   },
   "queue": [
@@ -27,30 +25,31 @@
     {
       "order": 2,
       "id": "AI-TEAM-002",
-      "title": "Add the required identity command and canonical control-plane pointers",
+      "title": "Add identity command and canonical control-plane pointers",
       "status": "IMPLEMENTED"
     },
     {
       "order": 3,
       "id": "AI-TEAM-003",
-      "title": "Have W1/W2 validate the resolver from actual task branches and record adoption handoff",
-      "status": "VALIDATING"
+      "title": "Confirm resolver adoption from W1/W2 actual SSH worktrees",
+      "status": "VALIDATING",
+      "blocker": "Actual VMware execution/adoption confirmations not yet received in this coordinator session."
     },
     {
       "order": 4,
       "id": "AI-TEAM-004",
-      "title": "After active workers stabilize, remove any remaining obsolete duplicate instructions and references",
+      "title": "After W1/W2 checkpoints, retire any remaining duplicated task detail in member profiles",
       "status": "QUEUED"
+    },
+    {
+      "order": 5,
+      "id": "AI-TEAM-005",
+      "title": "Implement repository AI-efficiency and Git-structure redesign",
+      "pr": 523,
+      "branch": "ai/repo-efficiency-20261230",
+      "status": "VALIDATING"
     }
   ],
-  "update_policy": "Research lead updates this member state and ai/team. Other members cannot modify this branch.",
-  "heads_at_validation": {
-    "main": "5983c2c23115a816efbf48e306c6a85da7785dea",
-    "ai/team": "5eace45e41886d8db65ca16cbabfd6e1678056ea",
-    "ai/member/owner": "87933223d5bb54909b49d4efeb21df806f8783f0",
-    "ai/member/worker-1": "3a222ffb8aba10c564d6409b79036da30070a57a",
-    "ai/member/worker-2": "c5ea68bdb6c36e2580a99d51552b05f66c84e116",
-    "ai/member/reviewer": "499ef5026e96f6ea7d5b649254472e0e17b3b581"
-  },
-  "note": "The branch hashes above are control-plane initialization snapshots; the resolver refreshes main/member/active-task refs live. Do not use these hashes as current task branch validation evidence."
+  "update_policy": "Research lead updates this state and ai/team shared policy/queue. Other members update only their own identity branches.",
+  "note": "This branch is live state; refresh PR head and validation evidence before any disposition. The SHA above identifies the current PR head at this checkpoint, not VM validation evidence."
 }

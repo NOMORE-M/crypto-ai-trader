@@ -1,31 +1,28 @@
-# Research Lead Handoff — Git-native AI Team Control Plane
+# Research Lead Handoff — Repository AI efficiency refactor
 
-## Implemented
+## Current task
 
-- Created shared `ai/team` branch with `TEAM.md`, `TEAM.json`, `QUEUE.md`, `POLICY.md`, `tools/ai-team.sh`, and archived the pre-control-plane mission board.
-- Created persistent member branches `ai/member/owner`, `ai/member/research-lead`, `ai/member/worker-1`, `ai/member/worker-2`, `ai/member/reviewer`, each with `MEMBER.md`, `STATE.json`, `HANDOFF.md`.
-- Added one-command identity/task resolver. Default `whoami` derives the role from the current Git branch and prints live main/control/active-branch heads, member state, shared team contract/policy/global queue, role authority and handoff. It is read-only.
-- The script fetches only the shared index, main, the selected member branch and that member's active implementation branch on a normal identity lookup; `team` intentionally loads all member state.
-- Updated main `AGENTS.md`, README, CONTINUE and WORKER_READ_FIRST; moved long VM and project-wide quality instructions into `VM_VALIDATION.md` and `QUALITY_REPAIR.md`. Root AGENTS is approx. 26KB, below the 32KiB Codex guidance limit.
-- Preserved `vm-results` as append-only evidence and left all implementation branches/PR heads untouched.
+PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/repo-efficiency-20261230`. Current recorded head: `b67b06e4a1fe6f2821334548a3885d994c1aaf73`. Refresh from GitHub before using.
 
-## One command
+## Implemented in this pass
 
-```bash
-git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
-```
+- Reduced root `AGENTS.md` from 26,057 to 10,268 characters while retaining mission, safety, ownership, engineering and exact-head acceptance rules.
+- Added six repo skills: start-task, implement-fix, worker-worktree, validate-vm, review-pr and merge-cleanup.
+- Added `START_HERE.md` for fresh chats with no checkout and `docs/architecture/GIT_GOVERNANCE.md`.
+- Replaced oversized `docs/coordination/W1.md` and `W2.md` active ledgers with short pointers. Prior full contents remain in Git history.
+- Replaced dated `NEXT_SESSION_HANDOVER.md` with a live bootstrap pointer; refreshed README, COORDINATION, CONTINUE and WORKER_READ_FIRST.
+- Switched PR documentation to one independent `docs/changes/YYYYMMDD-<slug>.md` file. `CHANGE_HISTORY.md` is frozen as a legacy consolidated index; quality and merge workflows now validate/finalise per-PR files.
+- Updated live `ai/team` resolver with compact `whoami` and `task`, `policy`, `team`, `handoff`, `validate` modes; added task queue entry for PR #523.
 
-On an unassigned branch use `whoami --member <owner|research-lead|worker-1|worker-2|reviewer>`.
+## Validation and limitations
 
-## Validation status
+- GitHub branch/diff/tree inspection performed; PR #523 is open and targets main.
+- A GitHub Actions step now checks resolver `bash -n` on PRs.
+- Local shell/YAML execution and actual VMware SSH validation were not available from this coordinator environment (container DNS lookup failed). No shell syntax, YAML, tests or VM PASS is claimed until the workflow/VM commands execute.
+- GitHub reports no rulesets; classic branch-protection inspection returned 403. No branch protection was configured. Actual per-role write isolation requires distinct GitHub identities/permissions, not branch naming.
+- W1 #521, W2 #519, parked #510 and their source branches were not modified.
+- W1/W2 member branches were not changed because each member owns its own identity branch. Their long task profiles remain an outstanding cleanup after each worker's current checkpoint.
 
-- GitHub state inspection confirms all five identity refs and required files exist.
-- Reviewed the shell script and its branch patterns; role resolution is branch-based, and it reports a warning when a known role is checked out on a branch that is neither active nor queued.
-- The script is read-only and does not authenticate the actual AI model/session; it resolves the project's assigned role from Git state.
-- Full execution of the exact optimized script on the actual VMware host has **not** been performed from this coordinator session. W1 and W2 have been told to run the identity command from their assigned SSH checkouts and verify the result. Until confirmed, keep the lead state VALIDATING rather than DONE.
+## Next action
 
-## Next
-
-1. W1 and W2 invoke the command from their active implementation checkouts and confirm that their respective identity/task state is displayed correctly.
-2. Each worker updates only its own `ai/member/<id>` `STATE.json`/`HANDOFF.md` at the next meaningful checkpoint.
-3. Research lead records adoption, then only after the active code work reaches a stable checkpoint, removes any remaining redundant instruction material.
+Refresh PR #523's check runs and exact head. Fix any workflow or resolver defects. Obtain exact-head VMware validation before merge. Keep lead status VALIDATING until those proofs exist.
