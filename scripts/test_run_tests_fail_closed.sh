@@ -70,7 +70,7 @@ case "$name" in
         ;;
     ruff)
         case "$*" in
-            "check src tests")
+            "check .")
                 exit_code="${STUB_REPO_RUFF_EXIT:-0}"
                 ;;
             *"qt_actionability_scorecard.py"*)
@@ -169,6 +169,7 @@ assert_contains "$CASE_OUTPUT" "STAGE_FULL_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_RUFF=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "ruff check ."
 assert_log_contains "$CASE_LOG" "mypy "
 assert_log_contains "$CASE_LOG" "pytest --cov=crypto_trader"
 assert_log_contains "$CASE_LOG" "pytest scripts/test_quote_pilot_report.py"
