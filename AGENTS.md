@@ -552,34 +552,35 @@ LIVE READINESS (build now, enable only on the owner's word)
   reconciled by hand. Account and region permission is confirmed by the
   owner only at the live gate, not before.
 
-## 13. REPOSITORY CLEANUP FREEZE — NO NEW PRS
+## 13. BOUNDED EXISTING-PR CLOSEOUT — NO NEW WORKSTREAMS
 
-**Owner directive, effective 30 December 2026.** The repository is in a controlled cleanup freeze. This section overrides every older cleanup programme, per-item PR instruction, worker queue and auto-advance rule until the owner explicitly releases the freeze.
+**Owner release, effective 30 December 2026.** The owner has delegated lead decisions and authorised a narrow closeout of work already represented by existing PRs. This is not a general research or implementation restart. This section overrides the previous cleanup freeze only for the explicit work below.
 
-During this freeze:
-- Do not create PRs, branches, issues, handoffs, worktrees, or new task queues.
-- Do not start feature, indicator, model, calibration, training, market-data, research or implementation work.
-- Do not create commits on worker branches. Do not rebase, merge, force-push, delete or rename existing branches.
-- W1 #521, W2 #519 and safety PR #510 stay OPEN / DRAFT. The research lead may close a PR only after confirming it is explicitly parked or superseded, posting a disposition comment, and preserving its unmerged branch. Workers may not close PRs during the freeze.
-- Preserve the existing commits, tests, reports, issue discussions and branch history. Do not discard work merely because it is unvalidated.
-- W1 PR #521 and W2 PR #519 remain OPEN / DRAFT / NOT ACCEPTED and frozen in place. Existing parked PRs (#510, #359, #335 and #327) remain untouched pending the branch/issue audit.
-- Do not post repeated READ-FIRST checkpoints, status comments or new task instructions. The research lead will maintain one canonical status in `CONTINUE.md` and the mission board.
-- The research lead may make controlled documentation/coordination edits directly on main to remove stale or contradictory instructions. Such edits are not new implementation PRs and must preserve an archive of displaced historical coordination content.
-- No cleanup item is to be split into its own PR. The prior phrase “each item is its own PR” is retired.
+- **W1 may work only on existing PR #521 / issue #487 / branch `w1/early-warning-actionability-scorecard-20261228`.** Finish its present scorecard and validation-runner work; fix only reproducible W1-owned defects and complete exact-head validation. No further #486/#454 research progression or new features.
+- **W2 may work only on existing PR #519 / issue #514 / branch `w2/qt-evaluator-post-collection-fixes-20261228`.** Finish the present Q_t evaluator and test closeout; run the Q_t label module as a separately reported gate; fix only reproducible W2-owned defects and complete exact-head validation. Do not start #495, #484 or other queued research.
+- W1 and W2 may make commits only on their named existing branches and may incorporate current `origin/main` by a normal merge or rebase. Never force-push. Preserve current main's canonical `AGENTS.md`, `docs/coordination/CONTINUE.md` and mission-board status; do not restore superseded queues from branch-local historical copies.
+- **PR #510 remains OPEN / DRAFT / PARKED and untouched** until #519 has a final accepted/closed disposition and the research lead explicitly assigns its closeout. No commit, rebase or validation claim for #510 during this phase.
+- No new PRs, branches, issues, worktrees, handoffs, features, indicators, labels, horizons, model heads, market experiments or research queues. Do not take the next item from any historical worker queue.
+- Preserve the frozen Q_t schema, event labels, episode identity, strict availability rules, interval-censoring, warning/no-warning/unknown distinctions, fixed H/tau support and B=0.1 alert budget. Synthetic tests are correctness evidence only; do not claim market lift or economic benefit.
+- Each worker should use the existing PR thread for its single closeout instruction and then report only material head changes and the final evidence. No repetitive READ-FIRST/status comments or per-commit progress narration.
+- **Merge only under section 6.** A changed head invalidates prior exact-head evidence. If the current branch cannot meet the required exact-head gate, do not merge or relax the gate; provide the exact blocker and stop for lead disposition. The research lead decides whether a non-mergeable PR is closed/parked; preserve its branch and all commits.
+- Do not delete any branch or close unrelated issues during this bounded closeout. Repository cleanup starts after #521/#519 receive final dispositions and #510 is explicitly resolved.
 
-The mission remains: identify genuine sudden upward LONG Spot surges earlier, at better entry prices, with fewer false alerts and better prediction quality. No more signals or indicators. Synthetic correctness is not market evidence. #347 remains zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
+The mission remains: identify genuine sudden upward LONG Spot surges earlier, at better entry prices, with fewer false alerts and better prediction quality. #347 remains zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
 
-## 14. CURRENT QUEUE DURING CLEANUP FREEZE
+## 14. CURRENT QUEUE — BOUNDED EXISTING-PR CLOSEOUT
 
-**Worker 1: PAUSED.** Preserve branch `w1/early-warning-actionability-scorecard-20261228` and PR #521. No further commits or task progression.
+**Worker 1: ACTIVE CLOSEOUT — #521 only.** Existing branch `w1/early-warning-actionability-scorecard-20261228`. Sync current main safely, preserve canonical docs, finish the current W1 scorecard defects and branch-local validation-runner/harness work, run exact-head owner Result 1, and report the final PR disposition. No new research or follow-on queue.
 
-**Worker 2: PAUSED.** Preserve branch `w2/qt-evaluator-post-collection-fixes-20261228` and PR #519. No further commits or task progression.
+**Worker 2: ACTIVE CLOSEOUT — #519 only.** Existing branch `w2/qt-evaluator-post-collection-fixes-20261228`. Sync current main safely, preserve canonical docs, run all existing focused Q_t modules including `tests/test_q_t_labels.py` as an explicit gate, resolve only W2-owned defects, run exact-head owner Result 2 and report the final PR disposition. No #495/#484 or follow-on queue.
 
-**Research: PAUSED.** No new literature review, feature hypothesis, indicator, model change, market experiment or candidate selection.
+**#510: PARKED / NO TOUCH.** Revisit only after #519 has a final disposition and the research lead explicitly issues a closeout instruction. It is not a second active W2 branch.
 
-**Research-lead cleanup only:** reconcile the canonical instructions and status register; audit open PRs, issues and branches; preserve validation provenance; remove duplicate/stale status text only after archiving it; do not merge, close or delete active/unmerged work until its ownership and dependencies are proven.
+**Research: PAUSED.** No market data, backfill, training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live activity.
 
-This freeze supersedes all older numbered queues and the automatic “take the next task” instruction. Resume only after the owner explicitly authorises it and the updated main instructions record the release.
+**Lead sequence:** (1) receive final #521 and #519 branch heads and evidence; (2) accept/merge only branches satisfying section 6 exactly; (3) close/park any PR that cannot meet the gate, preserving its branch; (4) resolve #510; (5) only then conduct the final issue/branch cleanup audit. No auto-advance beyond these items.
+
+This bounded release supersedes the previous complete freeze only for #521 and #519. All other queues remain paused. Any additional task requires a new explicit owner release recorded here.
 
 ## 15. AUDIT CHECKLIST
 
