@@ -2,7 +2,7 @@
 
 ## Current task
 
-PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/repo-efficiency-20261230`. Current recorded head: `f21d81afcd510de0d2fd208a4e437bd1103e3dd7`. Refresh from GitHub before using.
+PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/repo-efficiency-20261230`. Current recorded head: `1f37960f52580ecc5a5ec045f811d8705bded17a`. Refresh from GitHub before using.
 
 ## Implemented in this pass
 
@@ -46,5 +46,5 @@ Owner directive: reduce the team to one implementation worker because the split 
 - `ai/member/worker-2` is marked RETIRED and retained for history only. Its open PRs/branches were preserved and transferred, not deleted or rewritten.
 - PR comments were posted to #521, #519, #327, #335 and #359 to communicate the serial queue and pause separate W2 execution.
 - The main PR branch now documents one-worker ownership, removes cross-lane waiting and staged two-lane merge logic, and confirms that the sole worker reads both legacy VM report files.
-- Current PR #523 head after consolidation: `f21d81afcd510de0d2fd208a4e437bd1103e3dd7`. Refresh live before use.
-- Previous Actions runs on earlier PR heads passed the change-record gate and resolver fixture but failed Ruff/mypy; current-head run must be inspected. VMware exact-head validation remains unrun by this coordinator. Do not merge until exact-head verification completes.
+- Current PR #523 head after consolidation and dynamic active-branch VM validation update: `1f37960f52580ecc5a5ec045f811d8705bded17a`. Refresh live before use.
+- Latest Actions run [52761034382](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/52761034382) on this head: change-record validator PASS; live resolver syntax/integration fixture PASS; Ruff FAIL and mypy FAIL on Python 3.11/3.12; pytest was IN_PROGRESS on both matrices at last inspection. Main's baseline Ruff is also known to fail, but there is no same-run main mypy/pytest comparison. VMware exact-head validation remains unrun by this coordinator. Do not merge until exact-head verification completes.
