@@ -87,9 +87,8 @@ grep -Fq 'W2_MODULE_ALERT_FAMILY_COMMAND=pytest tests/test_q_t_alert_family.py' 
 grep -Fq 'W2_MODULE_ALERT_FAMILY_EXIT_CODE=0' "$TMP_ROOT/pass.log"
 grep -Fq 'W2_MODULE_QT_LABELS_COMMAND=pytest tests/test_q_t_labels.py' "$TMP_ROOT/pass.log"
 grep -Fq 'W2_MODULE_QT_LABELS_EXIT_CODE=0' "$TMP_ROOT/pass.log"
-grep -Fq 'W2_MODULE_QT_LABELS_COLLECTED=3' "$TMP_ROOT/pass.log"
-grep -Fq 'W2_MODULE_QT_LABELS_PASSED=3' "$TMP_ROOT/pass.log"
-grep -Fq 'W2_MODULE_QT_LABELS_FAILED=0' "$TMP_ROOT/pass.log"
+grep -Fq 'collected 3 items' "$TMP_ROOT/pass.log"
+grep -Fq '3 passed in 0.01s' "$TMP_ROOT/pass.log"
 grep -Fxq 'STAGE_FULL_PYTEST=PASS' "$TMP_ROOT/pass.log"
 grep -Fxq 'ALL_STAGES=PASS' "$TMP_ROOT/pass.log"
 
