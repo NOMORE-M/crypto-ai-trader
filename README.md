@@ -88,7 +88,7 @@ This resolves the member from the current Git branch and displays its current ro
 - [Agent and repository workflow](AGENTS.md)
 - [Model signal and surge-evaluation contract](docs/contracts/model_signal.md)
 - [Backtest API contract](docs/contracts/backtest_api.md)
-- [Legacy consolidated change history](docs/CHANGE_HISTORY.md)
+- [Change-history pointer](docs/CHANGE_HISTORY.md) · [Pre-cutover audit archive](docs/archive/CHANGE_HISTORY_PRE_CUTOVER_20261230.md)
 - [Per-PR change records](docs/changes/)
 - [Current handover](docs/NEXT_SESSION_HANDOVER.md)
 - [AI team and repository entry point](START_HERE.md)
