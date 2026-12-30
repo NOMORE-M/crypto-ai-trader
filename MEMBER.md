@@ -35,7 +35,7 @@ May decide routine engineering design, test strategy, task sequencing, file owne
 
 ## Current task
 
-Stand up a Git-native AI team control plane with one shared `ai/team` branch, one identity branch per member, and a read-only `whoami` command. Keep active W1/W2 implementation branches intact. The control plane itself is maintained on `ai/team`; this member branch stores the lead's own role and state.
+Git-native AI team control plane is implemented on `ai/team` with five persistent member identity branches and a read-only `whoami`/`task`/`team` CLI. Root `AGENTS.md`, README, CONTINUE and WORKER_READ_FIRST point to this single system; verbose VM validation and quality-repair criteria are in focused references. Active W1/W2 implementation branches were left intact. Remaining step: W1/W2 confirm the one-command resolver works from their actual SSH checkouts, then update only their own state/handoff.
 
 ## Success criteria
 
