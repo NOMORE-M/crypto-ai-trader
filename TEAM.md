@@ -14,6 +14,7 @@ This branch is the shared index for member roles, collaboration policy, global t
 |---|---|---|
 | `main` | Application code, permanent project rules and contracts | Assigned PR owner |
 | `ai/team` | Shared roster, common policy, global queue, resolver | Research lead |
+| `ai/repo-efficiency-*` | Research lead's task-scoped implementation/repository-work branches | Research lead |
 | `ai/member/owner` | Owner authority and decisions | Owner |
 | `ai/member/research-lead` | Lead role, tasks and handoffs | Research lead |
 | `ai/member/worker-1` | Worker 1 role, state and handoff | Worker 1 |

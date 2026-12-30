@@ -23,7 +23,8 @@
       "state_file": "STATE.json",
       "handoff_file": "HANDOFF.md",
       "branch_patterns": [
-        "ai/team"
+        "ai/team",
+        "ai/repo-efficiency-*"
       ]
     },
     {
