@@ -10,7 +10,7 @@
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
   "active_head_sha": "3219f831efa66befcaf997abad60db3bcfb2e9b2",
-  "head_sha_note": "Current GitHub PR head at the single-worker transition; refresh live before sync or validation.",
+  "head_sha_note": "Live PR head refreshed 2026-12-30. Last W1 VM report (run 20261230T053932Z-1911665) tested d75de4878d67b03819d72c35aa04fac41c3df6eb against main e4b4cdfa8be85e06915fba1c720f10e48f5a6bb1. There are 25 commits and 10 changed paths since that tested SHA, including source, tests and runner scripts; current head is unvalidated. Current main is 5983c2c23115a816efbf48e306c6a85da7785dea; branch compares 338 ahead / 8 behind and GitHub mergeable=false. Exact-head VMware run and safe main sync required before acceptance.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
@@ -29,7 +29,7 @@
       "pr": 521,
       "branch": "w1/early-warning-actionability-scorecard-20261228",
       "status": "ACTIVE",
-      "title": "Finish early-warning scorecard and all current W1-owned quality defects."
+      "title": "Finish early-warning scorecard and all current whole-repository quality defects."
     },
     {
       "order": 2,
@@ -37,7 +37,7 @@
       "pr": 519,
       "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
       "status": "QUEUED",
-      "title": "Take over Q_t evaluator/collection and former W2 quality defects; sync to current main."
+      "title": "After #521 disposition, take over Q_t evaluator/collection and former W2 quality defects; sync to current main."
     },
     {
       "order": 3,
@@ -45,7 +45,7 @@
       "pr": 327,
       "branch": "docs/agents-research-lead-worker-assignments-20261223",
       "status": "QUEUED",
-      "title": "After PR #523 merges, assess this docs PR against the new canonical AI team architecture; retire it if fully superseded."
+      "title": "After #519 and PR #523 merge, assess docs PR against canonical AI team architecture; retire if fully superseded."
     },
     {
       "order": 4,
@@ -73,5 +73,5 @@
       "reason": "Owner release required unless fresh exact failure inventory proves this is an acceptance blocker."
     }
   ],
-  "update_policy": "Only the sole implementation worker updates this identity branch at task start, meaningful checkpoint, blocker and completion. All former W1/W2 implementation work is now owned by worker-1; tasks execute strictly sequentially. Research lead updates shared ai/team."
+  "update_policy": "Only the sole implementation worker updates this identity branch at task start, meaningful checkpoint, blocker and completion. All former W1/W2 implementation work is now owned by worker-1; tasks execute strictly sequentially. Research lead updates ai/team."
 }
