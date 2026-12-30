@@ -11,7 +11,8 @@
       "identity_branch": "ai/member/owner",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md"
+      "handoff_file": "HANDOFF.md",
+      "branch_patterns": []
     },
     {
       "id": "research-lead",
@@ -20,7 +21,10 @@
       "identity_branch": "ai/member/research-lead",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md"
+      "handoff_file": "HANDOFF.md",
+      "branch_patterns": [
+        "ai/team"
+      ]
     },
     {
       "id": "worker-1",
@@ -29,7 +33,11 @@
       "identity_branch": "ai/member/worker-1",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md"
+      "handoff_file": "HANDOFF.md",
+      "branch_patterns": [
+        "w1/*",
+        "docs/agents-research-lead-worker-assignments-20261223"
+      ]
     },
     {
       "id": "worker-2",
@@ -38,7 +46,10 @@
       "identity_branch": "ai/member/worker-2",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md"
+      "handoff_file": "HANDOFF.md",
+      "branch_patterns": [
+        "w2/*"
+      ]
     },
     {
       "id": "reviewer",
@@ -47,7 +58,8 @@
       "identity_branch": "ai/member/reviewer",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md"
+      "handoff_file": "HANDOFF.md",
+      "branch_patterns": []
     }
   ],
   "status_values": [
