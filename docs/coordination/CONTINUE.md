@@ -22,7 +22,7 @@ The owner has delegated lead decisions and authorised finishing the work already
 - #510 remains OPEN / DRAFT / PARKED and untouched until #519 is decided and the research lead explicitly releases its closeout.
 - Preserve all other branches and issues during this phase. No branch deletion or unrelated issue closure until #521/#519 and #510 have final dispositions.
 - No repeated READ-FIRST or progress comments. The closeout instructions in the existing PR threads and this ledger are the single checkpoint.
-- The research lead retains final merge/close authority for #521/#519. Workers must not mark them ready, merge or close; stop after delivering exact evidence. The lead may merge only when every requirement in AGENTS.md section 6 is independently verified on the exact current PR head. If a branch cannot meet the gate, do not relax it; report the exact blocker for lead disposition.
+- W1/W2 own their merges: when every AGENTS.md section 6 condition passes on the exact current PR head, the worker marks its PR ready and squash-merges it pinned to that tested SHA, then verifies main and branch deletion. No extra lead approval is needed. If any gate fails, head moves, PR is not mergeable, or scope/evidence is unclear, the worker does not merge and reports the exact blocker to the research lead.
 
 All other historical queues remain PAUSED. Synthetic correctness is not market evidence; #347 still admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
 ## 3. Existing PR closeout register
