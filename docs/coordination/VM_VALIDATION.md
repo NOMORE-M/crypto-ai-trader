@@ -28,27 +28,29 @@ if git switch main && git pull --ff-only origin main && git fetch origin; then
   MAIN_SHA="$(git rev-parse HEAD)"
   VM_BRANCHES=(main)
   if git fetch origin +refs/heads/ai/member/worker-1:refs/remotes/origin/ai/member/worker-1; then
-    TASK_BRANCH="$(git show origin/ai/member/worker-1:STATE.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("active_work_branch") or "")')"
-    if [[ -n "$TASK_BRANCH" ]]; then
+    TASK_STATE="$(git show origin/ai/member/worker-1:STATE.json)" || TASK_STATE=""
+    TASK_BRANCH="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("active_work_branch") or "")' <<< "$TASK_STATE")"
+    TASK_STATE_SHA="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("active_head_sha") or "")' <<< "$TASK_STATE")"
+    if [[ -z "$TASK_BRANCH" || -z "$TASK_STATE_SHA" ]]; then
+      printf 'VM_WORKER_STATE=FAIL:missing_active_branch_or_sha\\n'
+      SHELL_CHECK_STATUS="FAIL"
+    else
       TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
       TASK_REF_EXIT=$?
+      TASK_REMOTE_SHA="$(awk 'NR == 1 {print $1}' <<< "$TASK_REF_OUTPUT")"
       TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
-      if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
+      if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REMOTE_SHA" && "$TASK_REMOTE_SHA" == "$TASK_STATE_SHA" ]]; then
         VM_BRANCHES+=("$TASK_BRANCH")
-        printf 'VM_ACTIVE_WORKER_BRANCH=%s\n' "$TASK_BRANCH"
-        printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
-      elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
-        printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
-        SHELL_CHECK_STATUS="FAIL"
+        printf 'VM_ACTIVE_WORKER_BRANCH=%s\\n' "$TASK_BRANCH"
+        printf 'VM_ACTIVE_WORKER_SHA=%s\\n' "$TASK_REMOTE_SHA"
+        printf 'VM_BRANCH_REF_%s=PASS\\n' "$TASK_ID"
       else
-        printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
+        printf 'VM_BRANCH_REF_%s=FAIL:state_sha:%s:remote_sha:%s:ls_remote_exit:%s\\n' "$TASK_ID" "$TASK_STATE_SHA" "$TASK_REMOTE_SHA" "$TASK_REF_EXIT"
         SHELL_CHECK_STATUS="FAIL"
       fi
-    else
-      printf 'VM_ACTIVE_WORKER_BRANCH=NONE\n'
     fi
   else
-    printf 'VM_WORKER_STATE_FETCH=FAIL\n'
+    printf 'VM_WORKER_STATE_FETCH=FAIL\\n'
     SHELL_CHECK_STATUS="FAIL"
   fi
   : > "$PRECHECK_LOG"
