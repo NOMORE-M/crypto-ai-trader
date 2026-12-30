@@ -38,7 +38,7 @@ jobs:
               ["git", "diff", "--name-only", "--diff-filter=A", base_sha, "HEAD"],
               check=True, capture_output=True, text=True,
           )
-          pattern = re.compile(r"docs/changes/\\d{8}-[a-z0-9][a-z0-9._-]*\\.md")
+          pattern = re.compile(r"docs/changes/\d{8}-[a-z0-9][a-z0-9._-]*\.md")
           records = sorted(p for p in result.stdout.splitlines() if pattern.fullmatch(p))
           if len(records) != 1:
               sys.exit(f"Expected exactly one new docs/changes/YYYYMMDD-<slug>.md; found {records}")
@@ -108,9 +108,9 @@ jobs:
           fi
 
           changed_paths="$(git diff --name-only "$base_sha" "$GITHUB_SHA")"
-          printf 'Changed paths:\\n%s\\n' "$changed_paths"
+          printf 'Changed paths:\n%s\n' "$changed_paths"
 
-          if printf '%s\\n' "$changed_paths" | grep -Eq '(^|/)[^/]+\\.py$|^(src|tests|scripts|tools)/|(^|/)(pyproject\\.toml|setup\\.cfg|setup\\.py|tox\\.ini|mypy\\.ini|ruff\\.toml|\\.ruff\\.toml|pytest\\.ini|\\.coveragerc|requirements[^/]*\\.txt|uv\\.lock|poetry\\.lock|Pipfile(\\.lock)?)$'; then
+          if printf '%s\n' "$changed_paths" | grep -Eq '(^|/)[^/]+\.py$|^(src|tests|scripts|tools)/|(^|/)(pyproject\.toml|setup\.cfg|setup\.py|tox\.ini|mypy\.ini|ruff\.toml|\.ruff\.toml|pytest\.ini|\.coveragerc|requirements[^/]*\.txt|uv\.lock|poetry\.lock|Pipfile(\.lock)?)$'; then
             echo "python=true" >> "$GITHUB_OUTPUT"
             echo "Python/source/test/tooling/script changes detected: run full quality."
           else
