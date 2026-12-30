@@ -64,7 +64,7 @@ if [[ ! "${W2_MAIN_SHA:-}" =~ ^[0-9a-fA-F]{40}$ ||
     printf 'W2_ACTUAL_MAIN_SHA=%s\n' "${REMOTE_MAIN_SHA:-not-found}"
     printf 'W2_ACTUAL_BRANCH_SHA=%s\n' "${ACTUAL_SHA:-not-found}"
     record_stage "W2_RUNNER_OVERRIDE_PROBE" "FAIL" "missing_or_mismatched_exact_sha_pin"
-    for skipped_stage in W2_SCOPED_RUFF W2_SCOPED_MYPY W2_FOCUSED_ALERT_FAMILY W2_FOCUSED_ONSET_OBSERVABILITY W2_FOCUSED_PROBABILITY_CALIBRATION W2_FOCUSED_SURGE_EVALUATION; do
+    for skipped_stage in W2_SCOPED_RUFF W2_SCOPED_MYPY W2_FOCUSED_ALERT_FAMILY W2_FOCUSED_ONSET_OBSERVABILITY W2_FOCUSED_PROBABILITY_CALIBRATION W2_FOCUSED_SURGE_EVALUATION W2_FOCUSED_QT_LABELS; do
         record_stage "$skipped_stage" "SKIP" "exact_sha_pin_failed"
     done
     printf 'STAGE_FAILURE_COUNT=%s\nALL_STAGES=FAIL\n' "$FAILURE_COUNT"
@@ -75,7 +75,8 @@ printf 'W2_MAIN_SHA=%s\nW2_EXPECTED_SHA=%s\n' "$W2_MAIN_SHA" "$W2_EXPECTED_SHA"
 record_stage "W2_RUNNER_OVERRIDE_PROBE" "PASS"
 
 # Exact nine changed W2 Python paths: five implementation modules and four
-# corresponding focused test modules.
+# corresponding focused test modules. The separate label-contract suite is
+# an additional focused gate, although its test file predates this branch.
 run_stage "W2_SCOPED_RUFF" ruff ruff check \
     src/crypto_trader/q_t_alert_family.py \
     src/crypto_trader/q_t_onset_observability.py \
@@ -107,6 +108,7 @@ run_w2_module ALERT_FAMILY W2_FOCUSED_ALERT_FAMILY tests/test_q_t_alert_family.p
 run_w2_module ONSET_OBSERVABILITY W2_FOCUSED_ONSET_OBSERVABILITY tests/test_q_t_onset_observability.py
 run_w2_module PROBABILITY_CALIBRATION W2_FOCUSED_PROBABILITY_CALIBRATION tests/test_q_t_probability_calibration.py
 run_w2_module SURGE_EVALUATION W2_FOCUSED_SURGE_EVALUATION tests/test_surge_evaluation.py
+run_w2_module QT_LABELS W2_FOCUSED_QT_LABELS tests/test_q_t_labels.py
 
 # Run all branch-standard stages independently after the focused W2 gates.
 # Strip only the generic aggregate footer so this adapter can publish one

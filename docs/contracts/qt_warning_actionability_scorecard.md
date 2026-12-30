@@ -187,3 +187,30 @@ The primary policy or its implementation is falsified by any of the following sy
 
 The warning-first sensitivity should also preserve the same family feasibility, population, warning/actionability denominators and evidence gates. It may prefer a higher-warning-recall candidate with lower actionable-entry recall; the report must show that trade-off rather than hide it in a composite score. No synthetic regression can establish that either ordering is empirically superior.
 
+
+
+
+## 12. Paired minimum-lead identification envelope — synthetic, research-only
+
+The official definitely-early warning recall remains unchanged: a warning receives credit only when actual availability is strictly before the canonical target-touch lower bound. The paired envelope below is an additional identification-uncertainty diagnostic; it is not a new label, warning type, threshold or production signal.
+
+For one physical `q_episode_id`, one exact H/tau cell, a shared feasible target-touch interval `[L,U]`, first-warning availability `a`, and minimum lead `m >= 0`:
+
+`g(a,T;m) = 1[T > a + m]`.
+
+For reference and challenger warning availabilities `a_R` and `a_C`, the paired difference is:
+
+`d(T) = g(a_C,T;m) - g(a_R,T;m)`.
+
+Let `k_R = a_R + m` and `k_C = a_C + m`. When both policies have warnings:
+- If `a_C = a_R`, the sharp interval is `[0,0]`.
+- If the challenger is earlier (`a_C < a_R`), its only possible advantage is on `T in (k_C,k_R]`. Return `[0,0]` if `U <= k_C` or `L > k_R`; return `[1,1]` if `L > k_C` and `U <= k_R`; otherwise return `[0,1]`.
+- If the challenger is later (`a_C > a_R`), its only possible disadvantage is on `T in (k_R,k_C]`. Return `[0,0]` if `U <= k_R` or `L > k_C`; return `[-1,-1]` if `L > k_R` and `U <= k_C`; otherwise return `[-1,0]`.
+
+A genuine `NO_WARNING` is a valid policy outcome and has `g=0` for every feasible `T`. For a challenger-only warning, return `[0,0]` if `U <= k_C`, `[1,1]` if `L > k_C`, and `[0,1]` if the interval straddles the cutoff. For a reference-only warning, return `[0,0]` if `U <= k_R`, `[-1,-1]` if `L > k_R`, and `[-1,0]` if the interval straddles the cutoff. If both have no warning, return `[0,0]`. This must not be confused with UNKNOWN/missing warning evidence.
+
+Missing warning availability, UNKNOWN warning state, missing or invalid target interval, incomplete horizon, tau overlap or unresolved outcome returns a typed `NOT_EVALUABLE` result with no numeric bounds. No onset midpoint, imputed touch time or substitute timestamp is allowed. The helper binds reference and challenger to the same `q_episode_id`, target interval, exact H/tau and minimum lead. Cohort evaluation rejects duplicate physical episode IDs and mixed H/tau inputs; evaluate the 28 cells separately and never use them as 28 independent episodes. Sampling uncertainty, if later authorised, must be clustered at physical episode/week/instrument support.
+
+The bounds are sharp for the closed feasible interval and strict availability inequality. When the entire feasible interval lies inside a non-zero region, the sharp result collapses to `[1,1]` or `[-1,-1]`; if it overlaps a non-zero region and also includes zero-difference onsets, it is `[0,1]` or `[-1,0]`. In particular, `U = k_C` cannot create a challenger-earlier +1 bound and `U = k_R` cannot create a later-challenger -1 bound; `L = k_R` and `L = k_C` may attain the non-zero boundary outcomes. Allowed intervals are subsets of `{-1,0,1}` and have the paired-policy forms `[-1,-1]`, `[-1,0]`, `[0,0]`, `[0,1]` or `[1,1]`.
+
+Stage 1 tests are synthetic calculation checks only. This envelope does not change the frozen labels, event denominators, operational alert union, 14-column schema, official definite-early score, family budget B=0.1, threshold policy or production behavior. All market comparisons remain blocked by #484 and the #347 admission gate.

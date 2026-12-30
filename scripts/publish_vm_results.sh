@@ -82,7 +82,7 @@ diagnostic_path_owner() {
     src/crypto_trader/early_warning_threshold.py|tests/test_early_warning_threshold.py|scripts/*|src/crypto_trader/trading_execution.py|tests/test_trading_execution.py|src/crypto_trader/exchanges/*|tests/test_binance_spot_adapter.py|tests/test_exchange_*.py|tests/test_spot_accumulation.py|tests/test_cleanup_branches.py)
       printf 'W1'
       ;;
-    src/crypto_trader/q_t_alert_family.py|tests/test_q_t_alert_family.py|tests/test_q_t_onset_observability.py|src/crypto_trader/q_t_probability_calibration.py|tests/test_q_t_probability_calibration.py|src/crypto_trader/q_t_scaling.py|tests/test_q_t_scaling.py|src/crypto_trader/surge_evaluation.py|tests/test_surge_evaluation.py)
+    src/crypto_trader/q_t_alert_family.py|tests/test_q_t_alert_family.py|tests/test_q_t_onset_observability.py|src/crypto_trader/q_t_probability_calibration.py|tests/test_q_t_probability_calibration.py|src/crypto_trader/q_t_scaling.py|tests/test_q_t_scaling.py|src/crypto_trader/surge_evaluation.py|tests/test_surge_evaluation.py|tests/test_q_t_labels.py)
       printf 'W2'
       ;;
     *)
@@ -484,7 +484,7 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
   printf 'VM_COMMAND=%s\nINVOCATION_MAIN_SHA=%s\nVM_INVOCATION_EXIT_STATUS=%s\nPRECHECK_STATUS=%s\n' "$SAFE_COMMAND" "$MAIN_SHA" "$TEST_EXIT" "$PRECHECK_STATUS"
   printf 'DIAGNOSTIC_FILTER_POLICY=explicit_worker_owned_path_allowlist\n'
   printf 'DIAGNOSTIC_OWNERSHIP_W1=early_warning_threshold,actionability_scorecard,trading_execution,Binance_Spot\n'
-  printf 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation\n'
+  printf 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_labels,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation\n'
   printf 'DIAGNOSTIC_SHARED_PATH_POLICY=omit_from_both_worker_summaries:src/crypto_trader/q_t_onset_observability.py\n'
   printf 'DIAGNOSTIC_UNKNOWN_PATH_POLICY=omit_from_worker_summaries; full_log_retained_locally\n'
   printf 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=%s\n' "$WORKER_BASELINE_COMPARISON"
@@ -561,6 +561,7 @@ RECORD="$LOCAL_DIR/new-worker-record.txt"
         W2_FOCUSED_ONSET_OBSERVABILITY) module_key="ONSET_OBSERVABILITY" ;;
         W2_FOCUSED_PROBABILITY_CALIBRATION) module_key="PROBABILITY_CALIBRATION" ;;
         W2_FOCUSED_SURGE_EVALUATION) module_key="SURGE_EVALUATION" ;;
+        W2_FOCUSED_QT_LABELS) module_key="QT_LABELS" ;;
         *) module_key="" ;;
       esac
       if [[ -n "$module_key" ]]; then

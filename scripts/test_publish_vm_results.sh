@@ -294,6 +294,11 @@ STAGE_MYPY=FAIL
 STAGE_MYPY_DETAIL=exit_code:1
 RUN_STAGE=W2_SCOPED_RUFF COMMAND=ruff check
 STAGE_W2_SCOPED_RUFF=FAIL
+RUN_STAGE=W2_FOCUSED_QT_LABELS COMMAND=pytest tests/test_q_t_labels.py
+collected 3 items
+3 passed in 0.01s
+RUN_STAGE_EXIT=W2_FOCUSED_QT_LABELS EXIT_CODE=0
+STAGE_W2_FOCUSED_QT_LABELS=PASS
 RUN_STAGE=FULL_PYTEST COMMAND=pytest --cov=crypto_trader
 FAILED tests/test_q_t_alert_family.py::test_w2_alert_family_failure - AssertionError: W2 alert family (same main baseline)
 FAILED tests/test_q_t_onset_observability.py::test_w2_onset_failure - AssertionError: W2 onset
@@ -634,6 +639,7 @@ not_contains "$W1_REPORT" 'q_t_scaling.py'
 not_contains "$W1_REPORT" 'surge_evaluation.py'
 not_contains "$W1_REPORT" 'test_q_t_alert_family.py::'
 not_contains "$W1_REPORT" 'test_q_t_onset_observability.py::'
+not_contains "$W1_REPORT" 'test_q_t_labels.py'
 not_contains "$W1_REPORT" 'test_q_t_probability_calibration.py::'
 not_contains "$W1_REPORT" 'test_surge_evaluation.py::'
 not_contains "$W1_REPORT" 'src/crypto_trader/q_t_onset_observability.py:'
@@ -692,7 +698,7 @@ contains "$ROOT/w2-scope.out" 'RESULTS_PUBLISH=PASS'
 fetch_reports "$ROOT/owner"
 W2_REPORT="$ROOT/owner/VM Result 2.txt"
 W2_LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/w2-scope.out" | tail -n 1)"
-contains "$W2_REPORT" 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation'
+contains "$W2_REPORT" 'DIAGNOSTIC_OWNERSHIP_W2=qt_alert_family,qt_labels,qt_onset_tests,qt_probability_calibration,qt_scaling,surge_evaluation'
 contains "$W2_REPORT" 'FULL_PYTEST_WORKER_BASELINE_COMPARISON=FAIL'
 contains "$W2_REPORT" 'FULL_PYTEST_WORKER_BASELINE_FAILURE_COUNT=1'
 contains "$W2_REPORT" 'FULL_PYTEST_WORKER_NEW_FAILURE_COUNT=3'
@@ -881,6 +887,13 @@ contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ALERT_FAMILY=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_ONSET_OBSERVABILITY=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_PROBABILITY_CALIBRATION=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_SURGE_EVALUATION=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'STAGE_W2_FOCUSED_QT_LABELS=PASS'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_COMMAND_W2_FOCUSED_QT_LABELS=pytest tests/test_q_t_labels.py'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_EXIT_CODE_W2_FOCUSED_QT_LABELS=0'
+contains "$ROOT/owner/VM Result 2.txt" 'RUN_STAGE_COUNTS_W2_FOCUSED_QT_LABELS COLLECTED=3 PASSED=3 FAILED=0'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_QT_LABELS_COLLECTED=3'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_QT_LABELS_PASSED=3'
+contains "$ROOT/owner/VM Result 2.txt" 'W2_MODULE_QT_LABELS_FAILED=0'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_CAPTURE_STATUS=PASS'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_FAILURE_COUNT=1'
 contains "$ROOT/owner/VM Result 2.txt" 'W2_BASELINE_NEW_FAILURE_COUNT=0'
@@ -1176,6 +1189,11 @@ if [[ -f "$AGENTS_FILE" ]]; then
   contains "$TMP_ROOT/owner-command.txt" 'VM_TEST_PATH="$CANDIDATE_PUBLISHER_ROOT/scripts/vm_test.sh"'
   contains "$TMP_ROOT/owner-command.txt" 'VM_W2_RUNNER_OVERRIDE=$CANDIDATE_W2_RUNNER_PATH'
   contains "$TMP_ROOT/owner-command.txt" 'W2_EXPECTED_SHA=$W2_EXPECTED_SHA'
+  # Support invocation from a linked W1 worktree when local main is checked out elsewhere.
+  contains "$TMP_ROOT/owner-command.txt" '+refs/heads/main:refs/remotes/origin/main'
+  contains "$TMP_ROOT/owner-command.txt" 'refs/remotes/origin/main^{commit}'
+  not_contains "$TMP_ROOT/owner-command.txt" 'git switch main'
+  not_contains "$TMP_ROOT/owner-command.txt" 'git pull --ff-only origin main'
   contains "$TMP_ROOT/owner-command.txt" 'PRECHECK_DETAIL_LOG="/tmp/vm_publisher_precheck.details.log"'
   contains "$TMP_ROOT/owner-command.txt" 'W1_PUBLISHER_HARNESS_FAILURE_DETAIL'
   contains "$TMP_ROOT/owner-command.txt" 'PUBLISHER_HARNESS_FAILURE_CASE='

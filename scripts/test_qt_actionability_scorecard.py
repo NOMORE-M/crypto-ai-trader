@@ -5,13 +5,30 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
+from crypto_trader.q_t_labels import QTOutcomeState
+from crypto_trader.q_t_onset_observability import (
+    QTOnsetEpisode,
+    QTOnsetExecutionStatus,
+    QTOnsetSupportStatus,
+    QTTargetOnsetType,
+    summarize_qt_onset_observability,
+)
+from scripts.buy_pressure_response_diagnostic import (
+    BuyPressureResponseEvidence,
+    BuyPressureStatus,
+    calculate_buy_pressure_response,
+)
 from scripts.qt_actionability_scorecard import (
     AfterCostOutcome,
     CandidateQualityFrontier,
     CompleteFillIntentEvidence,
     FamilyBudgetStatus,
     FamilyFalseAlertEvidence,
+    FirstWarningEvidence,
+    FirstWarningState,
     IntentEvidenceStatus,
+    PairedLeadEpisodeEvidence,
+    PairedLeadStatus,
     ScorecardError,
     ScorecardSupportStatus,
     SelectionBlocked,
@@ -20,17 +37,10 @@ from scripts.qt_actionability_scorecard import (
     UncertaintyStatus,
     build_candidate_quality_frontier,
     dominates_quality_frontier,
+    identify_paired_minimum_lead_cohort,
+    paired_minimum_lead_identification,
     select_mission_constrained_candidate,
     select_warning_first_candidate,
-)
-
-from crypto_trader.q_t_labels import QTOutcomeState
-from crypto_trader.q_t_onset_observability import (
-    QTOnsetEpisode,
-    QTOnsetExecutionStatus,
-    QTOnsetSupportStatus,
-    QTTargetOnsetType,
-    summarize_qt_onset_observability,
 )
 
 BASE_DAY = date(2026, 3, 16)
@@ -1091,3 +1101,620 @@ def test_not_evaluable_onset_cannot_expose_recall_or_eq_metrics(
             family_false_alert=_family_evidence(),
             complete_fill_intent_evidence=_intent_evidence(episodes),
         )
+
+
+
+PAIR_BASE = datetime(2026, 3, 16, tzinfo=UTC)
+
+
+def _paired_lead_episode(
+    *,
+    episode_id: str = "physical-q-1",
+    lower_minute: int | None = 22,
+    upper_minute: int | None = 28,
+    reference_minute: int | None = 25,
+    challenger_minute: int | None = 15,
+    reference_state: FirstWarningState = FirstWarningState.WARNING,
+    challenger_state: FirstWarningState = FirstWarningState.WARNING,
+    minimum_lead: timedelta = timedelta(minutes=5),
+    horizon_complete: bool = True,
+    tau_overlap: bool = False,
+    outcome_resolved: bool = True,
+) -> PairedLeadEpisodeEvidence:
+    def warning(
+        state: FirstWarningState,
+        minute: int | None,
+    ) -> FirstWarningEvidence:
+        available = (
+            None if minute is None else PAIR_BASE + timedelta(minutes=minute)
+        )
+        return FirstWarningEvidence(state=state, available_at=available)
+
+    return PairedLeadEpisodeEvidence(
+        q_episode_id=episode_id,
+        horizon_name="1h",
+        tau_id="fixed_45m",
+        target_touch_lower_bound_at=(
+            None
+            if lower_minute is None
+            else PAIR_BASE + timedelta(minutes=lower_minute)
+        ),
+        target_touch_upper_bound_at=(
+            None
+            if upper_minute is None
+            else PAIR_BASE + timedelta(minutes=upper_minute)
+        ),
+        reference_warning=warning(reference_state, reference_minute),
+        challenger_warning=warning(challenger_state, challenger_minute),
+        minimum_lead=minimum_lead,
+        horizon_complete=horizon_complete,
+        tau_overlap=tau_overlap,
+        outcome_resolved=outcome_resolved,
+    )
+
+
+def test_paired_minimum_lead_bounds_for_earlier_later_and_equal_warnings() -> None:
+    earlier = paired_minimum_lead_identification(_paired_lead_episode())
+    later = paired_minimum_lead_identification(
+        _paired_lead_episode(reference_minute=15, challenger_minute=25)
+    )
+    equal = paired_minimum_lead_identification(
+        _paired_lead_episode(reference_minute=15, challenger_minute=15)
+    )
+
+    assert (earlier.status, earlier.lower_bound, earlier.upper_bound) == (
+        PairedLeadStatus.EVALUABLE,
+        1,
+        1,
+    )
+    assert (later.status, later.lower_bound, later.upper_bound) == (
+        PairedLeadStatus.EVALUABLE,
+        -1,
+        -1,
+    )
+    assert (equal.lower_bound, equal.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_strict_boundary_at_challenger_cutoff() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=10, upper_minute=20)
+    )
+
+    assert result.status is PairedLeadStatus.EVALUABLE
+    assert (result.lower_bound, result.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_allows_reference_cutoff_at_interval_lower_bound() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=30, upper_minute=35)
+    )
+
+    assert (result.lower_bound, result.upper_bound) == (0, 1)
+
+
+def test_paired_minimum_lead_later_challenger_strict_boundaries() -> None:
+    upper_at_reference = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=10,
+            upper_minute=20,
+            reference_minute=15,
+            challenger_minute=25,
+        )
+    )
+    lower_at_challenger = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=30,
+            upper_minute=35,
+            reference_minute=15,
+            challenger_minute=25,
+        )
+    )
+
+    assert (upper_at_reference.lower_bound, upper_at_reference.upper_bound) == (
+        0,
+        0,
+    )
+    assert (lower_at_challenger.lower_bound, lower_at_challenger.upper_bound) == (
+        -1,
+        0,
+    )
+
+
+def test_paired_minimum_lead_interval_before_or_after_both_cutoffs_is_zero() -> None:
+    before = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=5, upper_minute=10)
+    )
+    after = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=31, upper_minute=35)
+    )
+
+    assert (before.lower_bound, before.upper_bound) == (0, 0)
+    assert (after.lower_bound, after.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_genuine_no_warning_is_not_unknown() -> None:
+    reference_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            lower_minute=18,
+            upper_minute=28,
+            reference_minute=15,
+            challenger_minute=None,
+        )
+    )
+    challenger_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.NO_WARNING,
+            challenger_state=FirstWarningState.WARNING,
+            lower_minute=18,
+            upper_minute=28,
+            reference_minute=None,
+            challenger_minute=15,
+        )
+    )
+    neither = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            reference_state=FirstWarningState.NO_WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            reference_minute=None,
+            challenger_minute=None,
+        )
+    )
+
+    assert (reference_only.lower_bound, reference_only.upper_bound) == (-1, 0)
+    assert (challenger_only.lower_bound, challenger_only.upper_bound) == (0, 1)
+    assert (neither.lower_bound, neither.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_no_warning_boundary_is_strict() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=5,
+            upper_minute=20,
+            reference_state=FirstWarningState.WARNING,
+            challenger_state=FirstWarningState.NO_WARNING,
+            reference_minute=15,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.EVALUABLE
+    assert (result.lower_bound, result.upper_bound) == (0, 0)
+
+
+def test_paired_minimum_lead_unknown_warning_returns_not_evaluable() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            challenger_state=FirstWarningState.UNKNOWN,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.lower_bound is None
+    assert result.upper_bound is None
+    assert result.reason == "warning_evidence_unknown"
+
+
+def test_paired_minimum_lead_missing_warning_timestamp_is_not_evaluable() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            challenger_state=FirstWarningState.WARNING,
+            challenger_minute=None,
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.reason == "warning_availability_missing_or_naive"
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    (
+        (_paired_lead_episode(horizon_complete=False), "incomplete_horizon"),
+        (_paired_lead_episode(tau_overlap=True), "tau_overlap"),
+        (_paired_lead_episode(outcome_resolved=False), "unresolved_outcome"),
+        (_paired_lead_episode(lower_minute=None), "target_touch_interval_missing"),
+        (_paired_lead_episode(upper_minute=None), "target_touch_interval_missing"),
+    ),
+)
+def test_paired_minimum_lead_incomplete_or_censored_support_is_not_evaluable(
+    evidence: PairedLeadEpisodeEvidence,
+    reason: str,
+) -> None:
+    result = paired_minimum_lead_identification(evidence)
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.lower_bound is None
+    assert result.upper_bound is None
+    assert result.reason == reason
+
+
+def test_paired_minimum_lead_naive_interval_is_not_evaluable() -> None:
+    evidence = _paired_lead_episode()
+    result = paired_minimum_lead_identification(
+        replace(
+            evidence,
+            target_touch_lower_bound_at=datetime(2026, 3, 16, 0, 22),
+        )
+    )
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.reason == "target_touch_interval_invalid"
+
+
+def test_paired_minimum_lead_result_preserves_physical_episode_identity() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(episode_id="physical-episode-identity")
+    )
+
+    assert result.q_episode_id == "physical-episode-identity"
+    assert (result.horizon_name, result.tau_id) == ("1h", "fixed_45m")
+
+
+def test_paired_minimum_lead_cohort_keeps_one_row_per_physical_episode() -> None:
+    episodes = (
+        _paired_lead_episode(episode_id="q-1"),
+        _paired_lead_episode(episode_id="q-2"),
+    )
+    results = identify_paired_minimum_lead_cohort(episodes)
+
+    assert tuple(item.q_episode_id for item in results) == ("q-1", "q-2")
+    assert all(item.status is PairedLeadStatus.EVALUABLE for item in results)
+
+
+def test_paired_minimum_lead_cohort_rejects_duplicate_cell_episode_rows() -> None:
+    episode = _paired_lead_episode(episode_id="same-physical-q")
+    duplicate_cell = replace(episode, tau_id="another_tau")
+
+    with pytest.raises(ScorecardError, match="paired_lead_duplicate_physical_episode"):
+        identify_paired_minimum_lead_cohort((episode, duplicate_cell))
+
+
+def test_paired_minimum_lead_cohort_rejects_mixed_minimum_lead() -> None:
+    episode = _paired_lead_episode(episode_id="q-1")
+    other_minimum = replace(
+        episode,
+        q_episode_id="q-2",
+        minimum_lead=timedelta(minutes=10),
+    )
+
+    with pytest.raises(ScorecardError, match="paired_lead_cohort_mixes_minimum_lead"):
+        identify_paired_minimum_lead_cohort((episode, other_minimum))
+
+
+def test_paired_minimum_lead_cohort_rejects_mixed_horizon_or_tau() -> None:
+    episode = _paired_lead_episode(episode_id="q-1")
+    other_cell = replace(episode, q_episode_id="q-2", tau_id="another_tau")
+
+    with pytest.raises(ScorecardError, match="paired_lead_cohort_mixes_horizon_or_tau"):
+        identify_paired_minimum_lead_cohort((episode, other_cell))
+
+
+def test_paired_minimum_lead_fully_contained_earlier_challenger_interval_is_one() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(lower_minute=21, upper_minute=29)
+    )
+
+    assert (result.lower_bound, result.upper_bound) == (1, 1)
+
+
+def test_paired_minimum_lead_fully_contained_later_challenger_interval_is_minus_one() -> None:
+    result = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=21,
+            upper_minute=29,
+            reference_minute=15,
+            challenger_minute=25,
+        )
+    )
+
+    assert (result.lower_bound, result.upper_bound) == (-1, -1)
+
+
+def test_paired_minimum_lead_no_warning_one_sided_full_interval_is_sharp() -> None:
+    challenger_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=21,
+            upper_minute=29,
+            reference_state=FirstWarningState.NO_WARNING,
+            reference_minute=None,
+            challenger_minute=15,
+        )
+    )
+    reference_only = paired_minimum_lead_identification(
+        _paired_lead_episode(
+            lower_minute=21,
+            upper_minute=29,
+            reference_minute=15,
+            challenger_state=FirstWarningState.NO_WARNING,
+            challenger_minute=None,
+        )
+    )
+
+    assert (challenger_only.lower_bound, challenger_only.upper_bound) == (1, 1)
+    assert (reference_only.lower_bound, reference_only.upper_bound) == (-1, -1)
+
+
+def test_paired_minimum_lead_reversed_target_interval_is_not_evaluable() -> None:
+    evidence = _paired_lead_episode(lower_minute=29, upper_minute=21)
+    result = paired_minimum_lead_identification(evidence)
+
+    assert result.status is PairedLeadStatus.NOT_EVALUABLE
+    assert result.reason == "target_touch_interval_invalid"
+
+
+def _buy_pressure_evidence(
+    *,
+    instrument_id: str = "SYNTHETIC-USD",
+    feature_row_id: str = "feature-row-1",
+    previous_close_row_id: str = "feature-row-0",
+    previous_close_instrument_id: str = "SYNTHETIC-USD",
+    candle_open_at: datetime | None = datetime(2026, 3, 16, 10, 0, tzinfo=UTC),
+    candle_close_at: datetime | None = datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+    previous_close_candle_close_at: datetime | None = datetime(
+        2026, 3, 16, 9, 55, tzinfo=UTC
+    ),
+    previous_close_available_at: datetime | None = datetime(
+        2026, 3, 16, 9, 59, tzinfo=UTC
+    ),
+    feature_available_at: datetime | None = datetime(
+        2026, 3, 16, 10, 5, 1, tzinfo=UTC
+    ),
+    feature_row_as_of: datetime | None = datetime(
+        2026, 3, 16, 10, 6, tzinfo=UTC
+    ),
+    open_price: Decimal | None = Decimal("100"),
+    high_price: Decimal | None = Decimal("101"),
+    low_price: Decimal | None = Decimal("99"),
+    close_price: Decimal | None = Decimal("100"),
+    previous_close: Decimal | None = Decimal("100"),
+    quote_volume: Decimal | None = Decimal("100"),
+    taker_buy_quote_volume: Decimal | None = Decimal("75"),
+) -> BuyPressureResponseEvidence:
+    return BuyPressureResponseEvidence(
+        instrument_id=instrument_id,
+        feature_row_id=feature_row_id,
+        previous_close_row_id=previous_close_row_id,
+        previous_close_instrument_id=previous_close_instrument_id,
+        candle_open_at=candle_open_at,
+        candle_close_at=candle_close_at,
+        previous_close_candle_close_at=previous_close_candle_close_at,
+        previous_close_available_at=previous_close_available_at,
+        feature_available_at=feature_available_at,
+        feature_row_as_of=feature_row_as_of,
+        open_price=open_price,
+        high_price=high_price,
+        low_price=low_price,
+        close_price=close_price,
+        previous_close=previous_close,
+        quote_volume=quote_volume,
+        taker_buy_quote_volume=taker_buy_quote_volume,
+    )
+
+
+def test_buy_pressure_flat_price_response_is_unrewarded_primary() -> None:
+    result = calculate_buy_pressure_response(_buy_pressure_evidence())
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.signed_buy_imbalance == Decimal("0.5")
+    assert result.close_to_close_return == Decimal(0)
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal("0.5")
+    assert (
+        result.accepted_component + result.unrewarded_component
+        == max(result.signed_buy_imbalance, Decimal(0))
+    )
+
+
+def test_buy_pressure_positive_close_response_decomposes_near_true_range() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            high_price=Decimal("110"),
+            low_price=Decimal("100"),
+            close_price=Decimal("110"),
+            open_price=Decimal("100"),
+        )
+    )
+    expected_fraction = Decimal("1.1").ln() / Decimal("0.1")
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.normalized_true_range == Decimal("0.1")
+    assert result.response_fraction == expected_fraction
+    assert result.accepted_component == Decimal("0.5") * expected_fraction
+    assert result.unrewarded_component == Decimal("0.5") - result.accepted_component
+    assert Decimal(0) < result.response_fraction < Decimal(1)
+
+
+def test_buy_pressure_negative_return_with_positive_imbalance_is_unrewarded() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("100"),
+            high_price=Decimal("100"),
+            low_price=Decimal("94"),
+            close_price=Decimal("95"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.close_to_close_return < Decimal(0)
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal("0.5")
+
+
+def test_buy_pressure_nonpositive_imbalance_has_no_positive_components() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(taker_buy_quote_volume=Decimal("40"))
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.signed_buy_imbalance == Decimal("-0.2")
+    assert result.accepted_component == Decimal(0)
+    assert result.unrewarded_component == Decimal(0)
+
+
+def test_buy_pressure_true_range_includes_previous_close_gap() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("110"),
+            high_price=Decimal("112"),
+            low_price=Decimal("109"),
+            close_price=Decimal("111"),
+            previous_close=Decimal("100"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.EVALUABLE
+    assert result.normalized_true_range == Decimal("0.12")
+
+
+def test_buy_pressure_zero_true_range_is_not_evaluable() -> None:
+    result = calculate_buy_pressure_response(
+        _buy_pressure_evidence(
+            open_price=Decimal("100"),
+            high_price=Decimal("100"),
+            low_price=Decimal("100"),
+            close_price=Decimal("100"),
+        )
+    )
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == "zero_true_range"
+    assert result.accepted_component is None
+    assert result.unrewarded_component is None
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    (
+        (
+            _buy_pressure_evidence(quote_volume=Decimal(0)),
+            "quote_volume_domain_invalid",
+        ),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=Decimal("-1")),
+            "quote_volume_domain_invalid",
+        ),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=Decimal("101")),
+            "taker_buy_quote_volume_exceeds_quote_volume",
+        ),
+        (
+            _buy_pressure_evidence(taker_buy_quote_volume=None),
+            "quote_volume_evidence_missing_or_non_finite",
+        ),
+        (
+            _buy_pressure_evidence(high_price=None),
+            "ohlc_or_previous_close_missing_or_non_finite",
+        ),
+        (
+            _buy_pressure_evidence(close_price=Decimal("102")),
+            "ohlc_geometry_invalid",
+        ),
+    ),
+)
+def test_buy_pressure_missing_or_invalid_inputs_fail_closed(
+    evidence: BuyPressureResponseEvidence,
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(evidence)
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+    assert result.accepted_component is None
+    assert result.unrewarded_component is None
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    (
+        (
+            _buy_pressure_evidence(feature_available_at=None),
+            "point_in_time_availability_missing_or_naive",
+        ),
+        (
+            _buy_pressure_evidence(
+                feature_row_as_of=datetime(2026, 3, 16, 10, 5, tzinfo=UTC)
+            ),
+            "point_in_time_availability_order_invalid",
+        ),
+        (
+            _buy_pressure_evidence(
+                previous_close_available_at=datetime(
+                    2026, 3, 16, 10, 1, tzinfo=UTC
+                )
+            ),
+            "point_in_time_availability_order_invalid",
+        ),
+        (
+            _buy_pressure_evidence(instrument_id=""),
+            "row_or_instrument_identity_missing",
+        ),
+        (
+            _buy_pressure_evidence(feature_row_id=""),
+            "row_or_instrument_identity_missing",
+        ),
+    ),
+)
+def test_buy_pressure_past_only_timing_and_row_identity_fail_closed(
+    evidence: BuyPressureResponseEvidence,
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(evidence)
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("evidence", "reason"),
+    (
+        (
+            _buy_pressure_evidence(previous_close_instrument_id="OTHER-USD"),
+            "previous_close_row_identity_mismatch",
+        ),
+        (
+            _buy_pressure_evidence(previous_close_row_id="feature-row-1"),
+            "previous_close_row_identity_mismatch",
+        ),
+        (
+            _buy_pressure_evidence(
+                previous_close_candle_close_at=datetime(
+                    2026, 3, 16, 10, 1, tzinfo=UTC
+                )
+            ),
+            "point_in_time_availability_order_invalid",
+        ),
+    ),
+)
+def test_buy_pressure_previous_close_row_identity_and_timestamp_must_match(
+    evidence: BuyPressureResponseEvidence,
+    reason: str,
+) -> None:
+    result = calculate_buy_pressure_response(evidence)
+
+    assert result.status is BuyPressureStatus.NOT_EVALUABLE
+    assert result.reason == reason
+
+
+def test_buy_pressure_future_candle_append_does_not_change_feature_row_result() -> None:
+    feature = _buy_pressure_evidence()
+    future_candle = _buy_pressure_evidence(
+        feature_row_id="future-feature-row",
+        previous_close_row_id="feature-row-1",
+        candle_open_at=datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+        candle_close_at=datetime(2026, 3, 16, 10, 10, tzinfo=UTC),
+        previous_close_available_at=datetime(2026, 3, 16, 10, 5, tzinfo=UTC),
+        feature_available_at=datetime(2026, 3, 16, 10, 10, 1, tzinfo=UTC),
+        feature_row_as_of=datetime(2026, 3, 16, 10, 11, tzinfo=UTC),
+        previous_close=Decimal("100"),
+        open_price=Decimal("101"),
+        high_price=Decimal("103"),
+        low_price=Decimal("100"),
+        close_price=Decimal("102"),
+    )
+    original_result = calculate_buy_pressure_response(feature)
+    appended_rows = (feature, future_candle)
+
+    assert calculate_buy_pressure_response(appended_rows[0]) == original_result
