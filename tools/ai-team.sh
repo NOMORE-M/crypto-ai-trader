@@ -66,6 +66,9 @@ fetch_branch() {
 
 fetch_branch "$TEAM_BRANCH"
 TEAM_REF="refs/remotes/$REMOTE/$TEAM_BRANCH"
+fetch_branch main
+MAIN_REF="refs/remotes/$REMOTE/main"
+MAIN_SHA="$(git -C "$ROOT" rev-parse "$MAIN_REF")"
 TEAM_JSON="$(git -C "$ROOT" show "$TEAM_REF:TEAM.json")"
 
 # Fetch the five identity refs before resolving an identity. A member's own
@@ -99,6 +102,7 @@ if [[ "$COMMAND" == "team" ]]; then
   printf 'AI TEAM — %s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
   printf 'Repository: %s\n' "$(basename "$ROOT")"
   printf 'Current checkout: %s\n' "${CURRENT_BRANCH:-DETACHED}"
+  printf 'Current main: %s\n' "$MAIN_SHA"
   printf 'Control branch: %s\n' "$TEAM_BRANCH"
   printf '\n========== SHARED TEAM CONTRACT ==========\n'
   git -C "$ROOT" show "$TEAM_REF:TEAM.md"
@@ -194,6 +198,7 @@ printf '========== AI MEMBER IDENTITY ==========\n'
 printf 'Member ID: %s\n' "$SELECTED"
 printf 'Identity branch: %s\n' "${MEMBER_BRANCH[$SELECTED]}"
 printf 'Current checkout: %s (%s)\n' "${CURRENT_BRANCH:-DETACHED}" "$BRANCH_CLASS"
+printf 'Current main: %s\n' "$MAIN_SHA"
 printf 'Control branch: %s @ %s\n' "$TEAM_BRANCH" "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
 if [[ -n "$ACTIVE_BRANCH" ]]; then
   printf 'Assigned active work branch: %s\n' "$ACTIVE_BRANCH"
