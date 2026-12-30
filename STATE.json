@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "member_id": "owner",
+  "display_name": "Project Owner",
+  "member_type": "human",
+  "role_branch": "ai/member/owner",
+  "status": "AVAILABLE",
+  "current_task_id": "OWNER-OVERSIGHT",
+  "current_task_status": "AVAILABLE",
+  "active_work_branch": null,
+  "active_pr": null,
+  "active_head_sha": null,
+  "work_branches": {
+    "active": [],
+    "queued": []
+  },
+  "queue": [],
+  "update_policy": "Owner decisions are recorded by the research lead in ai/team and the affected member state."
+}
