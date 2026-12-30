@@ -17,7 +17,7 @@ When the owner says “continue”, “continue working” or equivalent, resume
 
 All new task requests, research decisions, scope changes and acceptance clarifications must be recorded in the relevant GitHub issue/PR and reflected in `docs/coordination/CONTINUE.md`. Do not make workers depend on chat-only instructions. The issue body holds the full technical task; the newest research-lead comment resolves task-specific changes; `CONTINUE.md` controls cross-worker sequencing. Historical snapshots in `docs/coordination/W1.md` and `W2.md` do not override newer GitHub evidence or the current ledger. The mission, safety and live-trading restrictions in this file always remain in force.
 
-The owner is not the task-prompt courier. The only recurring owner-side action is to run the VMware validation command when an exact code head is ready and local VM validation is required. The publisher records that run on the `vm-results` branch; each worker fetches and reads only its own report. Never ask the owner to paste the same VMware output into both worker chats. If publication fails, use the publisher's retained log/report and request only the missing evidence needed to restore publication.
+The owner is not the task-prompt courier. Workers may ask the owner to run an exact, copy-paste-ready VMware validation command or a narrowly scoped branch recovery/deletion command on the connected VM when they lack a direct permission or tool. Every request must pin the repository, operation, branch and expected SHA; state whether it is read-only or mutating; give the expected result and stop condition; and avoid broad shell access, credentials or unrelated cleanup. The publisher records validation on the `vm-results` branch; each worker fetches and reads only its own report. Never ask the owner to paste the same VMware output into both worker chats.
 
 The research lead must refresh main, the ledger, active issues/PRs, branch comparisons, latest comments and `vm-results` reports before acting. Do not reuse stale SHAs or mark a task complete from a merged PR alone. Keep one active implementation branch per worker and move to the next queued task only when the current task's full acceptance gate is satisfied.
 
@@ -78,22 +78,29 @@ Until its stage lands, leave it alone and do not extend it.
 
 ## 2. WHO DOES WHAT
 
-THE OWNER'S ONLY RECURRING LOCAL ACTION: run the exact VMware test
-command (section 5) when a new code head is ready for owner-VM validation.
-The publisher records the results on `origin/vm-results`; workers fetch
-their own reports. Do not ask the owner to paste results into worker chats
-or to repeat task instructions already recorded in Git.
+THE WORKERS OWN THEIR LANES AND PR LIFECYCLE: code, tests, docs, PR state,
+labels, rebases, merges, branch recovery/deletion and issue comments. They
+may merge their own PRs under section 6 without separate lead approval.
+They may reopen their own CLOSED / UNMERGED PR when the task remains
+explicitly released and its scope/acceptance gate is still current. If its
+head branch was deleted, restore it from the PR's recorded head SHA before
+reopening; verify the restored remote SHA exactly. A MERGED PR is final:
+never try to reopen or delete its GitHub record. After verifying the merge
+commit is on main, delete that task's source branch remotely and locally
+and remove only its own completed worktree. The PR record remains as the
+permanent audit trail. Preserve `main`, `vm-results` and every other
+worker's active PR branch.
 
-THE WORKERS DO EVERYTHING ELSE: code, tests, docs, PRs, labels, rebases,
-merges, branch deletion, issue comments, cleanup. The owner has confirmed
-that the workers can merge on their own. The owner never runs a merge or
-cleanup command. Never ask the owner to merge, click, change a GitHub
-setting, tag, approve, review, run a diagnostic, run a script other than
-the exact VMware test command when needed, or make a decision you can make
-yourself. Where an owner decision is genuinely required, choose the option
-most consistent with this file, record it under "Owner notes" in your
-coordination file, and keep going. Only the owner's words "enable live
-trading" can unlock live trading, and nothing here asks for them.
+THE OWNER MAY BE ASKED TO RUN COMMANDS ON THE CONNECTED VM when a worker
+lacks the required GitHub/VM permission. Such a request must be one exact,
+bounded command with repo, operation, branch, pinned SHA, expected output
+and a no-op/stop condition if the SHA or state differs. This includes
+restoring a closed PR's deleted head branch or deleting an already-merged
+task branch after verification. Do not ask for broad shell access, secrets,
+credentials, or unrelated manual cleanup. The owner need not run a merge
+when the worker can do it directly. Where an owner decision is genuinely
+required, record the exact question and continue safe independent work.
+Only the owner's words "enable live trading" can unlock live trading.
 
 Hosted GitHub Actions are unusable (free-plan quota). They prove nothing.
 Tests run in the owner's VMware VM through `scripts/vm_test.sh`.
@@ -566,7 +573,7 @@ LIVE READINESS (build now, enable only on the owner's word)
 - **Workers own their PR merges.** W1 may merge #521 and W2 may merge #519 themselves as soon as all section 6 conditions are met on the exact current PR head: the applicable owner VMware report contains `PASS: <branch> at <sha>`, expected/actual/head SHAs match, required stages are PASS, PR targets main, is not draft, GitHub reports mergeable, and the diff stays within lane. Squash merge pinned to that tested SHA and confirm main contains it and the branch is removed.
 - If any test fails, the SHA changes after validation, the PR remains draft/non-mergeable, a conflict occurs, evidence is incomplete, or scope is unclear, the worker must not merge. Record the exact blocker and ask the research lead to decide the next action. Do not require lead approval for a fully passing, exact-head merge.
 - A changed head invalidates prior exact-head evidence. Never merge an untested or failing head, and never relax a required gate merely to merge.
-- Do not delete any branch or close unrelated issues during this bounded closeout. Repository cleanup starts after #521/#519 receive final dispositions and #510 is explicitly resolved.
+- **PR/branch lifecycle is worker-owned for the worker's own lane.** A worker may reopen its own closed-but-unmerged PR when the task is still explicitly released and the acceptance scope remains valid. If the head branch was deleted, restore it from that PR's recorded head SHA and verify the exact remote SHA before continuing. Reopening never waives tests or exact-head validation. Do not reopen a merged PR. After a successful merge, verify the squash/merge commit is on main, then delete the source branch from the remote and the worker's local clone and remove only that worker's completed worktree. Keep the PR record as permanent audit history. For an unmerged PR finally retired, the worker may delete its own source branch after recording the final head SHA and confirming no open PR depends on it; it can be restored if later re-authorized. Never delete `main`, `vm-results` or another worker's active branch.
 
 The mission remains: identify genuine sudden upward LONG Spot surges earlier, at better entry prices, with fewer false alerts and better prediction quality. #347 remains zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
 
@@ -580,7 +587,7 @@ The mission remains: identify genuine sudden upward LONG Spot surges earlier, at
 
 **Research: PAUSED.** No market data, backfill, training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live activity.
 
-**Lead sequence:** (1) receive final #521 and #519 branch heads and evidence; (2) accept/merge only branches satisfying section 6 exactly; (3) close/park any PR that cannot meet the gate, preserving its branch; (4) resolve #510; (5) only then conduct the final issue/branch cleanup audit. No auto-advance beyond these items.
+**Lead sequence:** (1) receive final #521 and #519 branch heads and evidence; (2) accept/merge only branches satisfying section 6 exactly; (3) close/park any PR that cannot meet the gate and record its final head SHA; its owning worker may later reopen/restore it only under an explicit release; (4) after a merge is verified on main, its owning worker removes the source branch locally and remotely while the PR record remains; (5) resolve #510; (6) conduct remaining issue/branch cleanup without deleting unique unmerged work. No auto-advance beyond these items.
 
 This bounded release supersedes the previous complete freeze only for #521 and #519. All other queues remain paused. Any additional task requires a new explicit owner release recorded here.
 
