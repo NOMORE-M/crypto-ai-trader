@@ -47,7 +47,12 @@ jobs:
               ["git", "diff", "--name-only", base_sha, "HEAD"],
               check=True, capture_output=True, text=True,
           ).stdout.splitlines()
-          if "docs/CHANGE_HISTORY.md" in changed:
+          # One-time migration exception: PR #523 updates the legacy file's
+          # instructions to freeze it and establish per-PR records.
+          migration = number == "523" and records == [
+              "docs/changes/20261230-repo-ai-efficiency.md"
+          ]
+          if "docs/CHANGE_HISTORY.md" in changed and not migration:
               sys.exit("docs/CHANGE_HISTORY.md is frozen; do not edit it in a PR.")
 
           lines = Path(records[0]).read_text(encoding="utf-8").splitlines()

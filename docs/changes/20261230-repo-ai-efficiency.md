@@ -5,5 +5,5 @@
 - Summary: Compact AI startup, on-demand skills, canonical task state, retired stale ledgers, per-PR records and Git governance guidance.
 - Why: reduce repeated context, conflicting status and shared-file contention without disturbing active implementation work.
 - Files: AGENTS, ai/team resolver/policy, skills, coordination entry points, workflows, history and governance docs.
-- Tests: Pending final shell/workflow/documentation checks; no application code changed.
+- Tests: GitHub Actions resolver bash -n PASS; Ruff FAIL; mypy/pytest skipped after lint failure.
 - VM validation: NOT RUN by coordinator; exact-head VMware acceptance remains outstanding.
