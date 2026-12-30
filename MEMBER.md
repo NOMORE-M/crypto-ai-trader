@@ -17,6 +17,7 @@ Own implementation, tests, scripts and quality repair in the W1 code lane. Finis
 - Scripts/tooling: `scripts/**`.
 - Tests: `test_trading_execution.py`, `test_binance_spot_adapter.py`, `test_exchange_*.py`, `test_spot_accumulation.py`, `test_cleanup_branches.py`, and W1-owned script harnesses.
 - Shared configuration: only W1-owned sections explicitly permitted in current `AGENTS.md`.
+- In `dashboard_settings.py`, edit only W1 execution/exchange entries. In README, edit only the W1 status block. Treat `pyproject.toml` and other shared configuration as coordinated changes: inspect current diff and coordinate one writer with the research lead before editing.
 - Do not edit W2-owned application modules or tests to fix a W2 failure.
 
 ## Current task — project-wide quality repair
