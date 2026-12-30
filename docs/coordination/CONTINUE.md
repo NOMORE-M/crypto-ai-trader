@@ -12,36 +12,44 @@ Keep the frozen Q_t schema, event labels, eight horizons / 28 H–τ diagnostics
 
 #347 still admits zero exact historical ordinary-crypto Q_t rows. Therefore real-market recall, early-warning lift, calibration, EQ/lead, actionable-entry and profitability remain **NOT_EVALUABLE**. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. Paper-only; training/live disabled; private credentials blank; TOWNS locked.
 
-## 2. Current operating mode — BOUNDED EXISTING-PR CLOSEOUT
+## 2. Current operating mode — PROJECT-WIDE VM QUALITY REPAIR
 
-The owner has delegated lead decisions and authorised finishing the work already represented by the current open implementation PRs before repository cleanup. This is a narrow release, not a general research restart.
+Owner directive effective 30 December 2026: W1 and W2 are released to repair the entire repository's Ruff, mypy and test failures, using the connected VMware host as the authoritative validation environment. Hosted GitHub Actions are not required.
 
-- W1 may finish only PR #521 on its current W1 branch; W2 may finish only PR #519 on its current W2 branch.
-- No new PRs, branches, issues, handoffs, worktrees, features, indicators, model/label/horizon/schema changes, research or experiments.
-- Workers may commit only to their named existing branch and may sync current main using normal merge/rebase without force-push. Preserve canonical main coordination instructions and the mission board.
-- #510 remains OPEN / DRAFT / PARKED and untouched until #519 is decided and the research lead explicitly releases its closeout.
-- Preserve unrelated branches and issues during this phase, but apply the worker-owned PR lifecycle below: reopen a worker's own closed-but-unmerged PR only while its task is explicitly released; restore a deleted head branch from the PR's exact recorded SHA; after a verified merge, delete that task's remote and local source branch and remove only its completed worktree. The GitHub PR record remains permanent history. Never delete `main`, `vm-results` or another worker's active branch.
-- No repeated READ-FIRST or progress comments. The closeout instructions in the existing PR threads and this ledger are the single checkpoint.
-- W1/W2 own their merges and their own PR lifecycle. When every AGENTS.md section 6 condition passes on the exact current PR head, the worker marks its PR ready and squash-merges it pinned to that tested SHA, verifies the merge on main, and deletes the source branch remotely and locally. No extra lead approval is needed. A closed-but-unmerged PR may be reopened by its owner only while the task remains explicitly released; restore a deleted head branch from the PR's recorded exact SHA and verify it before work resumes. Merged PRs cannot be reopened or deleted; their GitHub records remain as audit history. If any gate fails, head moves, PR is not mergeable, or scope/evidence is unclear, the worker does not merge and reports the exact blocker to the research lead.
+- W1 queue, one branch at a time: active PR #521 / `w1/early-warning-actionability-scorecard-20261228`; then reopened PR #327 / `docs/agents-research-lead-worker-assignments-20261223` for careful current-main documentation reconciliation.
+- W2 queue, one branch at a time: active PR #519 / `w2/qt-evaluator-post-collection-fixes-20261228`; then reopened PR #335 / `w2/c8-learning-labels-extraction-20261224`; then reopened PR #359 / `w2/long-only-order-builder-20261225`.
+- The owner reopened #327/#335/#359 after the latest GitHub close events were refreshed at approximately 17:00 AEDT on 30 December; those latest close events fell inside the rolling three-hour window. The PRs are OPEN / UNMERGED; prior closure history and commit heads remain preserved. Reopening is not merge approval.
+- Each sequential task must sync/rebase normally onto current main (no force-push), inspect its diff and applicability, and preserve current main instructions and frozen behavior/contracts. Never blindly merge stale branches. If content is already on main or obsolete, record evidence and retire it without restoring outdated code/docs.
+- All W1/W2 project-quality defects remain in scope in their code/test lanes. W1 also owns changing the standard runner's Ruff stage to `ruff check .` and regression coverage.
+- Workers may run checks directly on the VM over the available SSH connection. If direct invocation or permissions are unavailable, they may request one exact copy-paste command from the owner with repo path, branch, pinned SHA, expected output and stop condition.
+- On exact current main, establish a fresh baseline including Python/tool versions, full `ruff check .`, strict `mypy`, full pytest, shell regression harness, complete output and distinct failure names. Repeat the same whole-project checks on each worker's exact branch. Keep a deduplicated owner/file/test/fix ledger in this file.
+- Fix every W1-owned or W2-owned failure respectively. Never edit the other worker's source/test lane; hand over exact diagnostics in the existing PR thread and continue independent fixes.
+- No blanket ignores, skipped tests, widened xfails, weakened assertions or false green labels. Keep strict mypy, full test coverage and all current model/Q_t contracts.
+- No new PRs, branches or issues are needed for individual failures. #510 remains OPEN / DRAFT / PARKED by default; seek explicit lead release only if the failure inventory identifies a concrete #510-owned project-blocking defect.
+- Workers retain ownership of their PR lifecycle. They may self-merge their own exact SHA only under AGENTS Sections 6/13 with honest VM reporting and no unexplained/new failures. Staged `REPAIR_NO_REGRESSION` is not a green claim. Final main must be fully green.
+- No market data/backfill, model training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live work is released. #347 remains zero admitted exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
 
-All other historical queues remain PAUSED. Synthetic correctness is not market evidence; #347 still admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
-## 3. Existing PR closeout register
+## 3. Existing active and reopened PRs — project-wide repair register
 
-| Workstream | Issue / PR | Branch | Current head | Status / closeout scope |
+| Workstream | Issue / PR | Branch | Current head | Status / owner sequence |
 |---|---|---|---|---|
-| W1 scorecard / runner | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` | OPEN / DRAFT / NOT ACCEPTED. W1 closeout only: safe main sync, W1-owned focused defects, candidate runner/harness, exact Result 1 validation. |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` | OPEN / DRAFT / NOT ACCEPTED. W2 closeout only: safe main sync, focused Q_t modules including label tests, W2-owned defects, exact Result 2 validation. |
-| W2 protection recovery | #507 / [#510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) | `w2/partial-entry-protection-recovery-order-20261228` | `b2b781582f35fe9b7a58f0579834d49f030ea0d0` | OPEN / DRAFT / PARKED; no work until #519 receives a final disposition and the lead explicitly releases it. |
+| W1 scorecard / whole-project runner | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `d75de4878d67b03819d72c35aa04fac41c3df6eb` | OPEN / DRAFT / ACTIVE W1 first. Full W1-lane quality defects and repository-wide Ruff runner coverage. |
+| W1 documentation reconciliation | [#327](https://github.com/NOMORE-M/crypto-ai-trader/pull/327) | `docs/agents-research-lead-worker-assignments-20261223` | `0d9f73f566f4a14231ad960ad7479484e058e088` | REOPENED / OPEN / UNMERGED. W1 next after #521. Reconcile only still-needed documentation against current main; preserve current AGENTS policy. |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `c4c445296fbc9db1c3810335a4a372623d41bf07` | OPEN / DRAFT / ACTIVE W2 first. Full W2-lane quality defects. |
+| W2 historical label extraction | [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) | `w2/c8-learning-labels-extraction-20261224` | `06d2489000532b677e3f8c803d298bd9d4ebfc3f` | REOPENED / OPEN / UNMERGED. W2 next after #519. Behavior-preserving extraction; preserve label semantics and legacy imports. |
+| W2 LONG-only order construction | #345 / [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) | `w2/long-only-order-builder-20261225` | `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` | REOPENED / OPEN / UNMERGED. W2 after #335. Preserve legacy historical SHORT reads/labels; remove only order construction paths that violate LONG-only. |
+| W2 protection recovery | #507 / [#510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) | `w2/partial-entry-protection-recovery-order-20261228` | `b2b781582f35fe9b7a58f0579834d49f030ea0d0` | OPEN / DRAFT / PARKED by default. Release only for a proven #510-owned project-blocking defect. |
 
-All prior validation evidence remains historical and cannot validate a later head. W1 Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not #521's current head. W2 Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`, not #519's current head. Any commit, merge/rebase or changed test/code path requires fresh exact-head evidence. The branch and issue acceptance requirements remain controlling.
-## 4. Other PR dispositions — parked register
+Main at latest register reconciliation: `444066c66a3e7ffa6ba632ac1781f9a98d6a6f7c`. Earlier Result 1/Result 2 and all pre-reopen reports are historical; they cannot validate current heads. Every worker must produce fresh exact-head VMware evidence with repo-wide Ruff, strict mypy, full pytest and shell-regression stages. Track exact baseline/candidate diagnostics and test-failure names; no new or unexplained failures are permitted. Final main acceptance is all required checks green.
 
-- **#510:** partial LONG BUY protection recovery; remains OPEN / DRAFT / unmergeable and parked. Preserve its branch; no advancement during the freeze.
-- **#359:** CLOSED as deferred; branch `w2/long-only-order-builder-20261225` preserved.
-- **#335:** CLOSED as parked; branch `w2/c8-learning-labels-extraction-20261224` preserved.
-- **#327:** CLOSED as superseded by the current main agent/coordination workflow; branch `docs/agents-research-lead-worker-assignments-20261223` preserved.
+## 4. Reopened PRs — owner release and preservation
 
-These three closures only remove stale PRs from the active review queue. No unmerged code was merged or deleted. Their branch refs are preserved as of this audit. Under the current lifecycle rule, an owning worker may reopen a closed-but-unmerged PR and restore its branch when the task is explicitly released; after a successful merge, remove the source branch remotely and locally. The PR record remains permanent history. No new PR is to be created for cleanup.
+- **#327** reopened 30 December 2026; W1 queue position 2 after #521. Documentation-only branch is stale/diverged. Rebase normally, inspect every hunk, and retain current main's canonical worker assignments, project-wide quality-repair directive, merge policy and safety boundaries. Do not blindly merge historical AGENTS.md text.
+- **#335** reopened 30 December 2026; W2 queue position 2 after #519. Inspect the existing label-extraction diff after syncing to current main. Keep behavior, persisted semantics, legacy imports and Q_t contracts unchanged unless separately authorised.
+- **#359** reopened 30 December 2026; W2 queue position 3 after #335. Inspect the LONG-only order-construction cleanup after syncing to current main. Keep historical SHORT enum/record/SQLite readers backward-compatible; no SHORT strategy or forecast is authorized.
+- The latest GitHub close events for these PRs were 06:00:35Z, 06:00:37Z and 06:00:40Z on 30 December (approximately 17:00 AEDT), generated during the rollback after the owner's time-window clarification. Those latest close events were inside the rolling three-hour window, so the owner reopened the PRs. The original earlier closure timing remains recorded in comments; preserve all commit history.
+- Reopening is not merge approval. Each worker must sync/rebase to current main and validate the exact head before merging.
+- **#510:** OPEN / DRAFT / PARKED by default; not in the automatic queue.
 
 ## 5. Existing issue register
 
@@ -82,11 +90,12 @@ The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38a
 
 **Audit snapshot and current lifecycle rule:** all 17 remote heads above were retained at the time of this branch audit; no branch was rewritten. One branch (`w2/closeout-qt-labeler-fill-review-20261226`) was proven to have no unique commits. From now on, each worker owns cleanup of its own PR branch: after a verified merge, delete remote and local source branches and its completed worktree; a closed-but-unmerged PR/branch may be reopened/restored at the exact recorded head SHA when the task is explicitly released. Preserve unique unmerged work unless its owning task has a final retirement disposition. Never delete `main`, `vm-results` or another worker's active PR branch.
 
-## 7. Lead closeout and cleanup sequence
+## 7. Project-wide repair and repository cleanup sequence
 
-1. W1 closes only #521; W2 closes only #519. Both work on existing branches only and preserve canonical main coordination files. Each worker may self-merge its own PR when the exact-head AGENTS section 6 gate passes; no lead approval step is required.
-2. Require exact current-head owner validation and every applicable AGENTS section 6 condition. Never merge an untested or failing head.
-3. If a PR fails the acceptance gate after its bounded closeout, the research lead records the precise blocker and closes/parks it with the final head SHA recorded. Its owning worker may reopen it and restore the source branch later only when the task is explicitly released; no validation gate is waived.
-4. Revisit #510 only after #519 is decided; do not create a second active W2 task.
-5. After all three PRs have final dispositions, finish issue/branch cleanup: close genuinely obsolete, duplicate, superseded or deferred issues as `not_planned`, while preserving required safety/data gates. After a PR merge is verified on main, its owning worker deletes the remote and local source branch and its completed worktree; the PR record remains as history. Delete other branches only when proven empty/duplicate or finally retired with no unique work. Closed-but-unmerged PR branches remain restorable from their recorded head SHA if the work is later released. Preserve `vm-results` and its reports.
-6. Keep research, market-data access, training, calibration fitting, candidate selection, model promotion, testnet and live activity paused until separately authorised.
+1. W1 works #521 then #327 sequentially. W2 works #519 then #335 then #359 sequentially. Each worker uses one active branch at a time and may self-merge only when AGENTS Sections 6/13 exact-head requirements pass.
+2. Every task begins with safe current-main sync and a fresh VMware baseline. Run repository-wide Ruff, strict mypy, full pytest and shell regression checks; fix all reproducible defects in the task owner's lane. Preserve exact logs and failure comparisons.
+3. Reopened branches may be stale/diverged. Rebase normally, never force-push; preserve canonical current main docs and inspect the diff before coding. If a PR's work is obsolete or fully represented in main, record proof and retire it without reintroducing stale behavior.
+4. #510 stays parked unless the failure inventory identifies a concrete project-blocking defect from its lane and the lead explicitly releases it.
+5. After all released PRs reach final disposition, finish issue/branch cleanup. Preserve unique work and safety/data gates. After a verified merge, the owning worker deletes its source branch locally/remotely and removes its completed worktree; the PR record remains permanent history. Preserve `vm-results` and all evidence.
+6. Keep market-data access, training, calibration fitting, candidate selection, model promotion, testnet and live activity paused until separately authorised. Final repository acceptance is fully green VM checks on main.
+

@@ -72,7 +72,7 @@ Owner VMware is the authoritative environment for repository validation. Hosted 
 The standard local quality stages are:
 
 ```bash
-ruff check src tests
+ruff check .
 mypy
 pytest --cov=crypto_trader --cov-report=term-missing
 ```
@@ -93,15 +93,19 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Programme status — cleanup freeze
+## Programme status — project-wide quality repair
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** bounded closeout only for existing PRs #521 (W1) and #519 (W2); PR #510 stays parked until #519 is decided. No unrelated new work. Workers own their PR lifecycle: reopen their own closed-but-unmerged PR only while the task is released, restore its deleted branch at the exact recorded SHA if needed, and delete their source branch remotely/locally after a verified merge. The GitHub PR record remains permanent history.
-- **W1 #487 / PR #521:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`, compare to audit-baseline main `f7454ab...`: 318 ahead / 18 behind). Latest owner Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not the later implementation/test head. Threshold 42/42 and quote-pilot 19/19 passed; scorecard Ruff and mypy failed; scorecard tests 86/87. Repository Ruff/mypy/full pytest remain FAIL.
-- **W2 #514 / PR #519:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `5bb512482f8bb248858e8bba11a7c82076308d7a` (documentation-only merge of prior ledger; compare to audit-baseline main `f7454ab...`: 172 ahead / 17 behind; no new test evidence). Latest owner Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`. W2 scoped Ruff and four focused modules 170/170 passed; baseline 21 existing / 0 new passed; normal scoped mypy failed with four OTHER_WORKER diagnostics. The three Q_t label properties did not have a separately reported focused stage. Repository-wide checks remain FAIL.
-- **Other PRs:** #510 remains OPEN / DRAFT / parked with its branch preserved. #359, #335 and #327 are CLOSED as deferred/parked/superseded; their unmerged branches remain preserved and were not deleted.
-- **Cleanup inventory:** 3 open draft PRs (#521, #519, #510); W1 and W2 are limited to closing out #521/#519; #510 is parked. 11 open non-PR issue records remain; 19 queued/deferred issues were closed as `not_planned` for this cycle. The audit currently lists 17 remote refs (1 W1, 12 W2, 2 legacy docs, `main`, `vm-results`). Full branch heads and dispositions are recorded in [CONTINUE.md](docs/coordination/CONTINUE.md). After a worker's merge is verified on main, its source branch is removed; `vm-results` and its reports are preserved.
-- **Mapping correction:** merged PR #502 used `w2/false-alert-bound-stress-20261227`, not the distinct unmerged `w2/family-false-alert-bound-stress-20261227` branch.
+- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 owns #521 then reopened #327, sequentially. W2 owns #519 then reopened #335 and #359, sequentially. #510 remains parked by default. Workers may run Ruff, strict mypy, full pytest and shell regressions over the existing SSH connection; no reliance on hosted GitHub Actions.
+- **W1 #487 / PR #521:** OPEN / DRAFT / active project-wide repair in W1 source/test lane. Worker also owns extending the standard runner's Ruff stage to `ruff check .`.
+- **W1 PR #327:** REOPENED / OPEN / UNMERGED. Documentation reconciliation follows #521. Rebase against current main and preserve current AGENTS policy; do not restore stale historical rules.
+- **W2 #514 / PR #519:** OPEN / DRAFT / active project-wide repair in W2 source/test lane.
+- **W2 PR #335:** REOPENED / OPEN / UNMERGED. Behavior-preserving historical-label extraction follows #519; preserve schema, labels and legacy imports.
+- **W2 PR #359:** REOPENED / OPEN / UNMERGED. LONG-only order construction cleanup follows #335; preserve legacy historical SHORT readers.
+- **PR #510:** OPEN / DRAFT / PARKED unless the failure inventory proves a project-blocking defect within its scope and the lead releases it.
+- **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). The three reopened PRs retain their exact original head commits; re-opening is not merge approval. Each requires normal sync/rebase and fresh exact-head VMware validation.
+- **Open non-PR issues:** 11 after housekeeping. Nineteen queued/deferred issues were closed as `not_planned` for that cycle, not marked completed.
+- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
 - **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
