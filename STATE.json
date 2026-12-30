@@ -9,8 +9,8 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "721ecaa4593f22d17c49f26b87af7bd7d1cd4c0c",
-  "head_sha_note": "Remote PR #521 head verified at 721ecaa4593f22d17c49f26b87af7bd7d1cd4c0c after targeted source repairs. Pinned main baseline: 5983c2c23115a816efbf48e306c6a85da7785dea. Fixes: add exact Decimal timedelta conversion used by threshold timing metrics; populate all three naive-breakout metric counts with distinct early/false-alert breakdowns; define the Decimal-one bound used by Q_t onset fraction validation. These changes are not yet run through owner VM validation or local tests. Prior exact-head evidence on 7eba6a19 remains historical only for the previous SHA. Whole-project outstanding failures remain in active single-worker scope; do not merge or advance #519 until all required project gates are GREEN.",
+  "active_head_sha": "b0d86d26f020fcb57d06a787fc1bb21550f42283",
+  "head_sha_note": "PR #521 remote head verified at b0d86d26f020fcb57d06a787fc1bb21550f42283. Added scripts/owner_quality_validation.sh and shortened the owner command in docs/coordination/VM_VALIDATION.md to one line. Wrapper validates current local branch SHA equals remote, runs shell/publisher regression prechecks, executes main plus the exact worker branch with vm_test.sh --no-merge, then publishes with the main publisher. It preserves separate VM_TEST_EXIT and RESULTS_PUBLISH_EXIT and never merges. Wrapper and documentation commit have not yet been run on the owner's VMware host. Prior diagnostics on 7eba6a19 are historical for that earlier SHA; source repairs at 721ecaa and wrapper/docs at later SHAs need exact-head verification. PR stays OPEN/DRAFT; no merge or acceptance claim.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
