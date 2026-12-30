@@ -102,6 +102,8 @@ if [[ "$COMMAND" == "team" ]]; then
   printf 'Control branch: %s\n' "$TEAM_BRANCH"
   printf '\n========== SHARED TEAM CONTRACT ==========\n'
   git -C "$ROOT" show "$TEAM_REF:TEAM.md"
+  printf '\n========== SHARED POLICY ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:POLICY.md"
   printf '\n========== GLOBAL QUEUE ==========\n'
   git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
   for member_id in "${!MEMBER_BRANCH[@]}"; do
@@ -207,6 +209,10 @@ printf '\n%s\n' "${MEMBER_STATE[$SELECTED]}" | python3 -m json.tool
 if [[ "$COMMAND" == "whoami" ]]; then
   printf '\n========== SHARED TEAM CONTRACT ==========\n'
   git -C "$ROOT" show "$TEAM_REF:TEAM.md"
+  printf '\n========== SHARED POLICY ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:POLICY.md"
+  printf '\n========== GLOBAL QUEUE ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
   printf '\n========== MY ROLE AND AUTHORITY ==========\n'
   print_member "MY MEMBER PROFILE" "MEMBER.md"
   print_member "MY LATEST HANDOFF" "HANDOFF.md"
