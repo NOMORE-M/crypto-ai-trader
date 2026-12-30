@@ -2,18 +2,23 @@
 
 ## Active task
 PR #521 — `w1/early-warning-actionability-scorecard-20261228`
-- Exact remote head: `f5e5c656e08ee0f9dee18e57bd4d4807201cff2f`.
-- PR is OPEN / DRAFT / NOT ACCEPTED.
-- Single implementation worker owns all former W1/W2 code, tests and scripts; all remaining whole-project failures remain in this active task.
-- Owner VM run `20261230T170107Z-27078` tested `b0d86d26f020fcb57d06a787fc1bb21550f42283` against main `5983c2c23115a816efbf48e306c6a85da7785dea`. Exact branch refs matched. Prechecks passed. Main failed 3 stages (repository Ruff, Mypy, full pytest); candidate failed 5 stages (threshold Ruff/pytest, repository Ruff/Mypy, full pytest). Candidate threshold test failures show the shared `tests/test_early_warning_threshold.py` fixture helper omits required `EntryQualityEvidence` fields `entry_fill_available_at`, `entry_unit_value` and `maximum_entry_unit_cost`; there is also a Decimal precision assertion failure. See exact W1 report record on `vm-results`.
-- New commit `f5e5c656e08ee0f9dee18e57bd4d4807201cff2f` changes publisher, its regression harness, and VM instructions so this single-worker run appends shared main plus the active branch records to `VM Results W1.txt` only. `VM Results W2.txt` remains present but byte-for-byte unchanged. Publisher still retains full logs locally and never pushes them. Regression harness changes assert only W1 is staged. This transport update has not yet been exercised by the owner VM after commit.
-- The prior no-regression comparison at `7eba6a19...` was diagnostic only and does not authorize merge. New commits were not tested in that run.
+- Exact remote head: `bc67de93a55ddb1e1ce40f287b2a254ddcbf339b`.
+- PR remains OPEN / DRAFT / NOT ACCEPTED.
+- Worker-1 is the sole implementation worker and owns all former W1/W2 code, test and script lanes. All outstanding project quality failures remain in this active task.
+- Last owner VM run `20261230T170107Z-27078` tested prior SHA `b0d86d26f020fcb57d06a787fc1bb21550f42283` against main `5983c2c23115a816efbf48e306c6a85da7785dea`. Expected and actual SHAs matched. Prechecks passed. Main failed repository Ruff, Mypy and full pytest; candidate failed threshold Ruff/pytest, repository Ruff/Mypy/full pytest. Candidate scorecard Ruff/Mypy/pytest, fail-closed harness and quote-pilot checks passed. Candidate full suite recorded 57 failing IDs, led by threshold test helper construction, plus Q_t family/onset/calibration/surge failures.
+- New commits since that run:
+  - Add the required fill time/cap evidence and explicit target-touch bounds to threshold synthetic helpers; retain strict validation.
+  - Compare Poisson Decimal upper bounds at a tight 1e-15 tolerance rather than exact equality against a truncated decimal.
+  - Format threshold source/test to clear long-line lint.
+  - Narrow optional date/interval and execution result types in calibration/surge modules without changing policy.
+  - Publisher now appends main plus current-run branch records to `VM Results W1.txt` only; `VM Results W2.txt` stays byte-for-byte unchanged. Its harness verifies the pushed commit stages one report file, and local fallback keeps the full log local.
+- All post-run commits above remain unvalidated on the owner VM. Prior no-regression comparisons at SHA `7eba6a19...` do not apply to this head.
 
 ## Next actions
-1. Fix the threshold test helper with all required typed fill fields and correct the Decimal assertion without weakening expectations.
-2. Retrieve and clear all remaining whole-project Ruff/Mypy/pytest defects; run full project tests after focused tests.
-3. Exercise the updated publisher regression harness on the VM and verify its publisher commit changes only `VM Results W1.txt`.
-4. Request another exact-head VM validation only once candidate code is ready. Merge only when all required stages are green and PR is ready, open, targets main and is mergeable.
+1. Run the exact branch runner and focused tests on this current SHA. Resolve remaining repository-wide Ruff/Mypy/pytest failures.
+2. Run the updated publisher harness. Verify it changes only `VM Results W1.txt` on `vm-results`.
+3. Run exact-head main + candidate VM validation when ready; inspect the W1 report. Do not use a report with a stale SHA.
+4. Merge only when all required stages are GREEN and the PR is open, ready (not draft), targets main and is mergeable.
 
 ## Queue
-PR #519 is queued until #521 is DONE or explicitly retired. PR #327 follows #519 and #523 sequencing. PRs #335/#359 remain queued. PR #510 remains parked unless owner explicitly releases it.
+PR #519 remains queued until #521 is DONE or explicitly retired. PR #327 follows #519 and PR #523 sequencing. PRs #335/#359 remain queued. PR #510 remains parked unless explicitly released.
