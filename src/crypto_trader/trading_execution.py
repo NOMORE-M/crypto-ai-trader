@@ -4200,7 +4200,7 @@ class SQLitePaperTradingStore:
                 raw_filters = str(snapshot["raw_filters_json"])
                 expected_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
                 observed = _parse_timestamp(str(snapshot["observed_at"]))
-                instrument_key = "\\x1f".join(
+                instrument_key = "\x1f".join(
                     (
                         str(snapshot["exchange_id"]),
                         str(snapshot["market_type"]),
@@ -4360,7 +4360,7 @@ class SQLitePaperTradingStore:
             if snapshot_value is not None and snapshot is None:
                 reasons.append("snapshot_missing")
             if snapshot is not None and order is not None:
-                snapshot_key = "\\x1f".join(
+                snapshot_key = "\x1f".join(
                     (
                         str(snapshot["exchange_id"]),
                         str(snapshot["market_type"]),
