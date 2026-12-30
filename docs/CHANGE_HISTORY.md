@@ -2,17 +2,15 @@
 
 This file is the chronological audit trail for merged pull requests. It records what changed, when the change reached its target branch, and the resulting merge commit. The README is deliberately kept to the current project state; do not use it as a running list of old changes.
 
-## Required update process
+## Archive boundary and new record process
 
-Every pull request targeting main must add its own entry to this file in the same pull request. Use the heading format shown by the pull-request template and include a concise summary plus the two pending metadata fields.
+This consolidated chronological index is a frozen legacy audit trail through the change-history cutover on 30 December 2026. Earlier entries remain immutable here.
 
-- The change-history job in .github/workflows/quality.yml fails a pull request if this file is not changed or the PR entry is missing/incomplete.
-- .github/pull_request_template.md reminds contributors to add the history record and review whether the current README needs updating.
-- .github/workflows/record-merge-history.yml fills in the actual UTC merge timestamp and full merge commit SHA after a PR is merged into main.
-- Update the README only when current behaviour, setup, safety boundaries or operator instructions change. Every merge gets a history record, even when the README does not change.
-- Update the operator runbook or research documents in the same PR when the task changes those instructions.
+New pull requests add exactly one independent record under `docs/changes/YYYYMMDD-<branch-slug>.md`. The PR quality workflow validates its fields. After merge, the finalisation workflow fills in that record's PR number, UTC merge time and merge commit SHA. Each PR writes only its own file; ordinary contributors must not edit this large legacy index.
 
-New entries are appended after the existing entries. Do not rewrite or remove earlier history; correct an old entry only when it is factually wrong, and explain the correction in the PR summary.
+The README links to `docs/changes/` for post-cutover records. Update the README only when current behaviour, setup, safety boundaries or operator instructions change. Update contracts/runbooks only when the change affects them.
+
+Do not rewrite or remove earlier history. Correct an old entry only when factually wrong and explain the correction in the PR record.
 
 ## Merged changes
 

@@ -1,4 +1,4 @@
-name: Finalize merge history
+name: Finalize per-PR change record
 
 on:
   pull_request:
@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: finalize-merge-history-main
+  group: finalize-merge-history-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
@@ -16,18 +16,22 @@ jobs:
     if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     steps:
-      - name: Check out main
+      - name: Check out current main
         uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
 
-      - name: Fill in the actual merge timestamp and commit
+      - name: Finalise the merged PR's own change record
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           MERGED_AT: ${{ github.event.pull_request.merged_at }}
           MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
+          set -euo pipefail
+          git checkout main
+          git pull --ff-only origin main
           python - <<'PY'
           import os
           import re
@@ -35,60 +39,57 @@ jobs:
           from pathlib import Path
 
           number = os.environ["PR_NUMBER"]
-          merged_at = os.environ["MERGED_AT"]
           merge_commit = os.environ["MERGE_COMMIT"]
           if not re.fullmatch(r"[0-9a-f]{40}", merge_commit):
-              raise SystemExit("GitHub did not provide a valid 40-character merge commit SHA.")
+              raise SystemExit("GitHub did not provide a valid 40-character merge SHA.")
 
-          parsed = datetime.fromisoformat(merged_at.replace("Z", "+00:00"))
-          merged_text = parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-          path = Path("docs/CHANGE_HISTORY.md")
-          lines = path.read_text(encoding="utf-8").splitlines()
-          prefix = f"## PR #{number} — "
-          starts = [i for i, line in enumerate(lines) if line.startswith(prefix)]
-          if len(starts) != 1:
-              raise SystemExit(
-                  f"Expected exactly one change-history entry for PR #{number}; found {len(starts)}."
-              )
+          matches = []
+          for path in Path("docs/changes").glob("*.md"):
+              lines = path.read_text(encoding="utf-8").splitlines()
+              if f"- Pull request: #{number}" in lines:
+                  matches.append((path, lines))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one record for PR #{number}; found {len(matches)}.")
 
-          start = starts[0]
-          end = next(
-              (i for i in range(start + 1, len(lines)) if lines[i].startswith("## PR #")),
-              len(lines),
-          )
-          section = lines[start:end]
-          date_placeholder = "- Merged (UTC): pending"
-          commit_placeholder = "- Merge commit: pending"
-          if date_placeholder not in section or commit_placeholder not in section:
-              raise SystemExit(
-                  f"PR #{number} history entry must contain both pending merge metadata fields."
-              )
-
-          commit_url = (
-              f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/commit/{merge_commit}"
-          )
+          path, lines = matches[0]
+          merged = datetime.fromisoformat(os.environ["MERGED_AT"].replace("Z", "+00:00"))
+          date_text = merged.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
           replacements = {
-              date_placeholder: f"- Merged (UTC): {merged_text}",
-              commit_placeholder: f"- Merge commit: [{merge_commit}]({commit_url})",
+              "- Merged (UTC): pending": f"- Merged (UTC): {date_text}",
+              "- Merge commit: pending": (
+                  f"- Merge commit: [{merge_commit}]"
+                  f"(https://github.com/{os.environ['GITHUB_REPOSITORY']}/commit/{merge_commit})"
+              ),
           }
-          for i in range(start, end):
-              lines[i] = replacements.get(lines[i], lines[i])
-
-          path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          print(f"Recorded merge metadata for PR #{number}: {merged_text}, {merge_commit}.")
+          for field in replacements:
+              if lines.count(field) != 1:
+                  raise SystemExit(f"{path}: expected exactly one {field!r}.")
+          path.write_text("\n".join(replacements.get(line, line) for line in lines) + "\n", encoding="utf-8")
+          print(f"Finalised PR #{number} in {path}.")
           PY
 
-      - name: Commit and push finalized history
+      - name: Commit and publish with bounded retry
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/CHANGE_HISTORY.md
-          if git diff --cached --quiet; then
-            echo "No merge-history metadata changes to commit."
-            exit 0
+          git config user.email "41898282+users.noreply.github.com"
+          mapfile -t RECORDS < <(grep -l -- "- Pull request: #${PR_NUMBER}" docs/changes/*.md)
+          if [[ "${#RECORDS[@]}" -ne 1 ]]; then
+            echo "Expected one finalised record for PR #${PR_NUMBER}; found ${#RECORDS[@]}." >&2
+            exit 1
           fi
-          git commit -m "docs(history): finalize merge metadata for PR #${PR_NUMBER}"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git add "${RECORDS[0]}"
+          git commit -m "docs(changes): finalise PR #${PR_NUMBER} record"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              echo "Published PR #${PR_NUMBER} record."
+              exit 0
+            fi
+            echo "Push raced with main update (attempt ${attempt}); retrying rebase."
+          done
+          echo "Unable to publish PR #${PR_NUMBER} record after five attempts." >&2
+          exit 1

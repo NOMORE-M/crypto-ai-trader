@@ -1,11 +1,14 @@
-# Coordination — retired task-board alias
+# Coordination — Git-native AI team
 
-This document is retained as a compatibility pointer. Its historical task board and continuation notes have been preserved in [the 25 December 2026 archive](archive/COORDINATION-20261225.md).
+This page is an index, not a task board. Current coordination state has one canonical home.
 
-Current instructions and task ownership are maintained in:
-- [AGENTS.md](../AGENTS.md) — authoritative repository workflow, safety rules, worker lanes and task queues.
-- [Worker 1 coordination](coordination/W1.md) — Worker 1 status, branch audit and handoffs.
-- [Worker 2 coordination](coordination/W2.md) — Worker 2 task board, status, validation records and branch audit.
-- [Review records](coordination/reviews/) — formal post-merge review artifacts.
+- Permanent rules: [`AGENTS.md`](../AGENTS.md)
+- Shared roster, policy, resolver and global queue: branch [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team)
+- Personal role/state/handoff: `ai/member/<id>` branches
+- Technical task and acceptance: current GitHub issue/PR
+- Frozen contracts: [`contracts/`](contracts/)
+- VMware procedure: [`coordination/VM_VALIDATION.md`](coordination/VM_VALIDATION.md)
+- Quality acceptance: [`coordination/QUALITY_REPAIR.md`](coordination/QUALITY_REPAIR.md)
+- Validation evidence: `vm-results`, one report per worker
 
-Do not use the archived board as current status. The per-worker coordination files and current `main` source take precedence.
+`coordination/W1.md` and `W2.md` are retired compatibility aliases. Their prior contents remain in Git history, but must not be used for live task state. Dated handovers are historical. Do not create parallel queues, worker diaries or status snapshots here.

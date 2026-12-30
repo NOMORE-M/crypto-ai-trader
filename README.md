@@ -73,6 +73,8 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 
 ## AI team identity
 
+For a fresh chat without a local checkout, start with [START_HERE.md](START_HERE.md). Live GitHub control-plane records are the current source of identity, assignment and handoff; dated chat handovers are not authoritative.
+
 Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
@@ -86,10 +88,12 @@ This resolves the member from the current Git branch and displays its current ro
 - [Agent and repository workflow](AGENTS.md)
 - [Model signal and surge-evaluation contract](docs/contracts/model_signal.md)
 - [Backtest API contract](docs/contracts/backtest_api.md)
-- [Change history](docs/CHANGE_HISTORY.md)
+- [Legacy consolidated change history](docs/CHANGE_HISTORY.md)
+- [Per-PR change records](docs/changes/)
 - [Current handover](docs/NEXT_SESSION_HANDOVER.md)
-- [Worker 1 coordination](docs/coordination/W1.md)
-- [Worker 2 coordination](docs/coordination/W2.md)
+- [AI team and repository entry point](START_HERE.md)
+- [Git governance and collaboration model](docs/architecture/GIT_GOVERNANCE.md)
+- [Repo agent skills](.agents/skills/)
 - [Corporate-action catalogue contract](docs/CORPORATE_ACTION_CATALOGUE.md)
 - [Local paper-soak runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md)
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)

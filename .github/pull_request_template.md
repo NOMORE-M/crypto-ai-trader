@@ -1,20 +1,21 @@
 ## Summary
 
-Describe the user-visible or operational change.
+Describe the user-visible or operational change and why it is needed.
 
-## Change history (required)
+## Per-PR change record (required)
 
-- [ ] Added one entry to docs/CHANGE_HISTORY.md with the heading format shown in that file.
-- [ ] Entry includes a concise summary, Merged (UTC): pending, and Merge commit: pending.
-- [ ] Reviewed the README. Updated it only if the current implementation, setup, safety boundary or operator instructions changed.
-- [ ] Updated the operator runbook or research documents when this change affects their instructions.
+- [ ] Added exactly one `docs/changes/YYYYMMDD-<branch-slug>.md` record (maximum 10 lines).
+- [ ] The record includes PR number, Summary, Why, Files, Tests, VM validation and pending merge metadata.
+- [ ] Reviewed README; update only when behaviour, setup, safety or operator instructions changed.
+- [ ] Updated the relevant contract/runbook only when this change affects it.
 
-The quality workflow enforces the change-history entry. After merge, GitHub Actions fills in the actual UTC merge time and merge commit SHA.
+The PR workflow validates the isolated record. After merge, GitHub Actions fills in the record's UTC merge time and merge commit SHA. Do not edit `docs/CHANGE_HISTORY.md`; it is the frozen legacy audit index.
 
 ## Verification
 
-- [ ] Ruff passes.
-- [ ] Strict mypy passes.
-- [ ] Pytest passes on Python 3.11 and 3.12.
+- [ ] Ruff passed (exact command/environment stated).
+- [ ] Strict mypy passed (exact command/environment stated).
+- [ ] Pytest passed (exact command/environment stated).
+- [ ] Required VMware exact-head validation and report are linked, or marked NOT RUN / BLOCKED.
 - [ ] No secrets, local databases or private user data are included.
-- [ ] Paper-only/live-disabled safety boundary is preserved.
+- [ ] Paper-only / training-disabled / live-disabled safety boundary is preserved.

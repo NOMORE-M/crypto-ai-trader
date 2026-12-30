@@ -1,40 +1,32 @@
-# Worker read-first — AI Team Control Plane
+# Worker read-first — compact AI team entry point
 
-This file is a short compatibility entry point. It does not maintain role definitions, task queues or duplicate worker prompts.
+## First action on every task/continuation
 
-## First command — every session/task continuation
-
-From the repository checkout:
+Run from the assigned task or identity branch:
 
 ```bash
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The resolver fetches the shared roster and all member state branches, identifies the member from the current identity/task branch, and prints its role, authority, active task, exact assigned branch/live head, queue and last handoff.
+Default output is compact: member, checkout classification, active task, PR/branch, state and live SHAs. It does not dump every team document into every session.
 
-If the current branch is unassigned (for example `main`), supply the identity explicitly:
+## Load only what is needed
 
-```bash
-git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami --member worker-1
-```
+- `task`: full personal assignment and handoff.
+- `policy`: shared rules and global queue.
+- `team`: full roster and member state.
+- `handoff`: latest personal resume note.
+- `validate`: VMware and quality-repair procedures.
 
-Valid member IDs: `owner`, `research-lead`, `worker-1`, `worker-2`, `reviewer`.
+Then read current `AGENTS.md`, active issue/PR and relevant contracts/source/tests. Use the matching on-demand skill under `.agents/skills/`.
 
-## What to read after identification
+## Coordination rules
 
-1. Current `AGENTS.md` for permanent engineering rules, product contracts and safety.
-2. The task's current issue/PR body and newest material lead decision for exact implementation acceptance.
-3. Your own member branch's `MEMBER.md`, `STATE.json` and `HANDOFF.md` (the command prints them); never read another worker's private `vm-results` report.
-4. The shared `ai/team:TEAM.md`, `POLICY.md` and `QUEUE.md` when you need workflow/queue context.
-
-No repeated READ-FIRST comments are required. The Git state is the handoff. Do not ask the owner to repeat prompts or forward instructions between workers.
-
-## Work and communication rules
-
-- One active implementation task and one active implementation branch per worker.
-- Workers own routine engineering choices and their own PR lifecycle. Exact-head VMware validation and current-main mergeability remain mandatory.
-- Fix only defects in your assigned code lane. Report cross-lane findings with exact path, diagnostic and reproduction; continue independent work.
-- Update only your own member branch for task status and handoff. The research lead updates `ai/team` for shared policy/order changes.
-- Use the connected VMware host over SSH for Ruff, strict mypy, full pytest and shell regressions. Request an owner-run command only when direct access/permissions are unavailable.
-- `NO_REGRESSION` is not `GREEN`; never hide or suppress baseline failures, new findings or missing evidence.
-- Do not use this workflow to authorize market-data/backfill, training, calibration fitting, promotion, testnet or live trading. Preserve all mission and safety gates in `AGENTS.md`.
+- One active implementation task, branch and isolated worktree per worker.
+- Never share a writable worktree; keep code/test ownership disjoint.
+- Update only your own member state/handoff. Research lead maintains `ai/team`.
+- Use GitHub PRs for technical acceptance and discussion; do not create parallel task diaries.
+- Read only your own `vm-results` report.
+- `NO_REGRESSION` is not `GREEN`; missing/stale exact-SHA evidence is not PASS.
+- Preserve paper-only, training-disabled, live-disabled and owner-data restrictions.
+- `docs/coordination/W1.md` and `W2.md` are retired aliases, not live status.
