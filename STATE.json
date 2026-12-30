@@ -9,8 +9,8 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "7eba6a19f0bb7590d774a37e2a69be5d42ad98ce",
-  "head_sha_note": "Remote PR #521 head verified at 7eba6a19f0bb7590d774a37e2a69be5d42ad98ce on 2026-12-31. Main baseline pin: 5983c2c23115a816efbf48e306c6a85da7785dea. Exact-commit local evidence: W1-focused tests 292 passed; W1 Ruff and Mypy passed; publisher, fail-closed and W2-scoped harnesses passed. Whole-project runner remains FAIL (7 stages): threshold Ruff/pytest, scorecard mypy/pytest, repository Ruff, repository mypy and full pytest. Exact-main normalized comparison: Ruff 35->34 (0 new, 1 cleared); Mypy 39->12 (0 new, 27 cleared); full-pytest failures 74->62 (0 new, 12 cleared). This is NO_REGRESSION diagnostic evidence, not GREEN or merge acceptance. Single-worker scope includes all former W1/W2 areas, so all remaining failures remain in active QUALITY-001; fix before requesting owner VM acceptance. Exact-head VMware validation and report publication pending. PR #521 remains OPEN/DRAFT; no merge.",
+  "active_head_sha": "721ecaa4593f22d17c49f26b87af7bd7d1cd4c0c",
+  "head_sha_note": "Remote PR #521 head verified at 721ecaa4593f22d17c49f26b87af7bd7d1cd4c0c after targeted source repairs. Pinned main baseline: 5983c2c23115a816efbf48e306c6a85da7785dea. Fixes: add exact Decimal timedelta conversion used by threshold timing metrics; populate all three naive-breakout metric counts with distinct early/false-alert breakdowns; define the Decimal-one bound used by Q_t onset fraction validation. These changes are not yet run through owner VM validation or local tests. Prior exact-head evidence on 7eba6a19 remains historical only for the previous SHA. Whole-project outstanding failures remain in active single-worker scope; do not merge or advance #519 until all required project gates are GREEN.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
