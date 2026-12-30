@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "member_id": "worker-1",
+  "display_name": "Worker 1",
+  "member_type": "ai",
+  "role_branch": "ai/member/worker-1",
+  "status": "ACTIVE",
+  "current_task_id": "QUALITY-W1-001",
+  "current_task_title": "Project-wide quality repair in W1-owned code/test lane",
+  "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
+  "active_pr": 521,
+  "active_head_sha": "544b8b75ead9f6488ef246e4a4295ea563d9272f",
+  "head_sha_note": "Initialization snapshot; refresh live PR head before use.",
+  "work_branches": {
+    "active": [
+      "w1/early-warning-actionability-scorecard-20261228"
+    ],
+    "queued": [
+      "docs/agents-research-lead-worker-assignments-20261223"
+    ]
+  },
+  "queue": [
+    {
+      "order": 1,
+      "id": "QUALITY-W1-001",
+      "pr": 521,
+      "branch": "w1/early-warning-actionability-scorecard-20261228",
+      "status": "ACTIVE",
+      "title": "Fix all W1-owned project quality defects; whole-repository Ruff runner coverage"
+    },
+    {
+      "order": 2,
+      "id": "DOCS-W1-002",
+      "pr": 327,
+      "branch": "docs/agents-research-lead-worker-assignments-20261223",
+      "status": "QUEUED",
+      "title": "Reconcile historical agent/workflow docs against current main; preserve canonical instructions"
+    }
+  ],
+  "update_policy": "Worker 1 may update its own identity branch. Refresh active PR/head SHA and state on task start, validation milestone, blocker and completion."
+}
