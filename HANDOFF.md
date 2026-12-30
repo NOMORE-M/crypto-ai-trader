@@ -2,14 +2,17 @@
 
 ## Operating model
 
-There is now one implementation worker: `worker-1`. It owns the former W1 and W2 code/test lanes. No second implementation worker is active; no W1/W2 cross-worker waiting or handoffs are required. The identity resolver maps both `w1/*` and `w2/*` branches to this member.
+There is exactly one implementation worker: `worker-1`. It owns the former W1 and W2 code/test lanes. No second implementation worker is active; no W1/W2 cross-worker waiting or handoffs are required. Both legacy branch prefixes resolve to this member.
 
 ## Active task
 
 - PR #521 — `w1/early-warning-actionability-scorecard-20261228`
-- Current observed PR head at transition: `3219f831efa66befcaf997abad60db3bcfb2e9b2` (refresh live).
-- Finish the existing scorecard and the assigned whole-repository quality repair. Preserve the current task acceptance and paper-only boundaries.
-- Work only on this active branch until it is merged or explicitly retired; use one interactive worktree.
+- Current live PR head: `3219f831efa66befcaf997abad60db3bcfb2e9b2`.
+- Last available W1 VM report: run `20261230T053932Z-1911665`, tested SHA `d75de4878d67b03819d72c35aa04fac41c3df6eb`, invocation main `e4b4cdfa8be85e06915fba1c720f10e48f5a6bb1`. It is stale for the current head.
+- The current PR head has 25 commits / 10 changed paths since that run, including Binance Spot adapter, trading execution, tests and runner scripts. Current `main` is `5983c2c23115a816efbf48e306c6a85da7785dea`; branch comparison is 338 ahead / 8 behind and GitHub reports mergeable=false.
+- Previous exact tested head's full stages failed: repository Ruff 15 findings, mypy 34 errors, full pytest 28 failures. Those results do not validate current head.
+- Reconcile/sync current main through a normal, non-force merge/rebase in the task worktree, then run the exact current-head VMware acceptance workflow. No direct VMware/SSH execution route was available to the coordinator.
+- Do not merge, delete branch or advance #519 until current task has final disposition and exact evidence.
 
 ## Next in strict sequence
 
@@ -21,4 +24,4 @@ There is now one implementation worker: `worker-1`. It owns the former W1 and W2
 
 ## Evidence and coordination
 
-Read both historical VM report files as one worker's evidence set; file names reflect old lanes, not private workers. Shared queue: `ai/team:QUEUE.md`. Task acceptance: active GitHub PR. Keep `ai/member/worker-1:STATE.json` and this file current. Do not update worker-2 records or `ai/team`.
+Read both legacy VM report files as one worker's evidence set; file names reflect old lanes, not separate workers. Shared queue: `ai/team:QUEUE.md`. Task acceptance: active GitHub PR. Keep `ai/member/worker-1:STATE.json` and this file current. Do not update worker-2 records or `ai/team`.
