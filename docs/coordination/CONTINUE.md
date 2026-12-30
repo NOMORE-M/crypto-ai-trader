@@ -84,7 +84,7 @@ The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38a
 
 ## 7. Lead closeout and cleanup sequence
 
-1. W1 closes only #521; W2 closes only #519. Both work on existing branches only and preserve canonical main coordination files.
+1. W1 closes only #521; W2 closes only #519. Both work on existing branches only and preserve canonical main coordination files. Each worker may self-merge its own PR when the exact-head AGENTS section 6 gate passes; no lead approval step is required.
 2. Require exact current-head owner validation and every applicable AGENTS section 6 condition. Never merge an untested or failing head.
 3. If a PR fails the acceptance gate after its bounded closeout, the research lead records the precise blocker and decides to close/park it without deleting its branch.
 4. Revisit #510 only after #519 is decided; do not create a second active W2 task.
