@@ -16,39 +16,35 @@ Keep the frozen Q_t schema, event labels, eight horizons / 28 H–τ diagnostics
 
 Owner directive effective 30 December 2026: W1 and W2 are released to repair the entire repository's Ruff, mypy and test failures, using the connected VMware host as the authoritative validation environment. Hosted GitHub Actions are not required.
 
-- W1 queue, one branch at a time: current #521 / `w1/early-warning-actionability-scorecard-20261228`; then reopened #327 / `docs/agents-research-lead-worker-assignments-20261223` for careful current-main documentation reconciliation.
-- W2 queue, one branch at a time: current #519 / `w2/qt-evaluator-post-collection-fixes-20261228`; then reopened #335 / `w2/c8-learning-labels-extraction-20261224`; then reopened #359 / `w2/long-only-order-builder-20261225`.
-- The owner explicitly reopened #327, #335 and #359 on 30 December 2026. Each remains open-unmerged; the original branch and all commits are preserved. The old PR-body PARKED/DEFERRED restrictions are superseded by the latest owner comment and current AGENTS.md/CONTINUE.md. Reopening is not merge approval.
-- On each sequential PR, sync/rebase normally onto current main (no force-push), inspect its diff and applicability, and preserve all current main instructions and frozen behavior/contracts. Never blindly merge stale branches. If content is already on main or a task is obsolete, record exact evidence in that PR and retire it without restoring outdated code/docs.
-- All W1/W2 project-quality defects remain in scope in their code/test lanes, not just each PR's original topic. W1 also owns changing the standard runner's Ruff stage to `ruff check .` and regression coverage.
-- Workers may run checks directly on the VM over the available SSH connection. If direct invocation or permissions are unavailable, they may request one exact copy-paste command from the owner with repo path, branch, pinned SHA, expected output and stop condition. Do not ask the owner to forward prompts or paste duplicate test output.
-- On exact current main, establish a fresh baseline including Python/tool versions, full `ruff check .`, `mypy`, full pytest, shell regression harness, complete output and distinct failure names. Repeat the same whole-project checks on each worker's exact branch. Keep a deduplicated owner/file/test/fix ledger in this file.
-- Fix every W1-owned or W2-owned failure respectively. Never edit the other worker's source/test lane; hand over exact diagnostics in the relevant existing PR thread and continue independent fixes.
-- No blanket ignores, skipped tests, widened xfails, weakened assertions or false green labels. Keep strict mypy, full test coverage and all current model/Q_t contracts.
-- No new PRs, branches or issues are needed for individual failures. #510 remains OPEN / DRAFT / PARKED by default; seek explicit lead release only if the failure inventory traces a project-blocking defect to #510.
-- Workers retain ownership of their PR lifecycle. They may self-merge their own exact SHA only under AGENTS Section 6/13, with honest VM reporting and no unexplained/new failures. Staged `REPAIR_NO_REGRESSION` is not a green claim. Final main must be fully green.
+- W1 continues on existing PR #521 / branch `w1/early-warning-actionability-scorecard-20261228`, owning the Section 3 W1 lane and full-project Ruff runner coverage.
+- W2 continues on existing PR #519 / branch `w2/qt-evaluator-post-collection-fixes-20261228`, owning the Section 3 W2 lane.
+- Workers may run checks directly on the VM over the available SSH connection. If direct invocation or permissions are unavailable, they may request one exact copy-paste command from the owner with repo path, branch, pinned SHA, expected output and stop condition.
+- Establish a fresh exact-main baseline with Python/tool versions, `ruff check .`, strict `mypy`, full pytest and shell regression output/failure names. Repeat on each worker's exact branch. Maintain a deduplicated owner/file/test/fix ledger.
+- Fix every reproducible defect in the appropriate worker lane. W1 must expand the runner Ruff stage to `ruff check .` with fail-closed regression coverage. Do not edit the other worker's source/test lane.
+- No blanket ignores, skipped tests, widened xfails, weakened assertions or false green labels. Preserve all surge/Q_t contracts.
+- Continue only on existing branches/PRs; normal sync/rebase, no force-push. Do not create new PRs/issues for individual failures.
+- #510 remains OPEN / DRAFT / PARKED by default; seek explicit release only if a concrete #510-owned project-blocking defect is proven.
+- PRs #327, #335 and #359 were originally closed at approximately 08:54 AEDT on 30 December, outside the rolling three-hour cutoff (14:00 AEDT at review time). They remain CLOSED / UNMERGED and are not released by the current instruction. Preserve their branches/history. Do not reopen a PR merely because it was closed on the same calendar day.
+- Workers own their PR lifecycle and may self-merge only under AGENTS Sections 6/13 with honest exact-head VMware evidence and no unexplained/new failures. Final main must be fully green.
 - No market data/backfill, model training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live work is released. #347 remains zero admitted exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
 
-## 3. Existing active and reopened PRs — project-wide repair register
+## 3. Existing active PRs — project-wide repair register
 
-| Workstream | Issue / PR | Branch | Current head | Status / owner sequence |
+| Workstream | Issue / PR | Branch | Current head | Status / acceptance |
 |---|---|---|---|---|
-| W1 scorecard / whole-project runner | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `d75de4878d67b03819d72c35aa04fac41c3df6eb` | OPEN / DRAFT / ACTIVE W1 first. Full W1-lane quality defects and repository-wide Ruff runner coverage. |
-| W1 documentation reconciliation | #327 / [#327](https://github.com/NOMORE-M/crypto-ai-trader/pull/327) | `docs/agents-research-lead-worker-assignments-20261223` | `0d9f73f566f4a14231ad960ad7479484e058e088` | REOPENED / OPEN / UNMERGED. W1 next after #521. Reconcile only still-needed documentation against current main; preserve current AGENTS policy. |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `c4c445296fbc9db1c3810335a4a372623d41bf07` | OPEN / DRAFT / ACTIVE W2 first. Full W2-lane quality defects. |
-| W2 historical label extraction | [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) | `w2/c8-learning-labels-extraction-20261224` | `06d2489000532b677e3f8c803d298bd9d4ebfc3f` | REOPENED / OPEN / UNMERGED. W2 next after #519. Behavior-preserving extraction; preserve label semantics and legacy imports. |
-| W2 LONG-only order construction | #345 / [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) | `w2/long-only-order-builder-20261225` | `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` | REOPENED / OPEN / UNMERGED. W2 after #335. Preserve legacy historical SHORT reads/labels; remove only order construction paths that violate LONG-only. |
+| W1 scorecard / whole-project runner | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `d75de4878d67b03819d72c35aa04fac41c3df6eb` | OPEN / DRAFT / ACTIVE. Full W1-lane quality defects and repository-wide Ruff runner coverage. |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `c4c445296fbc9db1c3810335a4a372623d41bf07` | OPEN / DRAFT / ACTIVE. Full W2-lane quality defects. |
 | W2 protection recovery | #507 / [#510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) | `w2/partial-entry-protection-recovery-order-20261228` | `b2b781582f35fe9b7a58f0579834d49f030ea0d0` | OPEN / DRAFT / PARKED by default. Release only for a proven #510-owned project-blocking defect. |
 
-Main at latest register reconciliation: `abb708efb3e780f6b294632319974dfa4a9376ef`. Earlier Result 1/Result 2 and all pre-reopen reports are historical; they cannot validate the current heads. Every worker must produce fresh exact-head VMware evidence with repo-wide Ruff, strict mypy, full pytest and shell-regression stages. Track exact baseline/candidate diagnostics and test-failure names; no new or unexplained failures are permitted. Final main acceptance is all required checks green.
+Closed-unmerged PRs #327, #335 and #359 are outside the rolling three-hour cutoff at the time of review; preserve their branches and do not include them in the active queue. All prior Result 1/Result 2 and pre-closeout reports are historical. Workers need fresh exact-head VMware evidence with repo-wide Ruff, strict mypy, full pytest and shell-regression stages. Final main acceptance is all required checks green.
 
-## 4. Reopened PRs — owner release and preservation
+## 4. Other PR dispositions — preserve closed-unmerged history
 
-- **#327** reopened 30 December 2026; W1 queue position 2 after #521. Documentation-only branch is stale/diverged. Rebase normally, inspect every hunk, and retain current main's canonical worker assignments, project-wide quality repair directive, merge policy and safety boundaries. Do not blindly merge historical AGENTS.md text.
-- **#335** reopened 30 December 2026; W2 queue position 2 after #519. Inspect the existing label extraction diff after syncing to current main. Keep behavior, persisted semantics, legacy imports and Q_t contracts unchanged unless a separately authorized behavior change is required.
-- **#359** reopened 30 December 2026; W2 queue position 3 after #335. Inspect the LONG-only order-construction cleanup after syncing to current main. Keep historical SHORT enum/record/SQLite readers backward-compatible; no SHORT strategy or forecast is authorized.
-- These PRs were all closed-unmerged; their source branches and exact heads remain preserved. Their reopening reauthorizes review/repair, not merge. Each worker owns its own PR lifecycle and may merge only after the exact current-head gate passes.
-- #510 remains open but parked by default; it is not part of the automatic worker queue.
+- **#327:** CLOSED / UNMERGED; original closure approximately 08:54 AEDT on 30 December 2026, outside the three-hour reopening cutoff used for this review. Preserve branch `docs/agents-research-lead-worker-assignments-20261223`; not released.
+- **#335:** CLOSED / UNMERGED; original closure approximately 08:54 AEDT on 30 December 2026, outside the cutoff. Preserve branch `w2/c8-learning-labels-extraction-20261224`; not released.
+- **#359:** CLOSED / UNMERGED; original closure approximately 08:54 AEDT on 30 December 2026, outside the cutoff. Preserve branch `w2/long-only-order-builder-20261225`; not released.
+- These PRs were briefly reopened during the initial broader interpretation, then restored to closed after the user clarified the rolling three-hour condition. The restoration comments record the reason. Do not interpret the brief reopening as a continuing task release.
+- **#510:** OPEN / DRAFT / PARKED by default.
 
 ## 5. Existing issue register
 
@@ -91,10 +87,10 @@ The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38a
 
 ## 7. Project-wide repair and repository cleanup sequence
 
-1. W1 works #521, then #327 sequentially. W2 works #519, then #335, then #359 sequentially. Each worker uses one active branch at a time and may self-merge its own exact tested head only when AGENTS Sections 6/13 conditions pass.
-2. Every task begins with safe current-main sync and a fresh applicable VMware baseline. Run repository-wide Ruff, strict mypy, full pytest and shell regression checks; fix all reproducible defects in the task owner's lane. Preserve exact logs, failure names and baseline comparisons.
-3. Reopened branches may be stale/diverged. Rebase normally, never force-push; preserve canonical current main docs and inspect the diff before coding. If a PR's work is obsolete or fully represented in main, record proof and retire it without reintroducing stale behavior.
+1. W1 works #521; W2 works #519. Each uses one active branch and may self-merge only when AGENTS Sections 6/13 exact-head requirements pass.
+2. Each task begins with safe current-main sync and a fresh VMware baseline. Run repo-wide Ruff, strict mypy, full pytest and shell regressions; fix every reproducible defect in the task owner's lane.
+3. Closed-unmerged PRs #327/#335/#359 are not in the current three-hour reopening window and remain closed. Reopen other closed-unmerged PRs only when their original closure is within the current rolling three-hour window and their work is relevant to project repair, or when separately released by the owner. Preserve their branches.
 4. #510 stays parked unless the failure inventory identifies a concrete project-blocking defect from its lane and the lead explicitly releases it.
-5. After all released PRs reach final dispositions, finish issue/branch cleanup: preserve unique work and safety/data gates. After a verified merge, the owning worker deletes its source branch remotely/locally and removes only its completed worktree; the PR record remains permanent history. Preserve `vm-results` and all evidence.
+5. After released work reaches final disposition, finish issue/branch cleanup. Preserve unique work and safety/data gates. After a verified merge, the owning worker deletes its source branch and completed worktree; preserve PR records, `vm-results` and all evidence.
 6. Keep market-data access, training, calibration fitting, candidate selection, model promotion, testnet and live activity paused until separately authorised. Final repository acceptance is fully green VM checks on main.
 
