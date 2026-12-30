@@ -34,7 +34,7 @@ IN SCOPE: upward-surge forecasting from the base; frozen surge horizons and earl
 
 OUT OF SCOPE: directional up/down/flat prediction or calibration; SHORT, margin, futures, leverage or funding; cycle-low/high and multi-year cycle work; multi-strategy and cross-venue research. Remove out-of-scope legacy code only under an assigned cleanup task; never extend it.
 
-Use `docs/contracts/model_signal.md` and the task's frozen contract for metric, label, split, availability and alert-budget definitions. Do not reinterpret frozen contracts without owner authorisation.
+Do not add DCA/averaging-down logic or treat descending ladder buys as surge entries; the legacy accumulation planner is frozen unless an explicit cleanup task says otherwise. Existing scaled exits/trailing behaviour remains governed by its contract.\n\nUse `docs/contracts/model_signal.md` and the task's frozen contract for metric, label, split, availability and alert-budget definitions. Do not reinterpret frozen contracts without owner authorisation.
 
 ## 3. Non-negotiable safety
 
@@ -75,7 +75,7 @@ Use the matching on-demand skill under `.agents/skills/` for startup, implementa
 - No new function over 150 lines. Keep modules cohesive; do not grow monoliths.
 - Coverage must not fall on touched files unless code and its tests are intentionally removed together.
 - Any feature, label, calibration or sampling definition change requires a versioned contract update and tests.
-- Preserve point-in-time availability, candle continuity, interval censoring, episode identity, purging/embargo, no look-ahead, explicit missing/unknown distinctions and after-cost execution realism.
+- Preserve point-in-time availability, candle continuity, interval censoring, episode identity, purging/embargo, no look-ahead, explicit missing/unknown distinctions and after-cost execution realism. Research splits are time-based/purged with an unseen-instrument holdout; report sample size, period, baselines, calibration, drawdown and after-cost expectancy. Change one factor at a time, retain the regularised linear benchmark, and do not add model families before data gates and a baseline evaluation pass.
 - One `ExchangeAdapter` contract. Binance-specific names stay in `exchanges/binance/`. Default to the safest run mode.
 - No blanket Ruff ignores, broad `type: ignore`, skipped/xfail-widened tests, relaxed assertions or threshold changes just to get green.
 
