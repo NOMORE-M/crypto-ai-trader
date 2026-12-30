@@ -2,24 +2,18 @@
 
 ## Active task
 PR #521 — `w1/early-warning-actionability-scorecard-20261228`
-- Exact remote head: `b0d86d26f020fcb57d06a787fc1bb21550f42283`.
-- PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-- The worker is the sole implementation agent and owns all former W1/W2 code, tests and scripts. All remaining repository-wide quality failures stay inside the active task.
-- Previous exact-head diagnostics at `7eba6a19f0bb7590d774a37e2a69be5d42ad98ce` showed zero new diagnostics/failing test IDs versus pinned main, but full-suite tests and repository lint/type checks failed. Those results do not apply to later commits.
-- Commits after that diagnostic added threshold/onset source fixes, then `scripts/owner_quality_validation.sh` and a concise owner VM command. None has yet been run on the VMware host.
-- No merge, task progression, or GREEN claim until current exact head passes all required project gates.
-
-## Owner validation
-From the clean implementation checkout on this branch, the owner runs only:
-`clear`
-`bash scripts/owner_quality_validation.sh`
-The wrapper verifies current local and remote SHA, runs prechecks, runs main and the exact worker branch with `vm_test.sh --no-merge`, and publishes via `publish_vm_results.sh`. Test and publisher statuses stay separate. It does not merge or delete branches. Full logs remain under `/tmp/w1-quality-validation/<run-id>/`; reports publish to `vm-results`.
+- Exact remote head: `f5e5c656e08ee0f9dee18e57bd4d4807201cff2f`.
+- PR is OPEN / DRAFT / NOT ACCEPTED.
+- Single implementation worker owns all former W1/W2 code, tests and scripts; all remaining whole-project failures remain in this active task.
+- Owner VM run `20261230T170107Z-27078` tested `b0d86d26f020fcb57d06a787fc1bb21550f42283` against main `5983c2c23115a816efbf48e306c6a85da7785dea`. Exact branch refs matched. Prechecks passed. Main failed 3 stages (repository Ruff, Mypy, full pytest); candidate failed 5 stages (threshold Ruff/pytest, repository Ruff/Mypy, full pytest). Candidate threshold test failures show the shared `tests/test_early_warning_threshold.py` fixture helper omits required `EntryQualityEvidence` fields `entry_fill_available_at`, `entry_unit_value` and `maximum_entry_unit_cost`; there is also a Decimal precision assertion failure. See exact W1 report record on `vm-results`.
+- New commit `f5e5c656e08ee0f9dee18e57bd4d4807201cff2f` changes publisher, its regression harness, and VM instructions so this single-worker run appends shared main plus the active branch records to `VM Results W1.txt` only. `VM Results W2.txt` remains present but byte-for-byte unchanged. Publisher still retains full logs locally and never pushes them. Regression harness changes assert only W1 is staged. This transport update has not yet been exercised by the owner VM after commit.
+- The prior no-regression comparison at `7eba6a19...` was diagnostic only and does not authorize merge. New commits were not tested in that run.
 
 ## Next actions
-1. Owner executes the short validation command. Read both legacy VM result files together as one worker report set and inspect the exact candidate record.
-2. Use reported stage failures to finish repository-wide Ruff, Mypy, and pytest repair on this branch. Keep a clean failure ledger in the active repair record.
-3. Rerun full checks after fixes. Update this handoff/state at meaningful milestones.
-4. Merge only after all required project checks pass on the exact current head and PR is open, ready (not draft), targets main, and mergeable.
+1. Fix the threshold test helper with all required typed fill fields and correct the Decimal assertion without weakening expectations.
+2. Retrieve and clear all remaining whole-project Ruff/Mypy/pytest defects; run full project tests after focused tests.
+3. Exercise the updated publisher regression harness on the VM and verify its publisher commit changes only `VM Results W1.txt`.
+4. Request another exact-head VM validation only once candidate code is ready. Merge only when all required stages are green and PR is ready, open, targets main and is mergeable.
 
 ## Queue
-Next: PR #519 only after #521 is DONE or explicitly retired. PR #327 follows #519 and #523 sequencing. PRs #335 and #359 remain queued. PR #510 remains parked unless released by the owner.
+PR #519 is queued until #521 is DONE or explicitly retired. PR #327 follows #519 and #523 sequencing. PRs #335/#359 remain queued. PR #510 remains parked unless owner explicitly releases it.
