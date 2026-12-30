@@ -3,6 +3,36 @@
 set -euo pipefail
 
 : "${AI_TEAM_SCRIPT:?Set AI_TEAM_SCRIPT to the resolver script under test.}"
+: "${AI_TEAM_MANIFEST:?Set AI_TEAM_MANIFEST to the live TEAM.json manifest.}"
+python3 - "$AI_TEAM_MANIFEST" <<'PY'
+import fnmatch
+import json
+import sys
+from pathlib import Path
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+cases = {
+    "ai/member/owner": "owner",
+    "ai/member/research-lead": "research-lead",
+    "ai/team": "research-lead",
+    "ai/repo-efficiency-20261230": "research-lead",
+    "ai/member/worker-1": "worker-1",
+    "w1/fixture-task": "worker-1",
+    "w1/early-warning-actionability-scorecard-20261228": "worker-1",
+    "ai/member/worker-2": "worker-2",
+    "w2/fixture-task": "worker-2",
+    "w2/qt-evaluator-post-collection-fixes-20261228": "worker-2",
+    "ai/member/reviewer": "reviewer",
+}
+for branch, expected in cases.items():
+    matches = [member["id"] for member in manifest["members"] if any(
+        fnmatch.fnmatchcase(branch, pattern)
+        for pattern in [member["identity_branch"], *member.get("branch_patterns", [])]
+    )]
+    if matches != [expected]:
+        raise SystemExit(f"{branch}: expected exactly {expected}, got {matches}")
+print("AI_TEAM_MANIFEST_PATTERNS=PASS")
+PY
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REMOTE="$TMP/fixture.git"
