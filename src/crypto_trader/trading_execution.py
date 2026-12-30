@@ -551,6 +551,16 @@ class PaperExecutionConfig:
         else:
             source = environ
 
+        require_venue_filter_text = source.get(
+            "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
+            "false",
+        ).strip().lower()
+        if require_venue_filter_text not in {"true", "false"}:
+            raise ValueError(
+                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
+            )
+        require_venue_filter_fidelity = require_venue_filter_text == "true"
+
         try:
             fill_text = source.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
             starting_cash = Decimal(
@@ -568,15 +578,6 @@ class PaperExecutionConfig:
             maximum_open_positions = int(
                 source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
             )
-            require_venue_filter_text = source.get(
-                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
-                "false",
-            ).strip().lower()
-            if require_venue_filter_text not in {"true", "false"}:
-                raise ValueError(
-                    "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
-                )
-            require_venue_filter_fidelity = require_venue_filter_text == "true"
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
             )
@@ -2254,7 +2255,12 @@ class SQLitePaperTradingStore:
                     """,
                     snapshot_values,
                 )
-                snapshot_id = int(snapshot_cursor.lastrowid)
+                snapshot_lastrowid = snapshot_cursor.lastrowid
+                if snapshot_lastrowid is None:
+                    raise TradingExecutionError(
+                        "Venue filter snapshot insert did not return a row ID."
+                    )
+                snapshot_id = snapshot_lastrowid
             evaluation_cursor = connection.execute(
                 """
                 INSERT INTO paper_order_filter_evaluations (
@@ -2280,7 +2286,12 @@ class SQLitePaperTradingStore:
                     market_json,
                 ),
             )
-            evaluation_id = int(evaluation_cursor.lastrowid)
+            evaluation_lastrowid = evaluation_cursor.lastrowid
+            if evaluation_lastrowid is None:
+                raise TradingExecutionError(
+                    "Venue filter evaluation insert did not return a row ID."
+                )
+            evaluation_id = evaluation_lastrowid
         return evaluation_id, fidelity_state, symbol_result, reason_codes
 
     def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
