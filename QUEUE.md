@@ -8,7 +8,7 @@ This is the global ordering index. Detailed role/task ownership and resume state
 |---|---|---|---|---|
 | W1 | Project-wide quality repair, including scorecard and runner fixes | `w1/early-warning-actionability-scorecard-20261228` | [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | ACTIVE |
 | W2 | Project-wide quality repair, including Q_t evaluator and all W2-lane defects | `w2/qt-evaluator-post-collection-fixes-20261228` | [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | ACTIVE |
-| Research lead | Maintain this control plane, unblock decisions and keep one authoritative queue | `ai/team` | — | ACTIVE |
+| Research lead | AI repository efficiency and Git structure refactor; verify PR #523 | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | VALIDATING |
 | Reviewer | Stand by; independent review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorization | Human role | — | AVAILABLE |
 

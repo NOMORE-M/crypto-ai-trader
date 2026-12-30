@@ -9,7 +9,7 @@ Usage:
   ai-team.sh [whoami|task|policy|team|handoff|validate] [--member <id>]
 
 Commands:
-  whoami  Identify the current role; show authority, task, queue and handoff.
+  whoami  Compact startup identity, current task/PR and live branch heads.
   task      Show the selected member's full task and handoff.
   policy    Show shared team rules and global queue.
   team      Show the full roster and all member states.
