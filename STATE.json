@@ -10,7 +10,7 @@
   "current_task_title": "Implement the repository AI-efficiency and Git-structure redesign in one cohesive PR",
   "active_work_branch": "ai/repo-efficiency-20261230",
   "active_pr": 523,
-  "active_head_sha": "232633907d33544584b8054af5ee78fb8f69552a",
+  "active_head_sha": "f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c",
   "work_branches": {
     "active": [
       "ai/repo-efficiency-20261230"
@@ -53,5 +53,5 @@
     }
   ],
   "update_policy": "Research lead updates this state and ai/team shared policy/queue. The sole implementation worker updates only ai/member/worker-1.",
-  "note": "PR #523 current exact head 232633907d33544584b8054af5ee78fb8f69552a. Actions run 52768108411 succeeded: change-record validator, Python-scope detector and live single-worker resolver/shell fixture PASS; full Python matrix SKIPPED because PR changes no Python/source/test/script/tooling paths. Earlier broad run 52761034382 on prior head recorded Ruff 35, mypy 39 and pytest 74 failures; exact-base main run 52744783176 confirmed Ruff 35 but skipped mypy/pytest. No VMware/SSH validation; do not merge."
+  "note": "PR #523 current head f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c. The last completed Actions run 52768108411 at the prior docs-only head 232633907d33544584b8054af5ee78fb8f69552a passed change-record, scope detection and live single-worker resolver/shell fixture; Python quality was skipped because no Python source/test/script/tooling paths changed. Subsequent changes only tighten VM state SHA validation and document report-path migration; exact-head Actions and VMware test run are pending. vm-results report paths were normalized in normal commit 97bb38f2733daa4e51550204c42fe7708ff58d97 with original report blobs unchanged."
 }
