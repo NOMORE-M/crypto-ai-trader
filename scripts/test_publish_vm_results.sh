@@ -305,27 +305,31 @@ report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/
 expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
 [[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
 
-# 6. Tmux safety: inspect the canonical owner-command block in
-#    docs/coordination/VM_VALIDATION.md, as directed by current AGENTS.md.
-#    It must capture both statuses in if branches and avoid shell-terminating
-#    directives in the interactive command block.
+# 6. Tmux safety: the canonical owner command is intentionally one short
+#    invocation. The wrapper owns exact-SHA checks and independent statuses.
 VM_VALIDATION_FILE="$SCRIPT_DIR/../docs/coordination/VM_VALIDATION.md"
+OWNER_VALIDATION_SCRIPT="$SCRIPT_DIR/owner_quality_validation.sh"
 [[ -f "$VM_VALIDATION_FILE" ]] || fail "VM validation instructions are missing"
+[[ -f "$OWNER_VALIDATION_SCRIPT" ]] || fail "owner quality validation wrapper is missing"
 awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5[.] THE OWNER.S TEST COMMAND$/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$VM_VALIDATION_FILE" > "$TMP_ROOT/owner-command.txt"
 [[ "$(head -n 1 "$TMP_ROOT/owner-command.txt")" == "clear" ]] ||
     fail "owner command does not start with clear"
 if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
     fail "owner command contains a tmux-terminating directive"
 fi
-grep -Fq 'if bash scripts/publish_vm_results.sh' "$TMP_ROOT/owner-command.txt" ||
-    fail "owner command does not call publisher in a status-safe if branch"
-grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
-    fail "owner command does not capture publisher exit status"
+grep -Fq 'bash scripts/owner_quality_validation.sh' "$TMP_ROOT/owner-command.txt" ||
+    fail "owner command does not invoke the validation wrapper"
+grep -Fq 'bash scripts/vm_test.sh --no-merge main "$BRANCH"' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not run main and the exact worker branch with --no-merge"
+grep -Fq 'if bash scripts/publish_vm_results.sh' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not call publisher in a status-safe if branch"
+grep -Fq 'PUBLISH_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not capture publisher exit status"
+grep -Fq 'VM_TEST_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not capture test exit status"
 if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
     fail "publisher contains a force-push command"
 fi
-grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
-    fail "owner command does not capture test exit status"
 
 # 7. The safe caller pattern preserves the failure codes but leaves its
 #    interactive parent shell with a zero status.

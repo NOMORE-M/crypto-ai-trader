@@ -10,14 +10,16 @@ Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
 pipeline. Capture test and publication exit codes separately; a successful
 publisher must never relabel failed tests as green.
 
-PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate
-`main` plus the current W1 #487 and W2 #514/#519 implementation branches
-only when their exact remote refs exist. Always use `--no-merge`.
+PR #518 has merged the report publisher onto `main`. PR #521 is the
+single active implementation task. The wrapper below validates `main` and
+the exact remote head of the current worker branch with `--no-merge`,
+runs the shell/publisher prechecks, and publishes the report to `vm-results`.
+It captures test and publication status independently; publication success
+never changes a failed test into a pass.
 
 ```
 clear
+bash scripts/owner_quality_validation.sh
 VM_LOG="/tmp/vm_test.log"
 VM_RAW_LOG="/tmp/vm_test.raw.log"
 PRECHECK_LOG="/tmp/vm_publisher_precheck.log"
@@ -97,8 +99,9 @@ else
 fi
 ```
 
-The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`.
+The publisher appends shared `main` evidence to both reports and the active
+worker's result to its existing report file. The worker consumes both legacy
+report files together as one evidence set; their names are historical only.
 The `vm-results` branch is an orphaned report-only branch whose entire tree
 contains exactly those two files. Each new publisher commit stages and changes
 only those two paths; the full VM log remains under `/tmp` and is never pushed.
