@@ -2542,11 +2542,15 @@ def _surge_target_interval_context(
     ]
     definite_rows = [
         row for row in target_rows
-        if row.target_touch_upper_bound_at <= row.outcome_start_at + tau
+        if row.target_touch_lower_bound_at is not None
+        and row.target_touch_upper_bound_at is not None
+        and row.target_touch_upper_bound_at <= row.outcome_start_at + tau
     ]
     ambiguous_rows = [
         row for row in target_rows
-        if row.target_touch_lower_bound_at <= row.outcome_start_at + tau
+        if row.target_touch_lower_bound_at is not None
+        and row.target_touch_upper_bound_at is not None
+        and row.target_touch_lower_bound_at <= row.outcome_start_at + tau
         < row.target_touch_upper_bound_at
     ]
     is_early_event = bool(definite_rows)
@@ -3196,15 +3200,17 @@ def _assess_event_execution_fill(
         replay is not None and entry is not None and entry.average_unit_value is not None
         and entry.average_unit_value <= replay.entry_cap_per_unit
     )
-    entry_value = (
-        entry.average_unit_value
-        if (
-            entry_complete and timing == "EARLY"
-            and event.first_warning_available_at is not None
-            and event.warning_timing_certainty == "EARLY" and cap_respected
-        )
-        else None
-    )
+    entry_value: Decimal | None = None
+    if (
+        entry_complete
+        and entry is not None
+        and entry.average_unit_value is not None
+        and timing == "EARLY"
+        and event.first_warning_available_at is not None
+        and event.warning_timing_certainty == "EARLY"
+        and cap_respected
+    ):
+        entry_value = entry.average_unit_value
     exit_value = (
         exit_order.average_unit_value
         if exit_complete and exit_order is not None else None
@@ -3266,13 +3272,12 @@ def _build_surge_event_execution_result(
     if point is not None:
         if event.first_warning_available_at is not None:
             alert_kind = "early_warning"
+        elif event.warning_timing_certainty == "AMBIGUOUS":
+            alert_kind = "ambiguous_timing"
+        elif event.warning_timing_certainty == "LATE":
+            alert_kind = "late_timing"
         else:
-            alert_kind = {
-                "EARLY": "alert_only",
-                "AMBIGUOUS": "ambiguous_timing",
-                "LATE": "late_timing",
-                "MISSING": "alert_only",
-            }[event.warning_timing_certainty]
+            alert_kind = "alert_only"
 
     replay_id: str | None = None
     replay: SurgeExecutionReplay | None = None
