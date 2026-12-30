@@ -6147,7 +6147,9 @@ async def test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_onl
     first_report = module.reconciliation_report()
     second_report = module.reconciliation_report()
     assert first_report.consistent
-    assert first_report == second_report
+    assert second_report.consistent
+    assert second_report.audited_at >= first_report.audited_at
+    assert replace(second_report, audited_at=first_report.audited_at) == first_report
     assert module.store._connection.total_changes == changes_before_audit
     assert _paper_money_snapshot(module) == before_replay
     await module.close()
