@@ -1,41 +1,77 @@
 {
   "schema_version": 1,
   "member_id": "worker-1",
-  "display_name": "Worker 1",
+  "display_name": "Sole Implementation Worker",
   "member_type": "ai",
   "role_branch": "ai/member/worker-1",
   "status": "ACTIVE",
-  "current_task_id": "QUALITY-W1-001",
-  "current_task_title": "Project-wide quality repair in W1-owned code/test lane",
+  "current_task_id": "QUALITY-001",
+  "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "544b8b75ead9f6488ef246e4a4295ea563d9272f",
-  "head_sha_note": "Initialization snapshot; refresh live PR head before use.",
+  "active_head_sha": "3219f831efa66befcaf997abad60db3bcfb2e9b2",
+  "head_sha_note": "Current GitHub PR head at the single-worker transition; refresh live before sync or validation.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
     ],
     "queued": [
-      "docs/agents-research-lead-worker-assignments-20261223"
+      "w2/qt-evaluator-post-collection-fixes-20261228",
+      "docs/agents-research-lead-worker-assignments-20261223",
+      "w2/c8-learning-labels-extraction-20261224",
+      "w2/long-only-order-builder-20261225"
     ]
   },
   "queue": [
     {
       "order": 1,
-      "id": "QUALITY-W1-001",
+      "id": "QUALITY-001",
       "pr": 521,
       "branch": "w1/early-warning-actionability-scorecard-20261228",
       "status": "ACTIVE",
-      "title": "Fix all W1-owned project quality defects; whole-repository Ruff runner coverage"
+      "title": "Finish early-warning scorecard and all current W1-owned quality defects."
     },
     {
       "order": 2,
-      "id": "DOCS-W1-002",
+      "id": "QUALITY-002",
+      "pr": 519,
+      "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
+      "status": "QUEUED",
+      "title": "Take over Q_t evaluator/collection and former W2 quality defects; sync to current main."
+    },
+    {
+      "order": 3,
+      "id": "DOCS-003",
       "pr": 327,
       "branch": "docs/agents-research-lead-worker-assignments-20261223",
       "status": "QUEUED",
-      "title": "Reconcile historical agent/workflow docs against current main; preserve canonical instructions"
+      "title": "After PR #523 merges, assess this docs PR against the new canonical AI team architecture; retire it if fully superseded."
+    },
+    {
+      "order": 4,
+      "id": "LABEL-004",
+      "pr": 335,
+      "branch": "w2/c8-learning-labels-extraction-20261224",
+      "status": "QUEUED",
+      "title": "Behavior-preserving historical outcome-label extraction and quality repair."
+    },
+    {
+      "order": 5,
+      "id": "LONGONLY-005",
+      "pr": 359,
+      "branch": "w2/long-only-order-builder-20261225",
+      "status": "QUEUED",
+      "title": "LONG-only order construction cleanup while preserving historical SHORT reads."
     }
   ],
-  "update_policy": "Worker 1 may update its own identity branch. Refresh active PR/head SHA and state on task start, validation milestone, blocker and completion."
+  "parked": [
+    {
+      "id": "PROTECTION-510",
+      "pr": 510,
+      "branch": "w2/partial-entry-protection-recovery-order-20261228",
+      "status": "PARKED",
+      "reason": "Owner release required unless fresh exact failure inventory proves this is an acceptance blocker."
+    }
+  ],
+  "update_policy": "Only the sole implementation worker updates this identity branch at task start, meaningful checkpoint, blocker and completion. All former W1/W2 implementation work is now owned by worker-1; tasks execute strictly sequentially. Research lead updates shared ai/team."
 }
