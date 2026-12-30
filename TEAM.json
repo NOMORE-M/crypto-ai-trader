@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "repository": "NOMORE-M/crypto-ai-trader",
+  "control_branch": "ai/team",
+  "identity_command": "git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami",
+  "members": [
+    {
+      "id": "owner",
+      "display_name": "Project Owner",
+      "role": "Human owner / product authority",
+      "identity_branch": "ai/member/owner",
+      "member_file": "MEMBER.md",
+      "state_file": "STATE.json",
+      "handoff_file": "HANDOFF.md"
+    },
+    {
+      "id": "research-lead",
+      "display_name": "Research Lead",
+      "role": "System architecture, planning, task routing and cross-worker decisions",
+      "identity_branch": "ai/member/research-lead",
+      "member_file": "MEMBER.md",
+      "state_file": "STATE.json",
+      "handoff_file": "HANDOFF.md"
+    },
+    {
+      "id": "worker-1",
+      "display_name": "Worker 1",
+      "role": "Implementation agent — W1 ownership lane",
+      "identity_branch": "ai/member/worker-1",
+      "member_file": "MEMBER.md",
+      "state_file": "STATE.json",
+      "handoff_file": "HANDOFF.md"
+    },
+    {
+      "id": "worker-2",
+      "display_name": "Worker 2",
+      "role": "Implementation agent — W2 ownership lane",
+      "identity_branch": "ai/member/worker-2",
+      "member_file": "MEMBER.md",
+      "state_file": "STATE.json",
+      "handoff_file": "HANDOFF.md"
+    },
+    {
+      "id": "reviewer",
+      "display_name": "Independent Reviewer",
+      "role": "On-demand read-only risk and correctness review",
+      "identity_branch": "ai/member/reviewer",
+      "member_file": "MEMBER.md",
+      "state_file": "STATE.json",
+      "handoff_file": "HANDOFF.md"
+    }
+  ],
+  "status_values": [
+    "STANDBY",
+    "QUEUED",
+    "ACTIVE",
+    "VALIDATING",
+    "BLOCKED",
+    "DONE"
+  ],
+  "task_states": [
+    "QUEUED",
+    "ACTIVE",
+    "VALIDATING",
+    "BLOCKED",
+    "DONE"
+  ],
+  "note": "Role identities are project assignments inferred from Git refs; they are not cryptographic model/session authentication."
+}
