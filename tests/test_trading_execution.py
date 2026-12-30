@@ -130,7 +130,7 @@ class FakeMarketDataSource:
         instrument: Instrument,
         *,
         last: str = "100",
-        bid: str = "99",
+        bid: str | None = "99",
         ask: str | None = "101",
         observed_at: datetime | None = None,
     ) -> None:
@@ -138,7 +138,7 @@ class FakeMarketDataSource:
             instrument=instrument,
             observed_at=observed_at or self.clock.now_utc(),
             last_price=Decimal(last),
-            bid_price=Decimal(bid),
+            bid_price=Decimal(bid) if bid is not None else None,
             ask_price=Decimal(ask) if ask is not None else None,
         )
 
@@ -6567,8 +6567,10 @@ async def test_protective_exit_diagnostics_preserve_pre_submission_quote() -> No
     exits = await module.process_protective_exits(advance_open_orders=False)
 
     assert len(exits) == 1
-    assert exits[0].status is OrderStatus.FILLED
     details = await module.get_order_details(exits[0].client_order_id)
+    assert exits[0].status is OrderStatus.FILLED, (
+        details.rejection_reasons if details is not None else "protective exit details missing"
+    )
     assert details is not None
     assert details.is_protective_exit is True
     assert details.persisted_submitted_at == clock.now_utc()
