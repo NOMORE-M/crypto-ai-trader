@@ -95,6 +95,22 @@ for row in "${MEMBER_ROWS[@]}"; do
   MEMBER_HANDOFF["$member_id"]="$(git -C "$ROOT" show "$member_ref:HANDOFF.md")"
 done
 
+if [[ "$COMMAND" == "team" ]]; then
+  printf 'AI TEAM — %s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
+  printf 'Repository: %s\n' "$(basename "$ROOT")"
+  printf 'Current checkout: %s\n' "${CURRENT_BRANCH:-DETACHED}"
+  printf 'Control branch: %s\n' "$TEAM_BRANCH"
+  printf '\n========== SHARED TEAM CONTRACT ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:TEAM.md"
+  printf '\n========== GLOBAL QUEUE ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
+  for member_id in "${!MEMBER_BRANCH[@]}"; do
+    printf '\n--- %s (%s) ---\n' "$member_id" "${MEMBER_BRANCH[$member_id]}"
+    printf '%s\n' "${MEMBER_STATE[$member_id]}"
+  done
+  exit 0
+fi
+
 if [[ -n "$MEMBER_OVERRIDE" ]]; then
   if [[ -z "${MEMBER_BRANCH[$MEMBER_OVERRIDE]:-}" ]]; then
     printf 'ERROR: unknown member ID: %s\n' "$MEMBER_OVERRIDE" >&2
@@ -144,20 +160,6 @@ print_member() {
   printf '\n'
 }
 
-if [[ "$COMMAND" == "team" ]]; then
-  printf 'AI TEAM — %s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
-  printf 'Repository: %s\n' "$(basename "$ROOT")"
-  printf 'Current checkout: %s\n' "${CURRENT_BRANCH:-DETACHED}"
-  printf 'Control branch: %s\n' "$TEAM_BRANCH"
-  print_member "SHARED TEAM CONTRACT" "TEAM.md"
-  print_member "GLOBAL QUEUE" "QUEUE.md"
-  for member_id in "${!MEMBER_BRANCH[@]}"; do
-    printf '\n--- %s (%s) ---\n' "$member_id" "${MEMBER_BRANCH[$member_id]}"
-    printf '%s\n' "${MEMBER_STATE[$member_id]}"
-  done
-  exit 0
-fi
-
 printf '========== AI MEMBER IDENTITY ==========\n'
 printf 'Member ID: %s\n' "$SELECTED"
 printf 'Identity branch: %s\n' "${MEMBER_BRANCH[$SELECTED]}"
@@ -166,8 +168,10 @@ printf 'Control branch: %s @ %s\n' "$TEAM_BRANCH" "$(git -C "$ROOT" rev-parse --
 printf '\n%s\n' "${MEMBER_STATE[$SELECTED]}" | python3 -m json.tool
 
 if [[ "$COMMAND" == "whoami" ]]; then
-  print_member "SHARED TEAM CONTRACT" "TEAM.md"
-  print_member "MY ROLE AND AUTHORITY" "MEMBER.md"
+  printf '\n========== SHARED TEAM CONTRACT ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:TEAM.md"
+  printf '\n========== MY ROLE AND AUTHORITY ==========\n'
+  print_member "MY MEMBER PROFILE" "MEMBER.md"
   print_member "MY LATEST HANDOFF" "HANDOFF.md"
 else
   print_member "MY CURRENT TASK AND QUEUE" "MEMBER.md"
