@@ -152,6 +152,34 @@ PY
 fi
 
 MEMBER_REF="refs/remotes/$REMOTE/${MEMBER_BRANCH[$SELECTED]}"
+STATE_JSON="${MEMBER_STATE[$SELECTED]}"
+ACTIVE_BRANCH="$(STATE_JSON="$STATE_JSON" python3 - <<'PY'
+import json
+import os
+print(json.loads(os.environ["STATE_JSON"]).get("active_work_branch") or "")
+PY
+)"
+BRANCH_CLASS="$(CURRENT_BRANCH="$CURRENT_BRANCH" IDENTITY_BRANCH="${MEMBER_BRANCH[$SELECTED]}" STATE_JSON="$STATE_JSON" python3 - <<'PY'
+import json
+import os
+state = json.loads(os.environ["STATE_JSON"])
+current = os.environ["CURRENT_BRANCH"]
+if current == os.environ["IDENTITY_BRANCH"]:
+    print("IDENTITY")
+elif current == state.get("active_work_branch"):
+    print("ACTIVE_WORK")
+elif current in state.get("work_branches", {}).get("queued", []):
+    print("QUEUED_WORK")
+else:
+    print("OTHER")
+PY
+)"
+LIVE_ACTIVE_SHA=""
+if [[ -n "$ACTIVE_BRANCH" ]]; then
+  fetch_branch "$ACTIVE_BRANCH"
+  ACTIVE_REF="refs/remotes/$REMOTE/$ACTIVE_BRANCH"
+  LIVE_ACTIVE_SHA="$(git -C "$ROOT" rev-parse "$ACTIVE_REF")"
+fi
 print_member() {
   local label="$1"
   local path="$2"
@@ -163,8 +191,17 @@ print_member() {
 printf '========== AI MEMBER IDENTITY ==========\n'
 printf 'Member ID: %s\n' "$SELECTED"
 printf 'Identity branch: %s\n' "${MEMBER_BRANCH[$SELECTED]}"
-printf 'Current checkout: %s\n' "${CURRENT_BRANCH:-DETACHED}"
+printf 'Current checkout: %s (%s)\n' "${CURRENT_BRANCH:-DETACHED}" "$BRANCH_CLASS"
 printf 'Control branch: %s @ %s\n' "$TEAM_BRANCH" "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
+if [[ -n "$ACTIVE_BRANCH" ]]; then
+  printf 'Assigned active work branch: %s\n' "$ACTIVE_BRANCH"
+  printf 'Live remote head: %s\n' "$LIVE_ACTIVE_SHA"
+fi
+if [[ "$BRANCH_CLASS" == "QUEUED_WORK" ]]; then
+  printf 'WARNING: this checkout is queued, not active. Finish the current task before starting this branch.\n' >&2
+elif [[ "$BRANCH_CLASS" == "OTHER" ]]; then
+  printf 'WARNING: this checkout is not the member identity branch or an assigned active/queued task branch. Confirm scope before editing.\n' >&2
+fi
 printf '\n%s\n' "${MEMBER_STATE[$SELECTED]}" | python3 -m json.tool
 
 if [[ "$COMMAND" == "whoami" ]]; then
