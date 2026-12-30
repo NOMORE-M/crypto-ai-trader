@@ -10,9 +10,11 @@
   "current_task_title": "Implement the repository AI-efficiency and Git-structure redesign in one cohesive PR",
   "active_work_branch": "ai/repo-efficiency-20261230",
   "active_pr": 523,
-  "active_head_sha": "b67b06e4a1fe6f2821334548a3885d994c1aaf73",
+  "active_head_sha": "dee4ac4e2508ea7831b0026e9215cabed7d6b1a8",
   "work_branches": {
-    "active": ["ai/repo-efficiency-20261230"],
+    "active": [
+      "ai/repo-efficiency-20261230"
+    ],
     "queued": []
   },
   "queue": [
@@ -51,5 +53,5 @@
     }
   ],
   "update_policy": "Research lead updates this state and ai/team shared policy/queue. Other members update only their own identity branches.",
-  "note": "This branch is live state; refresh PR head and validation evidence before any disposition. The SHA above identifies the current PR head at this checkpoint, not VM validation evidence."
+  "note": "Refresh current PR and validation evidence before any disposition. The recorded active_head_sha is the current GitHub head at this checkpoint, not VM validation evidence."
 }
