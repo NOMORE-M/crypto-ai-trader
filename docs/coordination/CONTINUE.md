@@ -12,40 +12,28 @@ Keep the frozen Q_t schema, event labels, eight horizons / 28 H–τ diagnostics
 
 #347 still admits zero exact historical ordinary-crypto Q_t rows. Therefore real-market recall, early-warning lift, calibration, EQ/lead, actionable-entry and profitability remain **NOT_EVALUABLE**. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. Paper-only; training/live disabled; private credentials blank; TOWNS locked.
 
-## 2. Current operating mode — CLEANUP FREEZE
+## 2. Current operating mode — BOUNDED EXISTING-PR CLOSEOUT
 
-The owner has paused research, implementation and task progression because GitHub became cluttered with repeated work orders, status snapshots and PR activity.
+The owner has delegated lead decisions and authorised finishing the work already represented by the current open implementation PRs before repository cleanup. This is a narrow release, not a general research restart.
 
-- **No new PRs.** No new branches, issues, handoffs, worker tasks, features, indicators, model work, experiments or research.
-- W1 and W2 stop committing and preserve their current branches and PRs in place.
-- Workers must not rebase, merge, force-push, close or delete existing PRs or branches. The research lead may close only a PR verified as parked/superseded, after posting a disposition comment; its unmerged branch must remain preserved. No active PR is to be closed and no branch deletion is authorised.
-- Do not create repeated READ-FIRST or status comments. No automatic queue advancement. The prior instruction to create one PR per cleanup item is retired.
-- The research lead is consolidating canonical docs and GitHub status directly on main. Historical coordination content is archived before replacement.
-- Resume worker activity only after explicit owner approval and a recorded release in `AGENTS.md` and this file.
+- W1 may finish only PR #521 on its current W1 branch; W2 may finish only PR #519 on its current W2 branch.
+- No new PRs, branches, issues, handoffs, worktrees, features, indicators, model/label/horizon/schema changes, research or experiments.
+- Workers may commit only to their named existing branch and may sync current main using normal merge/rebase without force-push. Preserve canonical main coordination instructions and the mission board.
+- #510 remains OPEN / DRAFT / PARKED and untouched until #519 is decided and the research lead explicitly releases its closeout.
+- Preserve all other branches and issues during this phase. No branch deletion or unrelated issue closure until #521/#519 and #510 have final dispositions.
+- No repeated READ-FIRST or progress comments. The closeout instructions in the existing PR threads and this ledger are the single checkpoint.
+- Merge only when every requirement in AGENTS.md section 6 is met on the exact current PR head. If a branch cannot meet the gate, do not relax it; report exact blocker and stop for lead disposition.
 
-This freeze supersedes all historical numbered work queues and old comments that instructed workers to continue implementation.
+All other historical queues remain PAUSED. Synthetic correctness is not market evidence; #347 still admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
+## 3. Existing PR closeout register
 
-## 3. Active PR register — preserve, do not advance
+| Workstream | Issue / PR | Branch | Current head | Status / closeout scope |
+|---|---|---|---|---|
+| W1 scorecard / runner | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` | OPEN / DRAFT / NOT ACCEPTED. W1 closeout only: safe main sync, W1-owned focused defects, candidate runner/harness, exact Result 1 validation. |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` | OPEN / DRAFT / NOT ACCEPTED. W2 closeout only: safe main sync, focused Q_t modules including label tests, W2-owned defects, exact Result 2 validation. |
+| W2 protection recovery | #507 / [#510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) | `w2/partial-entry-protection-recovery-order-20261228` | `b2b781582f35fe9b7a58f0579834d49f030ea0d0` | OPEN / DRAFT / PARKED; no work until #519 receives a final disposition and the lead explicitly releases it. |
 
-| Workstream | Issue / PR | Branch | Current PR head | Latest owner report | Current disposition |
-|---|---|---|---|---|---|
-| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`; compare to audit baseline `f7454ab...`: 318 ahead / 18 behind) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`; latest commit is documentation-only main sync; compare to audit baseline `f7454ab...`: 172 ahead / 17 behind) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
-
-Fresh read-only comparisons were taken against main snapshot `f7454ab27ffc64a8fb5df38adc26d49a92df4c24` immediately before this ledger-only documentation update. W1 was 318 ahead / 18 behind; W2 was 172 ahead / 17 behind on that fixed audit baseline. The counts below are tied to that snapshot, not a claim that worker branches were re-compared after documentation-only main updates. Both worker branches remain diverged; **do not sync them during the freeze**. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
-
-### W1 evidence boundary
-
-Result 1 `1808961` passed prechecks and ran W1 at exact tested SHA `8e4b471...`. Threshold 42/42, quote-pilot 19/19, fail-closed runner and same-run baseline (53 existing failures / 0 new) passed. The new scorecard stages failed: Ruff FAIL, mypy FAIL (two Optional-datetime comparison errors), pytest 86/87 (paired minimum-lead NO_WARNING test). Repository Ruff (15), mypy (34) and full pytest (1,174 collected / 1,145 passed / 28 failed / 1 skipped) remain FAIL.
-
-PR #521 now identifies `a242bdba...` as the later executable/test head and `4c01e812...` as the current docs/status head. Those later changes have no new owner-VM validation. Do not represent Result 1 as validating them.
-
-### W2 evidence boundary
-
-Result 2 `1823028` tested exact W2 code SHA `fc35aa7...`. W2 scoped Ruff passed; four focused modules passed 170/170; same-run baseline (21 existing failures / 0 new) passed. Normal five-root scoped mypy remains FAIL with four diagnostics classified OTHER_WORKER=4, W2=0, SHARED=0, UNKNOWN=0. Repository Ruff (18), mypy (31) and full pytest (1,181 collected / 1,127 passed / 53 failed / 1 skipped) remain FAIL.
-
-Current W2 PR head `5bb51248...` is a documentation-only merge of the previous continuation ledger after the tested code SHA. The three added `tests/test_q_t_labels.py` properties were included in full-suite collection, but Result 2 did not separately report that module or their individual outcomes. Do not claim a dedicated focused-label gate passed. Handoff H-W2-to-W1-029 is preserved.
-
+All prior validation evidence remains historical and cannot validate a later head. W1 Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not #521's current head. W2 Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`, not #519's current head. Any commit, merge/rebase or changed test/code path requires fresh exact-head evidence. The branch and issue acceptance requirements remain controlling.
 ## 4. Other PR dispositions — parked register
 
 - **#510:** partial LONG BUY protection recovery; remains OPEN / DRAFT / unmergeable and parked. Preserve its branch; no advancement during the freeze.
@@ -94,14 +82,11 @@ The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38a
 
 **Preservation rule:** all remote heads above are retained. No branch was deleted, renamed, force-pushed, rebased or synchronized. One branch (`w2/closeout-qt-labeler-fill-review-20261226`) is proven to have no unique commits, but even that stale ref remains untouched because branch deletion is not authorised during the freeze. All other non-main work branches contain unique commits and must be preserved.
 
-## 7. Cleanup sequence — research lead only
+## 7. Lead closeout and cleanup sequence
 
-1. Keep the current worker and research freeze in place.
-2. Keep `AGENTS.md`, this ledger, README and mission board #334 aligned; this is a documentation-only reconciliation.
-3. Open-PR audit is complete: #521, #519 and #510 remain OPEN / DRAFT / frozen; the only stale parked/superseded PRs closed in this pass are #327, #335 and #359. No open PR remains eligible for closure without a new verified disposition.
-4. Open-issue audit is complete: 30 non-PR issues remain open as frozen records. Do not mass-close, reassign or reactivate them. They are not an automatic work queue.
-5. Branch audit is complete: all 17 refs are mapped above. No branch deletion is authorised during this freeze, including the one ref with zero unique commits. Preserve every unique unmerged commit and the `vm-results` report history.
-6. Do not merge, synchronize, rebase, force-push, rename, delete, or add commits to worker branches. Do not create PRs or advance implementation.
-7. Resume worker or research activity only after the owner explicitly authorises it and the release is recorded in both `AGENTS.md` and this file.
-
-The old continuation snapshots are preserved at [`docs/archive/CONTINUE_HISTORY_20261230.md`](../archive/CONTINUE_HISTORY_20261230.md). That archive is historical only and never overrides this file.
+1. W1 closes only #521; W2 closes only #519. Both work on existing branches only and preserve canonical main coordination files.
+2. Require exact current-head owner validation and every applicable AGENTS section 6 condition. Never merge an untested or failing head.
+3. If a PR fails the acceptance gate after its bounded closeout, the research lead records the precise blocker and decides to close/park it without deleting its branch.
+4. Revisit #510 only after #519 is decided; do not create a second active W2 task.
+5. After all three PRs have final dispositions, perform the separate issue/branch cleanup: close only issues that are genuinely obsolete, duplicate, superseded or completed; preserve any issue that is a required safety/data gate; delete only branches proven merged, empty, duplicate or otherwise useless with no unique work. Preserve reports, tests, and valuable unmerged commits.
+6. Keep research, market-data access, training, calibration fitting, candidate selection, model promotion, testnet and live activity paused until separately authorised.
