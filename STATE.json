@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "member_id": "research-lead",
+  "display_name": "Research Lead",
+  "member_type": "ai",
+  "role_branch": "ai/member/research-lead",
+  "control_branch": "ai/team",
+  "status": "ACTIVE",
+  "current_task_id": "AI-TEAM-001",
+  "current_task_title": "Implement Git-native AI team identity and task control plane",
+  "active_work_branch": "ai/team",
+  "active_pr": null,
+  "active_head_sha": null,
+  "work_branches": {
+    "active": [
+      "ai/team"
+    ],
+    "queued": []
+  },
+  "queue": [
+    {
+      "order": 1,
+      "id": "AI-TEAM-001",
+      "title": "Create team/member branches and one-command identity CLI",
+      "status": "ACTIVE"
+    },
+    {
+      "order": 2,
+      "id": "AI-TEAM-002",
+      "title": "Verify identity resolution and add usage pointers to canonical main instructions",
+      "status": "QUEUED"
+    },
+    {
+      "order": 3,
+      "id": "AI-TEAM-003",
+      "title": "After active code workers checkpoint, consolidate duplicated coordination docs",
+      "status": "QUEUED"
+    }
+  ],
+  "update_policy": "Research lead updates this member state and ai/team. Other members cannot modify this branch."
+}
