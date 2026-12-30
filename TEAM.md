@@ -45,7 +45,7 @@ Commands:
 - `team`: full roster and all member states.
 - `validate`: current main VMware-validation and quality-repair procedures.
 
-The resolver fetches current refs and is read-only. It does not change the worktree or push commits. It requires Git, Bash 4+, Python 3 and access to the configured Git remote.
+The resolver fetches current refs and is read-only. It does not change the worktree or push commits. It requires Git, Bash 4+, Python 3 and access to the configured Git remote. `tools/test-ai-team.sh` builds a local bare-remote fixture that exercises identity, task, policy, team, handoff, validate and member override; the main PR workflow runs this fixture against the live resolver.
 
 ## Source-of-truth precedence
 
