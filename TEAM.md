@@ -47,12 +47,13 @@ Supported commands: `whoami`, `task`, `team`. The tool is read-only; it does not
 ## Source-of-truth precedence
 
 1. Owner's latest explicit decision for product scope, risk or authorization.
-2. `AGENTS.md` on current `main` for permanent safety and engineering rules.
-3. This branch's `TEAM.md` and `QUEUE.md` for shared team workflow and ordering.
-4. The member's identity branch (`MEMBER.md`, `STATE.json`, `HANDOFF.md`) for that member's current role/task.
-5. The active task issue/PR for code-level requirements and acceptance criteria.
-6. `vm-results` for validation evidence; only consume the report assigned to that worker.
-7. Historical documents/comments are context only and never override newer canonical state.
+2. `AGENTS.md` on current `main` for permanent engineering, model-contract and safety rules.
+3. `docs/coordination/QUALITY_REPAIR.md` on current `main` for shared acceptance rules while project-wide quality repair is active.
+4. This branch's `TEAM.md`, `POLICY.md` and `QUEUE.md` for shared roster, workflow and ordering.
+5. The selected member's identity branch (`MEMBER.md`, `STATE.json`, `HANDOFF.md`) for that member's current role, authority, task and queue.
+6. The active task issue/PR for code-level requirements and acceptance criteria.
+7. `vm-results` for validation evidence; only consume the report assigned to that worker.
+8. Historical documents/comments are context only and never override newer canonical state.
 
 If two files disagree, do not create another copy or improvise. Follow the precedence above, record the exact conflict in the member handoff, and ask the research lead only when the conflict changes behavior, ownership or risk.
 
