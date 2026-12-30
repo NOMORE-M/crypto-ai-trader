@@ -90,109 +90,38 @@ OUT OF SCOPE (do not build, extend, test, document or research)
 Out-of-scope code that already exists is removed by the cleanup program.
 Until its stage lands, leave it alone and do not extend it.
 
-## 2. WHO DOES WHAT
+## 2. ROLES AND OWNERSHIP
 
-THE WORKERS OWN THEIR LANES AND PR LIFECYCLE: code, tests, docs, PR state,
-labels, rebases, merges, branch recovery/deletion and issue comments. They
-may merge their own PRs under section 6 without separate lead approval.
-They may reopen their own CLOSED / UNMERGED PR when the task remains
-explicitly released and its scope/acceptance gate is still current. If its
-head branch was deleted, restore it from the PR's recorded head SHA before
-reopening; verify the restored remote SHA exactly. A MERGED PR is final:
-never try to reopen or delete its GitHub record. After verifying the merge
-commit is on main, delete that task's source branch remotely and locally
-and remove only its own completed worktree. The PR record remains as the
-permanent audit trail. Preserve `main`, `vm-results` and every other
-worker's active PR branch.
+The human owner, research lead, Worker 1, Worker 2 and on-demand reviewer have separate identity branches under `ai/member/<id>`. Their role, authority and current task live there. The shared roster and collaboration policy live on `ai/team`. Run the Section 0 identity command; do not duplicate role/task definitions here.
 
-THE OWNER MAY BE ASKED TO RUN COMMANDS ON THE CONNECTED VM when a worker
-lacks the required GitHub/VM permission. Such a request must be one exact,
-bounded command with repo, operation, branch, pinned SHA, expected output
-and a no-op/stop condition if the SHA or state differs. This includes
-restoring a closed PR's deleted head branch or deleting an already-merged
-task branch after verification. Do not ask for broad shell access, secrets,
-credentials, or unrelated manual cleanup. The owner need not run a merge
-when the worker can do it directly. Where an owner decision is genuinely
-required, record the exact question and continue safe independent work.
-Only the owner's words "enable live trading" can unlock live trading.
+Workers own their assigned implementation lane and their own PR lifecycle, including commits, tests, branch sync, PR state, comments, conflict repair, merge and post-merge source-branch cleanup. Merge only under Section 6. A merged PR record is permanent history; never reopen/delete it. Preserve `main`, `vm-results` and another worker's active branch.
 
-Hosted GitHub Actions are unusable (free-plan quota). They prove nothing.
-Tests run in the owner's VMware VM through `scripts/vm_test.sh`.
+The owner is not a prompt courier. Workers use the connected VMware host over SSH directly. If owner action is unavoidable, ask for one exact, bounded, SHA-pinned command with expected output and a stop condition; never request broad shell access, credentials or unrelated cleanup. Only the owner's exact words "enable live trading" unlock live trading.
 
-## 3. THE TWO LANES (no waiting by construction)
+Hosted GitHub Actions are not the validation authority. Run required repository tests on the VMware host using the documented runner and exact-ref workflow.
 
-Worker 1 and Worker 2 run at the same time as separate tasks. Each task
-starts from main as it was when the task began. The lanes are built so
-that neither worker ever needs the other's unmerged work.
+## 3. WORKER LANES AND COLLABORATION
 
-| | WORKER 1 (builder) | WORKER 2 (analyst) |
-|---|---|---|
-| Source | `exchanges/**`, `trading_execution.py` | `ai_prediction_decision.py`, `learning_application.py`, `market_intelligence.py`, `binance_public_data.py`, `corporate_actions.py`, `sqlite_maintenance.py`, `foundation.py`, `dashboard.html`, `cross_venue_*.py`, `asset_identity.py` |
-| Tests | `test_trading_execution.py`, `test_binance_spot_adapter.py`, `test_exchange_*.py`, `test_spot_accumulation.py`, `test_cleanup_branches.py` | every other test file |
-| Other | `scripts/**` | `docs/research/**`, `docs/contracts/model_signal.md`, `docs/contracts/backtest_api.md`, new research and evaluation code |
-| Coordination | `docs/coordination/W1.md` | `docs/coordination/W2.md` |
-| README | only the block between `<!-- W1-STATUS -->` markers | only the block between `<!-- W2-STATUS -->` markers |
+The authoritative path-level lane lists and current assigned branches live in the Worker 1 and Worker 2 member profiles on `ai/member/worker-1` and `ai/member/worker-2`. Do not copy those lists into another queue or prompt. Each worker uses one active implementation branch at a time; see `ai/team:QUEUE.md` for sequencing.
 
-Shared files are edited by entry or section, never by rewrite:
-`dashboard_settings.py` (Worker 2 edits only `APP_MODEL_*` entries,
-Worker 1 only execution and exchange entries), `pyproject.toml`, README
-outside the status blocks (Worker 2 only, task D1). Keep hunks small. If a
-merge conflict appears, you rebase your own branch. You never edit the
-other worker's lane to resolve it.
+- A worker may inspect whole-project diagnostics but edits only its own lane.
+- Do not implement, copy, mock or patch the other worker's module/tests. Report cross-lane findings with file:line, exact command, diagnostic/traceback, impact and minimal reproduction; continue independent work.
+- Shared files are edited only within explicitly owned entries/sections. Keep hunks small, coordinate a single owner before touching shared configuration, and resolve conflicts on your own branch by normal rebase/merge; never force-push.
+- Information crosses lanes through code merged to main, concise handoffs on the member branch/PR, and each worker's own append-only `vm-results` report. Do not read, copy or infer from another worker's private report.
+- A worker should not wait for another worker when independent work remains. Escalate only a real dependency or ownership/contract conflict.
 
-Rules that keep the lanes independent:
-1. Nothing in your queue depends on the other worker's unmerged work. You
-   may import their code that is already on main.
-2. No cross-worker approval gates a merge. Review is non-blocking (section
-   9).
-3. Information crosses lanes through code on main, handoff files
-   (fire and forget), and the append-only `vm-results` Git branch. The
-   owner-pasted VM log is a fallback only when report publication is
-   unavailable; it is not the normal worker handoff.
-4. If you need something from the other lane, write a handoff
-   (`docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md` with
-   file:line, cause, impact, repro) and CONTINUE. Do not implement their
-   module, a copy of it or a mock of it. Do not wait. Do not write that
-   you are waiting.
-5. Task-board status is one of ACTIVE, DONE, BLOCKED (name the exact
-   technical blocker). "Waiting for Worker N" is not a valid status. If you
-   want to write it, take the next item in your own queue instead.
-6. Your queue in section 14 is long enough to fill every task. When you
-   finish an item, start the next one in the same task. When the queue is
-   truly empty, end the task with the report. Never take items from the
-   other worker's queue.
+## 4. STANDARD TASK LOOP
 
-## 4. THE TASK LOOP (every task, in this order)
+1. Run the Section 0 identity command. Use the selected member branch as the durable source for your role, active task, queue and handoff.
+2. Refresh current `origin/main`, your assigned branch and PR; compare exact SHAs and base. Read the active issue/PR and its latest material lead decision. Read only your own VMware report.
+3. Reproduce one root cause with a focused test or command. Trace the cause before patching.
+4. Make the smallest complete fix and add/retain regression coverage. Run targeted tests/static checks for fast feedback, then the applicable full VMware checks before acceptance.
+5. Inspect your own diff and update your own member `STATE.json` / `HANDOFF.md` at meaningful task, blocker, validation and completion milestones—not per commit.
+6. Publish only your own validation report to `vm-results`; preserve the independent test and publication exit codes. Missing/stale/wrong-SHA evidence is not PASS.
+7. Merge your own PR only when Section 6 and the relevant quality-repair acceptance rules pass. Verify main contains the merge and remove only your completed source branch/worktree.
+8. When the current task reaches DONE or a documented retirement, continue to the next task in your member queue without requiring another prompt.
 
-S0 SYNC. `git fetch`, then fetch `origin/vm-results`. Read this file,
-   `docs/coordination/CONTINUE.md` (the current cross-worker queue and
-   resume point), the README status blocks, your coordination file, the
-   other worker's coordination file, and handoffs addressed to you. Read
-   only your own VM report: Worker 1 reads
-   `origin/vm-results:"VM Results W1.txt"`; Worker 2 reads
-   `origin/vm-results:"VM Results W2.txt"`. Never inspect,
-   consume, copy or depend on the other worker's report. If the report
-   branch/file cannot be fetched, evidence is UNAVAILABLE; do not invent or
-   infer a PASS. Accept a branch result only when its exact branch name
-   matches your active branch, EXPECTED_SHA equals ACTUAL_SHA and the
-   current remote branch head, FINAL_BRANCH_RESULT=PASS,
-   ALL_STAGES=PASS and the relevant run's precheck/VM command succeeded.
-   Reject missing, stale, wrong-branch or wrong-SHA records. A local
-   owner-supplied VM log/report may be used only when the owner explicitly
-   provides it in the current task. Run the branch audit (section 8).
-S1 MERGE PHASE. If the task prompt contains a VM RESULTS block, handle YOUR
-   branches only (section 6): merge each branch that has
-   `PASS: <branch> at <sha>` when the PR head still equals `<sha>`. For a
-   `FAIL`, fixing it is your first work item. Ignore the other worker's
-   branches in the block.
-S2 WORK. Take items from your queue in order. Small, complete units. One
-   branch and one PR per item. Push early.
-S3 CLOSE. Update your coordination file and your README status block, run
-   the branch audit, write the final report (section 17), and finish with
-   the owner's test command (section 5) listing every branch of yours that
-   is ready for testing.
-A task never ends by asking the owner for anything except running that
-command.
+Shared workflow details live in `ai/team:POLICY.md`; project-wide quality checks live in `docs/coordination/QUALITY_REPAIR.md`; owner-run VM publication instructions live in `docs/coordination/VM_VALIDATION.md`.
 
 ## 5. VM VALIDATION
 
