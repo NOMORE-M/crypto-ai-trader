@@ -1,35 +1,37 @@
 # Global AI Work Queue
 
-This is the global ordering index. Detailed role/task ownership and resume state live only on the member identity branches.
+There is exactly **one implementation worker**. All implementation tasks below are completed sequentially by `worker-1`; W1/W2 are legacy branch prefixes, not separate workers.
 
 ## Active now
 
-| Member | Active task | Implementation branch | PR | State |
+| Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| W1 | Project-wide quality repair, including scorecard and runner fixes | `w1/early-warning-actionability-scorecard-20261228` | [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | ACTIVE |
-| W2 | Project-wide quality repair, including Q_t evaluator and all W2-lane defects | `w2/qt-evaluator-post-collection-fixes-20261228` | [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | ACTIVE |
-| Research lead | AI repository efficiency and Git structure refactor; verify PR #523 | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | VALIDATING |
-| Reviewer | Stand by; independent review only when assigned | `ai/member/reviewer` | — | STANDBY |
-| Owner | Product direction, priority and material risk authorization | Human role | — | AVAILABLE |
+| Sole implementation worker | Project-wide quality repair: finish the early-warning scorecard, whole-repository Ruff runner coverage and all W1-lane defects | `w1/early-warning-actionability-scorecard-20261228` | [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | ACTIVE |
+| Research lead | Verify and complete the repository efficiency/control-plane refactor | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | VALIDATING |
+| Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
+| Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
-## Next tasks (strictly sequential per worker)
+## Sole worker's sequential queue
 
-| Member | Order | Task | Branch | PR | Activation condition |
-|---|---:|---|---|---|---|
-| W1 | 2 | Reconcile current-main agent/workflow documentation; preserve current policy | `docs/agents-research-lead-worker-assignments-20261223` | #327 | #521 reaches DONE or explicitly retired |
-| W2 | 2 | Behavior-preserving historical outcome-label extraction / quality repair | `w2/c8-learning-labels-extraction-20261224` | #335 | #519 reaches DONE or explicitly retired |
-| W2 | 3 | LONG-only order-construction cleanup / quality repair | `w2/long-only-order-builder-20261225` | #359 | #335 reaches DONE or explicitly retired |
+| Order | Task | Branch | PR | Activation condition |
+|---:|---|---|---|---|
+| 1 | Finish current W1 project-wide quality repair and scorecard | `w1/early-warning-actionability-scorecard-20261228` | #521 | ACTIVE now |
+| 2 | Take over Q_t evaluator/collection fixes and W2 quality defects; reconcile against current main | `w2/qt-evaluator-post-collection-fixes-20261228` | #519 | Only after #521 reaches DONE or explicit retirement |
+| 3 | Review old agent/workflow documentation; retire PR if fully superseded by #523, otherwise preserve only unmet requirements | `docs/agents-research-lead-worker-assignments-20261223` | #327 | After #519; wait for #523 to merge first |
+| 4 | Historical outcome-label extraction and quality repair, preserving label semantics and legacy reads | `w2/c8-learning-labels-extraction-20261224` | #335 | After #327 disposition |
+| 5 | LONG-only order-construction cleanup, preserving historical SHORT reads | `w2/long-only-order-builder-20261225` | #359 | After #335 reaches DONE or explicit retirement |
 
 ## Parked
 
 | Task | Branch | PR | Rule |
 |---|---|---|---|
-| Partial-entry protection recovery | `w2/partial-entry-protection-recovery-order-20261228` | #510 | PARKED. Do not advance unless a fresh failure is traced to this scope and the owner explicitly releases it. |
+| Partial-entry protection recovery | `w2/partial-entry-protection-recovery-order-20261228` | #510 | PARKED. Do not advance unless a fresh failure is proven to belong to this scope and the owner explicitly releases it. |
 
 ## Scheduling rules
 
-- Do not start a queued task until the preceding task has a recorded final disposition.
-- A task may be marked DONE only after merge or explicit retirement with evidence and a disposition.
-- A worker may mark its current task BLOCKED only with exact diagnostic, reproducer, owning dependency and safe work that continues.
-- Keep the queue here short. Role-specific task packet and next steps belong on that member's branch.
-- The owner may change priority at any time; record the change here and in the affected member state.
+- Only the first task may be ACTIVE. All later tasks remain QUEUED.
+- Never create a second worker or run two implementation branches concurrently.
+- A branch may be prepared/read while queued, but no code edits, cherry-picks or validation runs start until activated.
+- The worker may move to the next task without an owner prompt once the current task is merged or explicitly retired with evidence.
+- A task is DONE only after acceptance, exact tested head, required evidence and merged/retired disposition.
+- The owner may change priorities at any time; the research lead records the change here and in the affected worker state.

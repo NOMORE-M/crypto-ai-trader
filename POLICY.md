@@ -1,61 +1,63 @@
-# Shared Working Agreement
+# Shared Working Agreement — Single Implementation Worker
 
 ## Task packet
 
-The active GitHub issue/PR is the technical task source. Every active task must define:
-- Desired outcome and why it matters to the mission.
-- Reproduction/evidence and current observed behaviour.
-- In-scope files/modules and their owner.
-- Protected behaviours/contracts.
+The active GitHub issue/PR is the technical task source. Every task defines:
+- Desired outcome and mission relevance.
+- Reproduction/evidence and observed behaviour.
+- Relevant files/modules and protected contracts.
 - Observable acceptance criteria and exact validation commands.
-- Dependencies, branch and next action.
+- Dependencies and next action.
 
-Avoid open-ended prompts. Project-wide repair is a programme; workers fix one reproduced root cause at a time within their lane.
+Avoid open-ended prompts. Work one reproducible root cause at a time.
 
 ## Startup and work loop
 
-1. Run `whoami` and refresh current main, assigned branch and PR heads.
-2. Read current `AGENTS.md`, your member state and the active issue/PR. Load only relevant contracts, source, tests and skills.
-3. Reproduce one root cause. Trace it before patching.
-4. Add/retain a regression or characterisation test and make the smallest complete lane-owned fix.
+1. Run `whoami`; refresh current main, the active branch and PR head.
+2. Read current `AGENTS.md`, the sole worker's state and active issue/PR. Load only relevant source, tests, contracts and skills.
+3. Reproduce and trace the root cause before editing.
+4. Add/retain regression or characterisation coverage and make the smallest complete fix.
 5. Run focused checks, then required exact-ref VMware validation at the acceptance checkpoint.
-6. Inspect the diff; update only your member state/handoff at meaningful milestones.
-7. Publish only your own VM report. Merge your own PR only under the exact-head gates in `AGENTS.md` / `QUALITY_REPAIR.md`.
-8. Once DONE or explicitly retired, advance to the next task in your member queue.
+6. Inspect the full diff; update only `ai/member/worker-1` at meaningful milestones.
+7. Publish validation evidence and merge only under exact-head gates.
+8. Once the task is DONE or explicitly retired, advance to the next queue item without another prompt.
 
-## Isolation and ownership
+## Single-worker ownership
 
-- One active task/implementation branch/worktree per worker.
-- Use separate Git worktrees for simultaneous writers; never share a checkout or switch a branch under another agent.
-- Workers may inspect whole-project diagnostics but edit only their allocated lane.
-- Shared files, configuration and workflows have one designated writer. Coordinate before touching them.
-- Reviewer work is read-only. It reports path/line, severity, reproduction, impact and recommended correction.
-- Identity branch patterns are workflow hints, not security controls.
+- There is one implementation worker total. It owns the former W1 and W2 code, tests, scripts, documentation and research/evaluation lanes, subject to owner safety boundaries and shared workflow ownership.
+- Legacy `w1/*` and `w2/*` branch prefixes both resolve to `worker-1`. New tasks should use `worker/<task>`.
+- Only one implementation task, task branch and interactive worktree may be active. Do not create a second writer or ask another worker to repair the neighbouring lane.
+- The worker may fix cross-area failures directly. Product/label/risk semantics and live authorisation remain owner-controlled.
+- Shared control-plane policy remains research-lead-owned; the active worker cannot edit `ai/team` or other member records.
+- Shared GitHub workflows and governance files are coordinated with the research lead.
+
+## Reviewer
+
+Reviewer is an optional on-demand, read-only function, not an implementation worker. It never edits code, owns a task branch or blocks routine work. Use it only for high-risk money-path, exchange, security or frozen-contract reviews.
 
 ## Communication
 
-- No repeated READ-FIRST comments, per-commit narration or duplicate task boards.
-- PR threads contain technical findings/decisions and final acceptance evidence.
-- Member `HANDOFF.md` is a compact resume note: what changed, exact SHA, checks actually run, blocker/decision and next step.
-- Escalations include the exact question, evidence, options, recommendation and independent work that can continue.
-- Do not ask the owner to relay messages between agents or run commands available to the worker. If owner action is unavoidable, give one exact bounded, SHA-pinned command with expected output and stop condition.
-- Do not report speculative progress as completed work.
+- No duplicate queues, repeated READ-FIRST comments, per-commit narration or inter-worker handoffs.
+- The active PR contains technical discussion and acceptance proof. The sole worker's `HANDOFF.md` contains a short resume note.
+- Escalations contain the exact question, evidence, options, recommendation and safe independent work.
+- Do not ask the owner to relay messages or run commands that the worker can execute directly.
+- Never report speculative progress as complete.
 
 ## Validation vocabulary
 
 - `FOCUSED_PASS`: changed-component tests/static checks pass.
-- `NO_REGRESSION`: exact-main comparison adds no new/unexplained failures while baseline may remain red. This is not GREEN.
-- `GREEN`: all required checks pass on the exact candidate SHA.
-- `NOT_RUN`, `UNAVAILABLE`, `FAIL` and missing evidence are distinct; missing is never PASS.
+- `NO_REGRESSION`: exact-main comparison adds no new/unexplained failures; baseline may still be red.
+- `GREEN`: all required checks pass on exact candidate SHA.
+- `NOT_RUN`, `UNAVAILABLE`, `FAIL` and missing evidence are distinct. Missing is never PASS.
 
 ## Merge and cleanup
 
 - PR targets main, is open, ready (not draft) and GitHub reports mergeable.
-- Current PR head equals the exact SHA covered by the required VMware report.
+- Current PR head equals the exact SHA covered by required VMware report.
 - No unexplained new diagnostics/test failures; staged exceptions must be explicitly permitted by current quality policy.
-- Worker squash-merges its own PR pinned to the tested SHA, verifies main contains it, then removes only its own completed source branch/worktree. Keep the PR record permanently.
-- If main or PR head moves, rebase normally and revalidate. Never force-push.
+- Sole worker squash-merges its own PR pinned to tested SHA, verifies main contains it, then removes only its own completed implementation branch/worktree.
+- Revalidate whenever head or base changes. Never force-push.
 
 ## Escalation boundary
 
-Escalate product/forecast/label semantics, money/risk behaviour outside frozen contracts, shared architecture/config conflicts, data correctness uncertainty, security/privacy, destructive actions, private owner data or live-trading authorisation. Routine implementation decisions within accepted contracts are worker-owned.
+Escalate product/forecast/label semantics, money/risk behaviour outside frozen contracts, data correctness uncertainty, security/privacy, destructive actions, private owner data or live-trading authorisation. Routine implementation decisions within approved contracts are worker-owned.

@@ -29,27 +29,17 @@
     },
     {
       "id": "worker-1",
-      "display_name": "Worker 1",
-      "role": "Implementation agent — W1 ownership lane",
+      "display_name": "Sole Implementation Worker",
+      "role": "Only implementation worker — owns the former W1 and W2 code/test lanes and works one task at a time",
       "identity_branch": "ai/member/worker-1",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
       "handoff_file": "HANDOFF.md",
       "branch_patterns": [
         "w1/*",
+        "w2/*",
+        "worker/*",
         "docs/agents-research-lead-worker-assignments-20261223"
-      ]
-    },
-    {
-      "id": "worker-2",
-      "display_name": "Worker 2",
-      "role": "Implementation agent — W2 ownership lane",
-      "identity_branch": "ai/member/worker-2",
-      "member_file": "MEMBER.md",
-      "state_file": "STATE.json",
-      "handoff_file": "HANDOFF.md",
-      "branch_patterns": [
-        "w2/*"
       ]
     },
     {
@@ -69,7 +59,8 @@
     "ACTIVE",
     "VALIDATING",
     "BLOCKED",
-    "DONE"
+    "DONE",
+    "RETIRED"
   ],
   "task_states": [
     "QUEUED",
@@ -78,5 +69,5 @@
     "BLOCKED",
     "DONE"
   ],
-  "note": "Role identities are project assignments inferred from Git refs; they are not cryptographic model/session authentication."
+  "note": "There is exactly one implementation worker. Legacy w1/* and w2/* refs both resolve to worker-1. The retired worker-2 identity branch is retained for history only and is not an active member. Role identities are project assignments inferred from Git refs, not cryptographic model/session authentication."
 }
