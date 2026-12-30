@@ -6000,6 +6000,7 @@ async def test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable(
         "UPDATE paper_fills SET venue_filter_evaluation_id = NULL WHERE client_order_id = ?",
         (order.client_order_id,),
     )
+    module.store._connection.commit()
     legacy_details = await module.get_order_details(order.client_order_id)
     assert legacy_details is not None
     assert legacy_details.fills[0].venue_filter_evaluation_id is None
