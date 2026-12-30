@@ -6,12 +6,15 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage:
-  ai-team.sh [whoami|task|team] [--member <id>]
+  ai-team.sh [whoami|task|policy|team|handoff|validate] [--member <id>]
 
 Commands:
   whoami  Identify the current role; show authority, task, queue and handoff.
-  task    Show the selected member's current task and next steps.
-  team    Show the full roster and all member states.
+  task      Show the selected member's full task and handoff.
+  policy    Show shared team rules and global queue.
+  team      Show the full roster and all member states.
+  handoff   Show only the selected member's latest resume note.
+  validate  Show current main VM and quality-repair procedures.
 
 Identity is inferred from the current Git branch using the patterns in TEAM.json.
 Use --member or AI_TEAM_MEMBER only when the current branch is unassigned.
@@ -44,7 +47,7 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "$COMMAND" in
-  whoami|task|team) ;;
+  whoami|task|policy|team|handoff|validate) ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -97,6 +100,24 @@ fetch_member_state() {
   MEMBER_HANDOFF="$(git -C "$ROOT" show "$member_ref:HANDOFF.md")"
   MEMBER_REF="$member_ref"
 }
+
+if [[ "$COMMAND" == "policy" ]]; then
+  printf '\n========== SHARED TEAM CONTRACT ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:TEAM.md"
+  printf '\n========== SHARED POLICY ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:POLICY.md"
+  printf '\n========== GLOBAL QUEUE ==========\n'
+  git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
+  exit 0
+fi
+
+if [[ "$COMMAND" == "validate" ]]; then
+  printf '\n========== VM VALIDATION ==========\n'
+  git -C "$ROOT" show "$MAIN_REF:docs/coordination/VM_VALIDATION.md"
+  printf '\n========== PROJECT QUALITY REPAIR ==========\n'
+  git -C "$ROOT" show "$MAIN_REF:docs/coordination/QUALITY_REPAIR.md"
+  exit 0
+fi
 
 if [[ "$COMMAND" == "team" ]]; then
   printf 'AI TEAM — %s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
@@ -188,37 +209,55 @@ if [[ -n "$ACTIVE_BRANCH" ]]; then
   LIVE_ACTIVE_SHA="$(git -C "$ROOT" rev-parse "$ACTIVE_REF")"
 fi
 
-printf '========== AI MEMBER IDENTITY ==========\n'
-printf 'Member ID: %s\n' "$SELECTED"
-printf 'Identity branch: %s\n' "${MEMBER_BRANCH[$SELECTED]}"
-printf 'Current checkout: %s (%s)\n' "${CURRENT_BRANCH:-DETACHED}" "$BRANCH_CLASS"
-printf 'Current main: %s\n' "$MAIN_SHA"
-printf 'Control branch: %s @ %s\n' "$TEAM_BRANCH" "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
+printf 'MEMBER=%s\n' "$SELECTED"
+printf 'ROLE=%s\n' "$(TEAM_JSON="$TEAM_JSON" SELECTED="$SELECTED" python3 - <<'PY'
+import json, os
+for member in json.loads(os.environ["TEAM_JSON"])["members"]:
+    if member["id"] == os.environ["SELECTED"]:
+        print(member["role"])
+        break
+PY
+)"
+printf 'CHECKOUT=%s (%s)\n' "${CURRENT_BRANCH:-DETACHED}" "$BRANCH_CLASS"
+printf 'MAIN_SHA=%s\n' "$MAIN_SHA"
+printf 'TEAM_SHA=%s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
 if [[ -n "$ACTIVE_BRANCH" ]]; then
-  printf 'Assigned active work branch: %s\n' "$ACTIVE_BRANCH"
-  printf 'Live remote head: %s\n' "$LIVE_ACTIVE_SHA"
+  printf 'ACTIVE_BRANCH=%s\n' "$ACTIVE_BRANCH"
+  printf 'ACTIVE_BRANCH_SHA=%s\n' "$LIVE_ACTIVE_SHA"
 fi
-if [[ "$BRANCH_CLASS" == "QUEUED_WORK" ]]; then
-  printf 'WARNING: this checkout is queued, not active. Finish the current task before starting this branch.\n' >&2
-elif [[ "$BRANCH_CLASS" == "OTHER" ]]; then
-  printf 'WARNING: this checkout is not the member identity branch or an assigned active/queued task branch. Confirm scope before editing.\n' >&2
-fi
-printf '\n%s\n' "$MEMBER_STATE" | python3 -m json.tool
 
-if [[ "$COMMAND" == "whoami" ]]; then
-  printf '\n========== SHARED TEAM CONTRACT ==========\n'
-  git -C "$ROOT" show "$TEAM_REF:TEAM.md"
-  printf '\n========== SHARED POLICY ==========\n'
-  git -C "$ROOT" show "$TEAM_REF:POLICY.md"
-  printf '\n========== GLOBAL QUEUE ==========\n'
-  git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
-  printf '\n========== MY ROLE AND AUTHORITY ==========\n'
-  printf '%s\n' "$MEMBER_PROFILE"
-  printf '\n========== MY LATEST HANDOFF ==========\n'
-  printf '%s\n' "$MEMBER_HANDOFF"
-else
-  printf '\n========== MY CURRENT TASK AND QUEUE ==========\n'
-  printf '%s\n' "$MEMBER_PROFILE"
-  printf '\n========== MY LATEST HANDOFF ==========\n'
-  printf '%s\n' "$MEMBER_HANDOFF"
-fi
+case "$COMMAND" in
+  whoami)
+    STATE_JSON="$STATE_JSON" python3 - <<'PY'
+import json, os
+s=json.loads(os.environ["STATE_JSON"])
+print(f'STATUS={s.get("status","UNKNOWN")}')
+print(f'TASK_ID={s.get("current_task_id") or "NONE"}')
+print(f'TASK={s.get("current_task_title") or "NONE"}')
+print(f'PR={s.get("active_pr") or "NONE"}')
+queued = [
+    f'{item.get("pr") or item.get("id")}:{item.get("title")}'
+    for item in s.get("queue", [])
+    if item.get("status") in {"QUEUED", "PARKED"}
+]
+print("QUEUED=" + (" | ".join(queued) if queued else "NONE"))
+PY
+    if [[ "$BRANCH_CLASS" == "QUEUED_WORK" ]]; then
+      echo "WARNING=checkout is queued, not active" >&2
+    elif [[ "$BRANCH_CLASS" == "OTHER" ]]; then
+      echo "WARNING=checkout is not this member's identity/active/queued branch" >&2
+    fi
+    ;;
+  task)
+    printf '\n========== MEMBER STATE ==========\n'
+    printf '%s\n' "$MEMBER_STATE" | python3 -m json.tool
+    printf '\n========== ROLE AND TASK ==========\n'
+    printf '%s\n' "$MEMBER_PROFILE"
+    printf '\n========== LATEST HANDOFF ==========\n'
+    printf '%s\n' "$MEMBER_HANDOFF"
+    ;;
+  handoff)
+    printf '\n========== LATEST HANDOFF ==========\n'
+    printf '%s\n' "$MEMBER_HANDOFF"
+    ;;
+esac
