@@ -2,7 +2,7 @@
 
 ## Current task
 
-PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/repo-efficiency-20261230`. Current recorded head: `7ef4df495231bd226786f0e5ce2fb0ad1c928232`. Refresh from GitHub before using.
+PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/repo-efficiency-20261230`. Current recorded head: `f21d81afcd510de0d2fd208a4e437bd1103e3dd7`. Refresh from GitHub before using.
 
 ## Implemented in this pass
 
@@ -33,3 +33,18 @@ Refresh PR #523's check runs and exact head. Fix any workflow or resolver defect
 - GitHub Actions run [52757222615](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/52757222615): per-PR change-record gate PASS; resolver `bash -n` plus local bare-remote integration fixture (including live TEAM.json branch-pattern cases) PASS; Ruff FAIL and mypy FAIL on both Python matrices; pytest was still IN_PROGRESS on Python 3.11/3.12 at last inspection.
 - The exact main base SHA has a recorded Actions Ruff failure. Main mypy and full pytest were not run in the same baseline workflow, so do not attribute those PR failures to baseline without a same-head comparison.
 - Actual VMware/SSH acceptance has not been run by this coordinator. No full project GREEN claim. Keep PR open and do not merge until the required checks and exact-head VM gates are satisfied.
+
+
+## Single implementation worker consolidation (30 Dec 2026)
+
+Owner directive: reduce the team to one implementation worker because the split W1/W2 roles created waiting and handoff overhead.
+
+- `worker-1` is now the sole implementation worker and owns both former W1 and W2 code/test/tooling areas.
+- Live roster `ai/team:TEAM.json` now contains owner, research-lead, worker-1 and optional read-only reviewer; worker-2 is not an active member.
+- Both `w1/*` and `w2/*` task branch prefixes resolve to worker-1. New task branches should use `worker/*`.
+- `ai/member/worker-1` now owns the single serial queue: #521 active, #519 next, #327 docs disposition after #523, then #335 and #359. #510 remains parked.
+- `ai/member/worker-2` is marked RETIRED and retained for history only. Its open PRs/branches were preserved and transferred, not deleted or rewritten.
+- PR comments were posted to #521, #519, #327, #335 and #359 to communicate the serial queue and pause separate W2 execution.
+- The main PR branch now documents one-worker ownership, removes cross-lane waiting and staged two-lane merge logic, and confirms that the sole worker reads both legacy VM report files.
+- Current PR #523 head after consolidation: `f21d81afcd510de0d2fd208a4e437bd1103e3dd7`. Refresh live before use.
+- Previous Actions runs on earlier PR heads passed the change-record gate and resolver fixture but failed Ruff/mypy; current-head run must be inspected. VMware exact-head validation remains unrun by this coordinator. Do not merge until exact-head verification completes.

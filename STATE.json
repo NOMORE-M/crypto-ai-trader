@@ -10,7 +10,7 @@
   "current_task_title": "Implement the repository AI-efficiency and Git-structure redesign in one cohesive PR",
   "active_work_branch": "ai/repo-efficiency-20261230",
   "active_pr": 523,
-  "active_head_sha": "7ef4df495231bd226786f0e5ce2fb0ad1c928232",
+  "active_head_sha": "f21d81afcd510de0d2fd208a4e437bd1103e3dd7",
   "work_branches": {
     "active": [
       "ai/repo-efficiency-20261230"
@@ -53,5 +53,5 @@
     }
   ],
   "update_policy": "Research lead updates this state and ai/team shared policy/queue. Other members update only their own identity branches.",
-  "note": "PR head refreshed at this checkpoint. GitHub Actions run 52757222615: per-PR record and live resolver fixture PASS; Ruff FAIL and mypy FAIL; pytest still IN_PROGRESS for Python 3.11/3.12 at last inspection. Main at exact base SHA has a recorded Ruff failure; main mypy/full pytest have not been rerun in the same workflow. No VMware validation. Do not merge."
+  "note": "PR #523 head refreshed to f21d81afcd510de0d2fd208a4e437bd1103e3dd7 after the one-worker consolidation. New Actions validation is required. Existing prior CI showed resolver fixture and record validator pass but repository Ruff/mypy failed; pytest was still running. No VMware validation; do not merge until current-head checks and exact-head VM gates pass."
 }
