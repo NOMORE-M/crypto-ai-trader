@@ -24,6 +24,8 @@ This branch is the single shared index for the AI team. It defines the member ro
 
 Implementation branches such as `w1/*` and `w2/*` remain the branches used for code and PRs. Identity branches are persistent role records. Never merge a member identity branch into `main`; never put implementation code on it.
 
+**Ownership is a workflow convention, not an access-control boundary.** The resolver does not authenticate the AI model or prevent a member from writing another branch. If strict write isolation is required later, enforce it with GitHub branch protection/rulesets and repository permissions; do not mistake the member manifest for a security boundary.
+
 ## One-command identity
 
 From any repository checkout, run:
