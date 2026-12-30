@@ -20,9 +20,9 @@ The owner has delegated lead decisions and authorised finishing the work already
 - No new PRs, branches, issues, handoffs, worktrees, features, indicators, model/label/horizon/schema changes, research or experiments.
 - Workers may commit only to their named existing branch and may sync current main using normal merge/rebase without force-push. Preserve canonical main coordination instructions and the mission board.
 - #510 remains OPEN / DRAFT / PARKED and untouched until #519 is decided and the research lead explicitly releases its closeout.
-- Preserve all other branches and issues during this phase. No branch deletion or unrelated issue closure until #521/#519 and #510 have final dispositions.
+- Preserve unrelated branches and issues during this phase, but apply the worker-owned PR lifecycle below: reopen a worker's own closed-but-unmerged PR only while its task is explicitly released; restore a deleted head branch from the PR's exact recorded SHA; after a verified merge, delete that task's remote and local source branch and remove only its completed worktree. The GitHub PR record remains permanent history. Never delete `main`, `vm-results` or another worker's active branch.
 - No repeated READ-FIRST or progress comments. The closeout instructions in the existing PR threads and this ledger are the single checkpoint.
-- W1/W2 own their merges: when every AGENTS.md section 6 condition passes on the exact current PR head, the worker marks its PR ready and squash-merges it pinned to that tested SHA, then verifies main and branch deletion. No extra lead approval is needed. If any gate fails, head moves, PR is not mergeable, or scope/evidence is unclear, the worker does not merge and reports the exact blocker to the research lead.
+- W1/W2 own their merges and their own PR lifecycle. When every AGENTS.md section 6 condition passes on the exact current PR head, the worker marks its PR ready and squash-merges it pinned to that tested SHA, verifies the merge on main, and deletes the source branch remotely and locally. No extra lead approval is needed. A closed-but-unmerged PR may be reopened by its owner only while the task remains explicitly released; restore a deleted head branch from the PR's recorded exact SHA and verify it before work resumes. Merged PRs cannot be reopened or deleted; their GitHub records remain as audit history. If any gate fails, head moves, PR is not mergeable, or scope/evidence is unclear, the worker does not merge and reports the exact blocker to the research lead.
 
 All other historical queues remain PAUSED. Synthetic correctness is not market evidence; #347 still admits zero exact historical ordinary-crypto Q_t rows. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED. Paper-only; training/live disabled; TOWNS locked.
 ## 3. Existing PR closeout register
@@ -41,7 +41,7 @@ All prior validation evidence remains historical and cannot validate a later hea
 - **#335:** CLOSED as parked; branch `w2/c8-learning-labels-extraction-20261224` preserved.
 - **#327:** CLOSED as superseded by the current main agent/coordination workflow; branch `docs/agents-research-lead-worker-assignments-20261223` preserved.
 
-These three closures only remove stale PRs from the active review queue. No unmerged code was merged or deleted. No branch deletion is authorised. No new PR is to be created for cleanup.
+These three closures only remove stale PRs from the active review queue. No unmerged code was merged or deleted. Their branch refs are preserved as of this audit. Under the current lifecycle rule, an owning worker may reopen a closed-but-unmerged PR and restore its branch when the task is explicitly released; after a successful merge, remove the source branch remotely and locally. The PR record remains permanent history. No new PR is to be created for cleanup.
 
 ## 5. Existing issue register
 
@@ -50,7 +50,7 @@ These three closures only remove stale PRs from the active review queue. No unme
 - #495, #507, #510 and #484: parked/deferred; no queue advancement.
 - #347: zero admitted exact historical ordinary-crypto Q_t rows.
 - #94: OPEN / NOT ACCEPTED; data/evaluation gate remains closed.
-- Live GitHub snapshot: 30 open non-PR issue records remain (#522, #517, #516, #515, #514, #511, #507, #505, #495, #490, #487, #486, #484, #481, #478, #477, #476, #472, #470, #467, #465, #464, #462, #455, #454, #380, #376, #345, #334 and #94), in addition to the three open PRs. They are frozen historical/parked records, not an active queue; existing assignees and labels do not override the freeze. Do not mass-close or reassign them during cleanup.
+- Live GitHub snapshot after issue housekeeping: **11 open non-PR issue records** remain (#514, #507, #495, #490, #487, #486, #484, #454, #376, #334 and #94), in addition to the three open PRs. Nineteen queued/deferred issues were closed as `not_planned` for this cycle, not marked completed. Reopen an issue only when a current task requires it and the lead releases that work.
 
 ## 6. Branch and report preservation
 
@@ -80,13 +80,13 @@ The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38a
 
 **Mapping corrections:** PR #502 was merged from `w2/false-alert-bound-stress-20261227`, which is not the current `w2/family-false-alert-bound-stress-20261227` ref. The latter has 17 unique commits and remains unmerged. Similarly, PR #420 used `w2/handoff-fill-side-reconciliation-20261226`, not the current `w2/closeout-pr420-fill-side-handoff-20261226` ref. Do not conflate branch names merely because their topics are related.
 
-**Preservation rule:** all remote heads above are retained. No branch was deleted, renamed, force-pushed, rebased or synchronized. One branch (`w2/closeout-qt-labeler-fill-review-20261226`) is proven to have no unique commits, but even that stale ref remains untouched because branch deletion is not authorised during the freeze. All other non-main work branches contain unique commits and must be preserved.
+**Audit snapshot and current lifecycle rule:** all 17 remote heads above were retained at the time of this branch audit; no branch was rewritten. One branch (`w2/closeout-qt-labeler-fill-review-20261226`) was proven to have no unique commits. From now on, each worker owns cleanup of its own PR branch: after a verified merge, delete remote and local source branches and its completed worktree; a closed-but-unmerged PR/branch may be reopened/restored at the exact recorded head SHA when the task is explicitly released. Preserve unique unmerged work unless its owning task has a final retirement disposition. Never delete `main`, `vm-results` or another worker's active PR branch.
 
 ## 7. Lead closeout and cleanup sequence
 
 1. W1 closes only #521; W2 closes only #519. Both work on existing branches only and preserve canonical main coordination files. Each worker may self-merge its own PR when the exact-head AGENTS section 6 gate passes; no lead approval step is required.
 2. Require exact current-head owner validation and every applicable AGENTS section 6 condition. Never merge an untested or failing head.
-3. If a PR fails the acceptance gate after its bounded closeout, the research lead records the precise blocker and decides to close/park it without deleting its branch.
+3. If a PR fails the acceptance gate after its bounded closeout, the research lead records the precise blocker and closes/parks it with the final head SHA recorded. Its owning worker may reopen it and restore the source branch later only when the task is explicitly released; no validation gate is waived.
 4. Revisit #510 only after #519 is decided; do not create a second active W2 task.
-5. After all three PRs have final dispositions, perform the separate issue/branch cleanup: close only issues that are genuinely obsolete, duplicate, superseded or completed; preserve any issue that is a required safety/data gate; delete only branches proven merged, empty, duplicate or otherwise useless with no unique work. Preserve reports, tests, and valuable unmerged commits.
+5. After all three PRs have final dispositions, finish issue/branch cleanup: close genuinely obsolete, duplicate, superseded or deferred issues as `not_planned`, while preserving required safety/data gates. After a PR merge is verified on main, its owning worker deletes the remote and local source branch and its completed worktree; the PR record remains as history. Delete other branches only when proven empty/duplicate or finally retired with no unique work. Closed-but-unmerged PR branches remain restorable from their recorded head SHA if the work is later released. Preserve `vm-results` and its reports.
 6. Keep research, market-data access, training, calibration fitting, candidate selection, model promotion, testnet and live activity paused until separately authorised.
