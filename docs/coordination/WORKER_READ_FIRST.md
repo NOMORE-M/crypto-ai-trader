@@ -1,5 +1,8 @@
 # Worker read-first and execution protocol
 
+> **BOUNDED CLOSEOUT RELEASE (30 December 2026):** Owner authorization overrides the previous cleanup freeze only for W1 PR #521 on its existing W1 branch and W2 PR #519 on its existing W2 branch. Read current `AGENTS.md` and `docs/coordination/CONTINUE.md` for the exact limited tasks. No new PRs, branches, issues, handoffs, worktrees, features or research. W1 and W2 may commit only to their named existing branches, sync current main normally without force-push, and complete exact-head validation. W1 does #521 only; W2 does #519 only. PR #510 remains parked and untouched until #519 is decided and the lead explicitly releases it. All historical automatic queues remain disabled. Merge only under AGENTS section 6; if it fails, stop with evidence for lead disposition. This closeout order is the single checkpoint—do not post repetitive READ-FIRST or status comments.
+
+
 > **CLEANUP FREEZE OVERRIDE (30 December 2026):** If current `AGENTS.md` or `docs/coordination/CONTINUE.md` declares a cleanup freeze, W1/W2 workers stop after reading and verifying current refs/report. Workers must not edit files, commit, create branches/PRs/issues/handoffs, rebase, merge, close or delete anything. Do not post another READ-FIRST checkpoint or status comment. Preserve existing work and stop. The research lead may make only the controlled documentation edits and parked-PR closures explicitly allowed by `AGENTS.md`; unmerged branches remain preserved. This override takes precedence over the task loop and auto-advance rules below until the owner explicitly releases it.
 
 
