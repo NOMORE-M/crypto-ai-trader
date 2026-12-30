@@ -22,12 +22,13 @@ clear
 bash scripts/owner_quality_validation.sh
 ```
 
-The publisher appends shared `main` evidence to both reports and the active
-worker's result to its existing report file. The worker consumes both legacy
-report files together as one evidence set; their names are historical only.
-The `vm-results` branch is an orphaned report-only branch whose entire tree
-contains exactly those two files. Each new publisher commit stages and changes
-only those two paths; the full VM log remains under `/tmp` and is never pushed.
+There is one implementation worker. Each run appends `main` plus the selected
+task-branch records to `VM Results W1.txt` only. The legacy
+`VM Results W2.txt` remains present and byte-for-byte unchanged; both files
+remain available as historical evidence. The `vm-results` branch is an
+orphaned report-only branch whose tree contains exactly those two files.
+Each publisher commit stages and pushes only `VM Results W1.txt`; full VM
+logs stay under `/tmp` and are never pushed.
 The publisher fetches only the `vm-results` ref, safely accepts its one-time
 root rewrite, and uses a normal non-force push with bounded retry on a race.
 Test status and publication status remain independent:
