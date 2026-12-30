@@ -4906,6 +4906,7 @@ class TradingExecutionModule(OrderExecutor):
             market_slippage_basis_points=self.config.slippage_basis_points,
         )
         self._order_lock = asyncio.Lock()
+        self._risk_ticker_override: MarketTicker | None = None
         self._closed = False
 
     async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
@@ -4922,6 +4923,12 @@ class TradingExecutionModule(OrderExecutor):
         self.store.ensure_daily_equity_baseline(self.config.quote_asset, now)
         positions = self.store.list_positions(self.config.quote_asset)
         for position in positions:
+            if (
+                self._risk_ticker_override is not None
+                and position.instrument == instrument
+            ):
+                # The order path has already validated and persisted this exact quote.
+                continue
             ticker = await self._get_valid_ticker(position.instrument)
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
         snapshot = self.store.build_risk_snapshot(instrument, now)
@@ -5186,10 +5193,14 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(
                 order.instrument, ticker.last_price, ticker.observed_at
             )
-            risk = await self.risk_manager.evaluate(
-                order,
-                ticker_override=ticker,
-            )
+            self._risk_ticker_override = ticker
+            try:
+                risk = await self.risk_manager.evaluate(
+                    order,
+                    ticker_override=ticker,
+                )
+            finally:
+                self._risk_ticker_override = None
             if risk.status is RiskDecisionStatus.REJECTED:
                 self.store.set_order_state(
                     order.client_order_id,
@@ -5750,10 +5761,14 @@ class TradingExecutionModule(OrderExecutor):
                     reduce_only=order.reduce_only,
                     maximum_entry_unit_cost=order.maximum_entry_unit_cost,
                 )
-                risk = await self.risk_manager.evaluate(
-                    risk_order,
-                    ticker_override=ticker,
-                )
+                self._risk_ticker_override = ticker
+                try:
+                    risk = await self.risk_manager.evaluate(
+                        risk_order,
+                        ticker_override=ticker,
+                    )
+                finally:
+                    self._risk_ticker_override = None
                 if risk.status is RiskDecisionStatus.REJECTED:
                     self.store.set_order_state(
                         order.client_order_id,
