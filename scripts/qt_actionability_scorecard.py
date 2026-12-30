@@ -215,16 +215,16 @@ def paired_minimum_lead_identification(
         else None
     )
 
-    if reference_cutoff is None and challenger_cutoff is None:
-        bounds = (0, 0)
-    elif reference_cutoff is None and challenger_cutoff is not None:
-        if lower > challenger_cutoff:
+    if reference_cutoff is None:
+        if challenger_cutoff is None:
+            bounds = (0, 0)
+        elif lower > challenger_cutoff:
             bounds = (1, 1)
         elif upper <= challenger_cutoff:
             bounds = (0, 0)
         else:
             bounds = (0, 1)
-    elif challenger_cutoff is None and reference_cutoff is not None:
+    elif challenger_cutoff is None:
         if lower > reference_cutoff:
             bounds = (-1, -1)
         elif upper <= reference_cutoff:
