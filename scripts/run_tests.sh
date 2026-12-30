@@ -146,7 +146,7 @@ else
 fi
 
 # Required repository-wide stages remain independent of the focused W1 gates.
-run_stage "REPOSITORY_RUFF" "ruff" ruff check src tests
+run_stage "REPOSITORY_RUFF" "ruff" ruff check .
 run_stage "MYPY" "mypy" mypy
 run_stage "FULL_PYTEST" "pytest" pytest --cov=crypto_trader --cov-report=term-missing
 
