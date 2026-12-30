@@ -12,7 +12,7 @@ publisher must never relabel failed tests as green.
 
 PR #518 has merged the report publisher onto `main`; do not extract it from
 the retired `w1/vm-results-publisher-20261228` branch. The W1/W2 report filenames remain for existing evidence compatibility, not separate worker ownership. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate `main` plus the sole worker's current active implementation branch. The current active task is #521; #519 is queued and must not be treated as a parallel active task. Include additional refs only when a specific exact-head acceptance run requires them. Always use `--no-merge`.
+its regression harness directly from the freshly pulled `main`. Validate `main` plus the branch named by the live sole-worker `STATE.json`. The command fetches `ai/member/worker-1` and discovers exactly one active implementation branch; queued PRs are not added or tested as parallel work. Always use `--no-merge`.
 
 ```
 clear
@@ -27,20 +27,30 @@ VM_BRANCHES=()
 if git switch main && git pull --ff-only origin main && git fetch origin; then
   MAIN_SHA="$(git rev-parse HEAD)"
   VM_BRANCHES=(main)
-  for TASK_BRANCH in "w1/early-warning-actionability-scorecard-20261228" "w2/qt-evaluator-post-collection-fixes-20261228"; do
-    TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
-    TASK_REF_EXIT=$?
-    TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
-    if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
-      VM_BRANCHES+=("$TASK_BRANCH")
-      printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
-    elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
-      printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
+  if git fetch origin +refs/heads/ai/member/worker-1:refs/remotes/origin/ai/member/worker-1; then
+    TASK_BRANCH="$(git show origin/ai/member/worker-1:STATE.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("active_work_branch") or "")')"
+    if [[ -n "$TASK_BRANCH" ]]; then
+      TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
+      TASK_REF_EXIT=$?
+      TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
+      if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
+        VM_BRANCHES+=("$TASK_BRANCH")
+        printf 'VM_ACTIVE_WORKER_BRANCH=%s\n' "$TASK_BRANCH"
+        printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
+      elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
+        printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
+        SHELL_CHECK_STATUS="FAIL"
+      else
+        printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
+        SHELL_CHECK_STATUS="FAIL"
+      fi
     else
-      printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
-      SHELL_CHECK_STATUS="FAIL"
+      printf 'VM_ACTIVE_WORKER_BRANCH=NONE\n'
     fi
-  done
+  else
+    printf 'VM_WORKER_STATE_FETCH=FAIL\n'
+    SHELL_CHECK_STATUS="FAIL"
+  fi
   : > "$PRECHECK_LOG"
   printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
   run_precheck() {
