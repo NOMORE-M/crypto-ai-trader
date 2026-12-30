@@ -9,17 +9,31 @@ This file replaces every earlier version and every conflicting statement
 in the README or docs. Sections 1 to 7 are the operating rules. Sections 8
 onward are the work.
 
-## 0. PERSISTENT CONTINUATION — NO REPEATED PROMPTS
+## 0. AI TEAM IDENTITY AND PERSISTENT RESUME
 
-`docs/coordination/CONTINUE.md` is the canonical cross-worker resume point and current W1/W2 queue. Read it at the start of every task and every continuation. It records active issues/branches, exact known refs, task order, dependencies, acceptance gates and the latest VMware evidence. Keep it updated whenever work changes state.
+The Git-native AI team control plane is the current source of role identity, task assignment, per-member queue and handoff state. It lives on branch `ai/team`; each member's personal record lives on `ai/member/<member-id>`. `vm-results` remains validation evidence only.
 
-When the owner says “continue”, “continue working” or equivalent, resume from current Git state. Do not ask the owner to restate the objective, paste an earlier task prompt, repeat a completed task, or manually forward instructions to either worker. Read the relevant issue body and latest research-lead comments, then continue the next unblocked item already recorded in Git.
+**At the start of every task and continuation, run this one command from the repository checkout:**
 
-All new task requests, research decisions, scope changes and acceptance clarifications must be recorded in the relevant GitHub issue/PR and reflected in `docs/coordination/CONTINUE.md`. Do not make workers depend on chat-only instructions. The issue body holds the full technical task; the newest research-lead comment resolves task-specific changes; `CONTINUE.md` controls cross-worker sequencing. Historical snapshots in `docs/coordination/W1.md` and `W2.md` do not override newer GitHub evidence or the current ledger. The mission, safety and live-trading restrictions in this file always remain in force.
+```bash
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
+```
 
-The owner is not the task-prompt courier. Workers may ask the owner to run an exact, copy-paste-ready VMware validation command or a narrowly scoped branch recovery/deletion command on the connected VM when they lack a direct permission or tool. Every request must pin the repository, operation, branch and expected SHA; state whether it is read-only or mutating; give the expected result and stop condition; and avoid broad shell access, credentials or unrelated cleanup. The publisher records validation on the `vm-results` branch; each worker fetches and reads only its own report. Never ask the owner to paste the same VMware output into both worker chats.
+The command auto-identifies the member from its current identity or assigned work branch, fetches the latest team/member state and prints role, authority, active task, exact assigned branch/live head, queue and latest handoff. Do not infer identity or task from chat history, an old README, an archived queue or a stale local file. If the checkout is `main` or otherwise cannot identify a member, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`.
 
-The research lead must refresh main, the ledger, active issues/PRs, branch comparisons, latest comments and `vm-results` reports before acting. Do not reuse stale SHAs or mark a task complete from a merged PR alone. Keep one active implementation branch per worker and move to the next queued task only when the current task's full acceptance gate is satisfied.
+Source ownership:
+- This `AGENTS.md` on current main is permanent engineering, product-contract and safety authority.
+- `ai/team:TEAM.md` and `ai/team:POLICY.md` define shared team workflow.
+- `ai/team:QUEUE.md` provides the global sequence; each `ai/member/*:MEMBER.md`, `STATE.json` and `HANDOFF.md` defines that member's identity, current task, queue and resume state.
+- The active GitHub issue/PR holds the task's technical requirements and acceptance criteria.
+- `vm-results` holds validation evidence. A worker reads only its own report.
+- `docs/coordination/CONTINUE.md` and `WORKER_READ_FIRST.md` are compatibility pointers to this control plane, not parallel task queues. Historical worker notes are context only.
+
+When an assignment, branch, task status or handoff changes, the member updates its own identity branch; the research lead updates `ai/team` only for shared roster/policy/global ordering changes. Do not copy the same task details into multiple documents. Keep PR comments to material decisions, findings and final evidence—not repetitive progress narration.
+
+When the owner says "continue" or equivalent, run the identity command and resume the next unblocked task in that member's Git state. Do not ask the owner to restate known objectives or forward worker prompts. Workers use the connected VM over SSH directly; ask the owner for one exact bounded command only when direct access/permission is unavailable.
+
+The research lead refreshes current main, task PR state, branch heads and the relevant worker's own `vm-results` report before a merge/disposition. A changed head invalidates prior exact-head evidence. Keep one active implementation branch per worker and do not start a queued task until its predecessor has a final disposition.
 
 ## 1. MISSION AND SCOPE
 
@@ -588,21 +602,18 @@ LIVE READINESS (build now, enable only on the owner's word)
 - **Staged merge is allowed only to unblock the two independent lanes:** a worker may self-merge its own exact head using `REPAIR_NO_REGRESSION: <branch> at <sha>` only after (a) all defects attributed to that worker's lane are fixed; (b) focused tests for every changed component pass; (c) full `ruff check .`, mypy, full pytest and shell harness have all actually run on the exact head; (d) normalized Ruff/mypy diagnostics and pytest failure names are a strict subset of the exact pinned main baseline, with zero new failures and no unexplained differences; (e) every remaining failure is explicitly assigned to the other active lane in the ledger; (f) the ordinary VMware publisher report honestly records the full-suite FAIL (never relabel it PASS) while the raw baseline/candidate comparison is attached to the existing PR thread as `REPAIR_NO_REGRESSION` with exact main SHA, branch SHA, complete commands, normalized diagnostics and pytest failure names; and (g) GitHub PR is open, ready (not draft), targets main and is mergeable. This is not a green claim. Pin the squash merge to that exact SHA, verify main contains it and delete only the worker's completed branch.
 - After the first staged merge, the other worker must sync the new main, rerun baseline/full checks, clear all remaining failures in its lane and achieve ordinary `PASS: <branch> at <sha>` with every required project stage green. The final resulting main must then pass `ruff check .`, mypy, full pytest and the shell harness with zero unexplained failures. If the second lane cannot make the full suite green, do not merge; escalate the exact residual diagnostics.
 - A worker must not use staged acceptance for an unknown failure, a new failure, a regression, a failing changed-path test, an incomplete run or a result that does not match the exact head. Never merge a failing or untested head.
-- No work on market data, backfill, model training, calibration fitting, candidate selection, threshold tuning, promotion, testnet or live trading is released by this directive. This is engineering-quality repair only.
+- No work on market data, backfill, model training, calibration fitting, candid## 14. CURRENT QUEUE — SEE GIT-NATIVE AI TEAM STATE
 
-The surge mission remains unchanged. #347 has zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
+Do not maintain a second worker queue in this file. The canonical global sequence is `ai/team:QUEUE.md`; full role/current-task/next-task state is on each member's identity branch:
+- `ai/member/worker-1`
+- `ai/member/worker-2`
+- `ai/member/research-lead`
+- `ai/member/reviewer`
+- `ai/member/owner`
 
-## 14. CURRENT QUEUE — PROJECT-WIDE QUALITY REPAIR
+Run the identity command in Section 0 to resolve the current member and task. At control-plane initialization, W1 is active on #521 then #327; W2 is active on #519 then #335 then #359; #510 remains parked by default. Always refresh the identity branch and GitHub PR head before acting; the member state records the durable queue, not a substitute for live SHA checks.
 
-**Worker 1: ACTIVE — full-project quality repair.** Continue on existing PR #521 / branch `w1/early-warning-actionability-scorecard-20261228`. Establish the exact-main VM baseline, extend the runner's Ruff stage to `ruff check .`, and fix all W1-owned Ruff/mypy/test/shell defects. After #521 reaches an accepted or explicitly retired disposition, take reopened PR #327 / branch `docs/agents-research-lead-worker-assignments-20261223` as the next W1 task. Rebase it normally onto current main, reconcile only still-needed documentation, and preserve current main rules; never restore stale historical AGENTS policy.
-
-**Worker 2: ACTIVE — full-project quality repair.** Continue on existing PR #519 / branch `w2/qt-evaluator-post-collection-fixes-20261228`. Establish the exact-main VM baseline and fix all W2-owned Ruff/mypy/collection/test defects. After #519 reaches an accepted or explicitly retired disposition, take reopened PR #335 / branch `w2/c8-learning-labels-extraction-20261224`; after #335 reaches a disposition, take reopened PR #359 / branch `w2/long-only-order-builder-20261225`. These are sequential tasks, not concurrent W2 branches. Rebase normally onto current main and re-check applicability before coding.
-
-**Reopened PRs #327, #335 and #359:** OPEN / UNMERGED following the latest GitHub close events at approximately 17:00 AEDT on 30 December, within the rolling three-hour window. The owner reopened all three. Reopening is not merge approval; reconcile the exact diff against current main and validate on VMware before merge.
-
-**#510: PARKED / NO TOUCH by default.** Remains OPEN / DRAFT / PARKED. It is not in the automatic queue. If the fresh full-suite inventory proves a specific #510-owned defect blocks project quality, ask for explicit lead release before work.
-
-**Project acceptance target:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions all pass on final main. During parallel repair, staged merge is possible only under exact no-new-failure conditions in Section 13; final worker must deliver fully green main and rerun every check.
+ure conditions in Section 13; final worker must deliver fully green main and rerun every check.
 
 **Research and operational safety:** no market-data/backfill, training, calibration, candidate selection, threshold fitting, model promotion, testnet or live activity. Preserve all surge/Q_t contracts and safety gates. Do not create new PRs, branches or issue records for individual lint/type/test failures.
 
