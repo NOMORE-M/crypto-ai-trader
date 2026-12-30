@@ -93,9 +93,10 @@ jobs:
           git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team
           git show origin/ai/team:tools/ai-team.sh > "$RUNNER_TEMP/ai-team.sh"
           git show origin/ai/team:tools/test-ai-team.sh > "$RUNNER_TEMP/test-ai-team.sh"
+          git show origin/ai/team:TEAM.json > "$RUNNER_TEMP/TEAM.json"
           bash -n "$RUNNER_TEMP/ai-team.sh"
           bash -n "$RUNNER_TEMP/test-ai-team.sh"
-          AI_TEAM_SCRIPT="$RUNNER_TEMP/ai-team.sh" bash "$RUNNER_TEMP/test-ai-team.sh"
+          AI_TEAM_SCRIPT="$RUNNER_TEMP/ai-team.sh" AI_TEAM_MANIFEST="$RUNNER_TEMP/TEAM.json" bash "$RUNNER_TEMP/test-ai-team.sh"
 
       - name: Set up Python
         uses: actions/setup-python@v7
