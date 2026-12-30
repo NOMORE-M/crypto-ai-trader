@@ -93,28 +93,16 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Worker 1 status — synthetic warning/actionability scorecard
+## Programme status — cleanup freeze
 
-<!-- W1-STATUS -->
-- **W1 #487 ACTIVE / PR #521 OPEN-DRAFT / NOT ACCEPTED.** The active work remains the synthetic warning/actionability scorecard and W1-owned validation/reporting.
-- **Live refs:** main `b94895bd18df51c4ed620aa02b4fdc9062c90d91`; latest owner VM-tested W1 code SHA `74723b4bc8f3cb513f245d4b45e7c17b277b3cca`. The targeted threshold mypy check was run against W1 `4b81971da8832cb31b76a9a8233a94ee97a6bfc6`; the 30 Dec W1-owned comparison used documentation-only head `35e80f47deb88354a3bdf43aa43dbf3135ef31c6`.
-- **Latest W1 Result 1:** run `20261229T140742Z-1766411`. Precheck PASS; VM ran. Threshold Ruff/pytest PASS (42/42); actionability scorecard Ruff/mypy/pytest PASS (42/42); quote-pilot Ruff/pytest PASS (19/19); fail-closed runner regression PASS.
-- **Baseline capture:** PASS; 53 existing full-suite failures and 0 new full-suite failure names versus main.
-- **Targeted threshold mypy follow-up:** W1 `early_warning_threshold.py` returned `Success: no issues found in 1 source file` with `--follow-imports=silent`. This confirms the four main-only diagnostics in this file are absent on W1.
-- **W1-owned two-file baseline comparison (30 Dec):** on `binance/spot.py` + `trading_execution.py`, mypy reported the same 27 errors on W1 and main. Ruff reported the same single E501 at `tests/test_binance_spot_adapter.py:1566`. The two focused test modules reported the same 12 failing test IDs and 235 passes on both refs. No additional finding/failure was observed in this targeted W1-vs-main comparison.
-- **Repository-wide status remains FAIL:** latest VM report recorded Ruff 15 findings, mypy 34 errors, full pytest 1,174 collected / 1,145 passed / 28 failed / 1 skipped. The targeted baseline comparison does not change that result or waive these failures.
-- **Next W1 step:** retain the zero-delta diagnostic comparison; do not alter inherited baseline findings as though they were W1 regressions. Continue only if a W1-specific delta is demonstrated. No W2/shared-path changes, market-row inspection, candidate/threshold selection, training, promotion, testnet or live activity.
-- **Disposition:** #487 remains ACTIVE; PR #521 remains OPEN / DRAFT / NOT ACCEPTED.
-
-## Worker 2 status — surge timing and point-in-time evaluation
-
-<!-- W2-STATUS -->
-- **W2 #445–#500 DONE:** prior surge-evaluation, Q_t research, timing-contract, family-alert and calibration-firewall work is merged. Synthetic evaluator results remain correctness evidence, not market-performance evidence.
-- **W1 validation infrastructure integrated:** [PR #509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509) is merged with the narrow `INFRA_ACCEPTED_WITH_KNOWN_BASELINE` status. Its fail-closed runner preserves all Ruff/mypy/pytest failures; this is not a repository-green result.
-- **W2 #512 ACTIVE:** [PR #512](https://github.com/NOMORE-M/crypto-ai-trader/pull/512) restores the missing Q_t labeler public API and full-suite collection. The focused labeler checks pass; post-integration exact-head validation using the integrated fail-closed runner is the remaining acceptance step. The repository still has mapped residual W1/W2 test and static failures; no full-suite pass is claimed.
-- **W2 #514 NEXT:** after #512 is accepted and merged, repair the 21 W2-owned Q_t evaluator/surge test failures and static findings. Keep strict forecast availability, interval-censoring and episode identity.
-- **W2 #510 / #507:** [PR #510](https://github.com/NOMORE-M/crypto-ai-trader/pull/510) remains draft; its focused learning-application validation passed and the combined #510/#512 compatibility run introduced no additional failing test names. Revisit it after the #495 audit, as sequenced by the research lead.
-- **W2 #495 audit → #507/#510 → #484:** PR #502's synthetic method study is merged but issue #495 remains open for post-merge audit. After #514, complete that audit; then revisit #507/#510 and activate the immutable trial ledger/firewall in #484.
-- **Research limits:** EWT/Fano remains PROVISIONAL, arbitrary dependence NOT EVALUABLE and family false-alert budget B=0.1/day unchanged. #347 has zero admitted exact historical ordinary-crypto Q_t rows; empirical onset, warning/actionable recall, lead and EQ remain NOT EVALUABLE.
-- **Safety:** paper/synthetic and read-only diagnostics only. No owner data/runtime/store, public market-data capture, replay, training, calibration fitting, threshold selection, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
-<!-- /W2-STATUS -->
+<!-- PROGRAMME-STATUS -->
+- **Owner directive:** bounded closeout only for existing PRs #521 (W1) and #519 (W2), followed by repository cleanup. No new PRs, branches, issues, handoffs, indicators, features or research queues. PR #510 stays parked until #519 is decided.
+- **W1 #487 / PR #521:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`, compare to audit-baseline main `f7454ab...`: 318 ahead / 18 behind). Latest owner Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not the later implementation/test head. Threshold 42/42 and quote-pilot 19/19 passed; scorecard Ruff and mypy failed; scorecard tests 86/87. Repository Ruff/mypy/full pytest remain FAIL.
+- **W2 #514 / PR #519:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `5bb512482f8bb248858e8bba11a7c82076308d7a` (documentation-only merge of prior ledger; compare to audit-baseline main `f7454ab...`: 172 ahead / 17 behind; no new test evidence). Latest owner Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`. W2 scoped Ruff and four focused modules 170/170 passed; baseline 21 existing / 0 new passed; normal scoped mypy failed with four OTHER_WORKER diagnostics. The three Q_t label properties did not have a separately reported focused stage. Repository-wide checks remain FAIL.
+- **Other PRs:** #510 remains OPEN / DRAFT / parked with its branch preserved. #359, #335 and #327 are CLOSED as deferred/parked/superseded; their unmerged branches remain preserved and were not deleted.
+- **Cleanup inventory:** 3 open draft PRs (#521, #519, #510); W1 and W2 are limited to closing out #521/#519; #510 is parked. 30 open non-PR issue records are preserved outside the active queue; 17 remote refs (1 W1, 12 W2, 2 legacy docs, `main`, `vm-results`). Full branch heads and dispositions are recorded in [CONTINUE.md](docs/coordination/CONTINUE.md). No branch deletion is authorised during closeout.
+- **Mapping correction:** merged PR #502 used `w2/false-alert-bound-stress-20261227`, not the distinct unmerged `w2/family-false-alert-bound-stress-20261227` branch.
+- **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
+- **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
+- **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
+<!-- /PROGRAMME-STATUS -->
