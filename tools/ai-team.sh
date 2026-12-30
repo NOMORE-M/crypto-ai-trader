@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Read-only AI team identity and task resolver.
-# Run from a repository checkout; no files are modified.
+# Run from a repository checkout; it never changes the working tree.
 set -euo pipefail
 
 usage() {
@@ -9,12 +9,12 @@ Usage:
   ai-team.sh [whoami|task|team] [--member <id>]
 
 Commands:
-  whoami  Identify the current role and show its identity, authority, task and queue.
-  task    Show only the selected member's current assignment and next steps.
-  team    Show the roster and all member states.
+  whoami  Identify the current role; show authority, task, queue and handoff.
+  task    Show the selected member's current task and next steps.
+  team    Show the full roster and all member states.
 
-Identity is inferred from the current Git branch when possible.
-Use --member or AI_TEAM_MEMBER only when the current branch is not a member/task branch.
+Identity is inferred from the current Git branch using the patterns in TEAM.json.
+Use --member or AI_TEAM_MEMBER only when the current branch is unassigned.
 USAGE
 }
 
@@ -71,8 +71,6 @@ MAIN_REF="refs/remotes/$REMOTE/main"
 MAIN_SHA="$(git -C "$ROOT" rev-parse "$MAIN_REF")"
 TEAM_JSON="$(git -C "$ROOT" show "$TEAM_REF:TEAM.json")"
 
-# Fetch the five identity refs before resolving an identity. A member's own
-# STATE.json is the source of truth for active and queued work branches.
 mapfile -t MEMBER_ROWS < <(TEAM_JSON="$TEAM_JSON" python3 - <<'PY'
 import json
 import os
@@ -83,20 +81,22 @@ PY
 )
 
 declare -A MEMBER_BRANCH=()
-declare -A MEMBER_STATE=()
-declare -A MEMBER_PROFILE=()
-declare -A MEMBER_HANDOFF=()
-
 for row in "${MEMBER_ROWS[@]}"; do
   member_id="${row%%$'\t'*}"
   identity_branch="${row#*$'\t'}"
   MEMBER_BRANCH["$member_id"]="$identity_branch"
-  fetch_branch "$identity_branch"
-  member_ref="refs/remotes/$REMOTE/$identity_branch"
-  MEMBER_STATE["$member_id"]="$(git -C "$ROOT" show "$member_ref:STATE.json")"
-  MEMBER_PROFILE["$member_id"]="$(git -C "$ROOT" show "$member_ref:MEMBER.md")"
-  MEMBER_HANDOFF["$member_id"]="$(git -C "$ROOT" show "$member_ref:HANDOFF.md")"
 done
+
+fetch_member_state() {
+  local member_id="$1"
+  local member_branch="${MEMBER_BRANCH[$member_id]}"
+  fetch_branch "$member_branch"
+  local member_ref="refs/remotes/$REMOTE/$member_branch"
+  MEMBER_STATE="$(git -C "$ROOT" show "$member_ref:STATE.json")"
+  MEMBER_PROFILE="$(git -C "$ROOT" show "$member_ref:MEMBER.md")"
+  MEMBER_HANDOFF="$(git -C "$ROOT" show "$member_ref:HANDOFF.md")"
+  MEMBER_REF="$member_ref"
+}
 
 if [[ "$COMMAND" == "team" ]]; then
   printf 'AI TEAM — %s\n' "$(git -C "$ROOT" rev-parse --short "$TEAM_REF")"
@@ -111,8 +111,9 @@ if [[ "$COMMAND" == "team" ]]; then
   printf '\n========== GLOBAL QUEUE ==========\n'
   git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
   for member_id in "${!MEMBER_BRANCH[@]}"; do
+    fetch_member_state "$member_id"
     printf '\n--- %s (%s) ---\n' "$member_id" "${MEMBER_BRANCH[$member_id]}"
-    printf '%s\n' "${MEMBER_STATE[$member_id]}"
+    printf '%s\n' "$MEMBER_STATE" | python3 -m json.tool
   done
   exit 0
 fi
@@ -125,30 +126,30 @@ if [[ -n "$MEMBER_OVERRIDE" ]]; then
   fi
   SELECTED="$MEMBER_OVERRIDE"
 else
-  MATCHES=()
-  for member_id in "${!MEMBER_BRANCH[@]}"; do
-    identity_branch="${MEMBER_BRANCH[$member_id]}"
-    state_json="${MEMBER_STATE[$member_id]}"
-    is_match="$(CURRENT_BRANCH="$CURRENT_BRANCH" IDENTITY_BRANCH="$identity_branch" STATE_JSON="$state_json" python3 - <<'PY'
+  MATCH_OUTPUT="$(TEAM_JSON="$TEAM_JSON" CURRENT_BRANCH="$CURRENT_BRANCH" python3 - <<'PY'
+import fnmatch
 import json
 import os
+
 branch = os.environ["CURRENT_BRANCH"]
-identity_branch = os.environ["IDENTITY_BRANCH"]
-state = json.loads(os.environ["STATE_JSON"])
-branches = state.get("work_branches", {})
-known = set(branches.get("active", [])) | set(branches.get("queued", []))
-print("yes" if branch == identity_branch or branch in known else "no")
+data = json.loads(os.environ["TEAM_JSON"])
+matches = []
+for member in data["members"]:
+    candidates = [member["identity_branch"], *member.get("branch_patterns", [])]
+    if any(fnmatch.fnmatchcase(branch, pattern) for pattern in candidates):
+        matches.append(member["id"])
+print("\n".join(matches))
 PY
 )"
-    if [[ "$is_match" == "yes" ]]; then
-      MATCHES+=("$member_id")
-    fi
-  done
+  MATCHES=()
+  while IFS= read -r match; do
+    [[ -n "$match" ]] && MATCHES+=("$match")
+  done <<< "$MATCH_OUTPUT"
 
   if [[ "${#MATCHES[@]}" -ne 1 ]]; then
     echo "ERROR: current branch '$CURRENT_BRANCH' does not identify exactly one AI team member." >&2
-    echo "Checkout your identity branch or an assigned task branch, or pass --member <id>." >&2
-    echo "Known identity branches:" >&2
+    echo "Checkout your identity/task branch or pass --member <id>." >&2
+    echo "Identity branches:" >&2
     for member_id in "${!MEMBER_BRANCH[@]}"; do
       printf '  %-16s %s\n' "$member_id" "${MEMBER_BRANCH[$member_id]}" >&2
     done
@@ -157,8 +158,8 @@ PY
   SELECTED="${MATCHES[0]}"
 fi
 
-MEMBER_REF="refs/remotes/$REMOTE/${MEMBER_BRANCH[$SELECTED]}"
-STATE_JSON="${MEMBER_STATE[$SELECTED]}"
+fetch_member_state "$SELECTED"
+STATE_JSON="$MEMBER_STATE"
 ACTIVE_BRANCH="$(STATE_JSON="$STATE_JSON" python3 - <<'PY'
 import json
 import os
@@ -186,13 +187,6 @@ if [[ -n "$ACTIVE_BRANCH" ]]; then
   ACTIVE_REF="refs/remotes/$REMOTE/$ACTIVE_BRANCH"
   LIVE_ACTIVE_SHA="$(git -C "$ROOT" rev-parse "$ACTIVE_REF")"
 fi
-print_member() {
-  local label="$1"
-  local path="$2"
-  printf '\n========== %s ==========%s' "$label" $'\n'
-  git -C "$ROOT" show "$MEMBER_REF:$path"
-  printf '\n'
-}
 
 printf '========== AI MEMBER IDENTITY ==========\n'
 printf 'Member ID: %s\n' "$SELECTED"
@@ -209,7 +203,7 @@ if [[ "$BRANCH_CLASS" == "QUEUED_WORK" ]]; then
 elif [[ "$BRANCH_CLASS" == "OTHER" ]]; then
   printf 'WARNING: this checkout is not the member identity branch or an assigned active/queued task branch. Confirm scope before editing.\n' >&2
 fi
-printf '\n%s\n' "${MEMBER_STATE[$SELECTED]}" | python3 -m json.tool
+printf '\n%s\n' "$MEMBER_STATE" | python3 -m json.tool
 
 if [[ "$COMMAND" == "whoami" ]]; then
   printf '\n========== SHARED TEAM CONTRACT ==========\n'
@@ -219,9 +213,12 @@ if [[ "$COMMAND" == "whoami" ]]; then
   printf '\n========== GLOBAL QUEUE ==========\n'
   git -C "$ROOT" show "$TEAM_REF:QUEUE.md"
   printf '\n========== MY ROLE AND AUTHORITY ==========\n'
-  print_member "MY MEMBER PROFILE" "MEMBER.md"
-  print_member "MY LATEST HANDOFF" "HANDOFF.md"
+  printf '%s\n' "$MEMBER_PROFILE"
+  printf '\n========== MY LATEST HANDOFF ==========\n'
+  printf '%s\n' "$MEMBER_HANDOFF"
 else
-  print_member "MY CURRENT TASK AND QUEUE" "MEMBER.md"
-  print_member "MY LATEST HANDOFF" "HANDOFF.md"
+  printf '\n========== MY CURRENT TASK AND QUEUE ==========\n'
+  printf '%s\n' "$MEMBER_PROFILE"
+  printf '\n========== MY LATEST HANDOFF ==========\n'
+  printf '%s\n' "$MEMBER_HANDOFF"
 fi
