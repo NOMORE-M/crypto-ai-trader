@@ -1,5 +1,5 @@
 # Change — Repository AI efficiency and Git structure
-- Pull request: pending
+- Pull request: #523
 - Merged (UTC): pending
 - Merge commit: pending
 - Summary: Compact AI startup, on-demand skills, canonical task state, retired stale ledgers, per-PR records and Git governance guidance.

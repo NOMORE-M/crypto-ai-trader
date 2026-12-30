@@ -83,6 +83,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      - name: Check live AI team resolver syntax
+        run: |
+          git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team
+          git show origin/ai/team:tools/ai-team.sh > "$RUNNER_TEMP/ai-team.sh"
+          bash -n "$RUNNER_TEMP/ai-team.sh"
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:

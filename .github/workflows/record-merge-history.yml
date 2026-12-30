@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mapfile -t RECORDS < <(grep -l -- "- Pull request: #${PR_NUMBER}" docs/changes/*.md)
           if [[ "${#RECORDS[@]}" -ne 1 ]]; then
             echo "Expected one finalised record for PR #${PR_NUMBER}; found ${#RECORDS[@]}." >&2
