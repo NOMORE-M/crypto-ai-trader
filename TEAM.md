@@ -6,80 +6,71 @@ Status: ACTIVE
 
 ## Purpose
 
-This branch is the single shared index for the AI team. It defines the member roster, the common operating contract, the identity command and where each member's authoritative role/task state lives.
+This branch is the shared index for member roles, collaboration policy, global task ordering and the read-only identity/task resolver. Do not copy full task prompts or private worker reports here.
 
-**Do not copy full role instructions or task descriptions into this branch.** Each member's identity branch is authoritative for that member's identity, permissions, current task, queue and latest handoff.
-
-## Git layout
+## Git layout and write ownership
 
 | Ref | Purpose | Write owner |
 |---|---|---|
-| `ai/team` | Shared roster, team contract, global task order, identity CLI | Research lead |
-| `ai/member/owner` | Owner role, approval boundaries and owner decisions | Owner / research lead records decisions |
-| `ai/member/research-lead` | Lead identity, delegated authority, active lead work and handoffs | Research lead |
-| `ai/member/worker-1` | W1 identity, lane, active task, queue and handoff | Worker 1 |
-| `ai/member/worker-2` | W2 identity, lane, active task, queue and handoff | Worker 2 |
-| `ai/member/reviewer` | On-demand independent review role and assignment | Reviewer / research lead assigns |
-| `vm-results` | Append-only VMware validation reports only | Existing report publisher |
+| `main` | Application code, permanent project rules and contracts | Assigned PR owner |
+| `ai/team` | Shared roster, common policy, global queue, resolver | Research lead |
+| `ai/member/owner` | Owner authority and decisions | Owner |
+| `ai/member/research-lead` | Lead role, tasks and handoffs | Research lead |
+| `ai/member/worker-1` | Worker 1 role, state and handoff | Worker 1 |
+| `ai/member/worker-2` | Worker 2 role, state and handoff | Worker 2 |
+| `ai/member/reviewer` | On-demand read-only review role and assignment | Research lead / assigned reviewer |
+| `w1/*`, `w2/*` | Temporary implementation branches | Assigned worker |
+| `vm-results` | Append-only VMware reports, separated by worker | Existing report publisher |
 
-Implementation branches such as `w1/*` and `w2/*` remain the branches used for code and PRs. Identity branches are persistent role records. Never merge a member identity branch into `main`; never put implementation code on it.
+Identity branches are permanent role records. Never merge them into main or use them for implementation code. Implementation branches are task-scoped and are removed only after a verified merge. Each concurrent writer uses a separate Git worktree.
 
-**Ownership is a workflow convention, not an access-control boundary.** The resolver does not authenticate the AI model or prevent a member from writing another branch. If strict write isolation is required later, enforce it with GitHub branch protection/rulesets and repository permissions; do not mistake the member manifest for a security boundary.
+**Ownership is a workflow convention, not an access-control boundary.** Branch matching does not authenticate an AI model/session or prevent writes to another branch. Enforce actual isolation with GitHub permissions/rulesets and distinct identities when available.
 
-## One-command identity
+## One-command resolver
 
-From any repository checkout, run:
+From an assigned task/identity checkout:
 
 ```bash
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The command reads the current branch, matches it to a member's identity/current/queued work branch, fetches that member's identity branch, then prints the member's role, authority, task, queue and current state.
+On `main` or another unassigned branch, pass `--member owner|research-lead|worker-1|worker-2|reviewer` after `whoami`.
 
-If the current checkout is `main` or otherwise cannot identify a member, use the same command with an explicit member, for example:
+Commands:
+- `whoami`: compact startup identity, active task/PR/branch, state and live SHAs. Default; it does not dump all team documents.
+- `task`: full selected member state, role profile and latest handoff.
+- `handoff`: only the selected member's latest resume note.
+- `policy`: shared team contract, policy and global queue.
+- `team`: full roster and all member states.
+- `validate`: current main VMware-validation and quality-repair procedures.
 
-```bash
-git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami --member research-lead
-```
-
-Supported commands: `whoami`, `task`, `team`. The tool is read-only; it does not change the working tree or push commits.
-
-**Identity limitation:** the command identifies the assigned project role from Git branch/state. It does not cryptographically authenticate the underlying model, chat session or human. An AI session must use its assigned member branch or explicit member ID and must not impersonate another member.
+The resolver fetches current refs and is read-only. It does not change the worktree or push commits. It requires Git, Bash 4+, Python 3 and access to the configured Git remote.
 
 ## Source-of-truth precedence
 
-1. Owner's latest explicit decision for product scope, risk or authorization.
-2. `AGENTS.md` on current `main` for permanent engineering, model-contract and safety rules.
-3. `docs/coordination/QUALITY_REPAIR.md` on current `main` for shared acceptance rules while project-wide quality repair is active.
-4. This branch's `TEAM.md`, `POLICY.md` and `QUEUE.md` for shared roster, workflow and ordering.
-5. The selected member's identity branch (`MEMBER.md`, `STATE.json`, `HANDOFF.md`) for that member's current role, authority, task and queue.
-6. The active task issue/PR for code-level requirements and acceptance criteria.
-7. `vm-results` for validation evidence; only consume the report assigned to that worker.
-8. Historical documents/comments are context only and never override newer canonical state.
+1. Owner's latest explicit product/risk/authorisation decision.
+2. `main:AGENTS.md` for permanent mission, engineering and safety rules.
+3. This branch's `TEAM.md`, `TEAM.json`, `POLICY.md` and `QUEUE.md`.
+4. Selected member branch's `MEMBER.md`, `STATE.json` and `HANDOFF.md`.
+5. Active issue/PR for technical task and acceptance.
+6. Frozen contracts in main.
+7. `vm-results` for exact-SHA evidence; each worker reads only its own report.
+8. Historical files/comments are context only.
 
-If two files disagree, do not create another copy or improvise. Follow the precedence above, record the exact conflict in the member handoff, and ask the research lead only when the conflict changes behavior, ownership or risk.
+If sources conflict, do not create a second copy. Record the conflict in your own handoff and ask the research lead only when it changes scope, ownership or risk.
 
-## Team operating contract
+## Operating contract
 
-- One active implementation task and one active implementation branch per worker.
-- Separate W1/W2 code ownership; whole-project test visibility does not grant cross-lane edit authority.
-- Tasks move through `QUEUED → ACTIVE → VALIDATING → DONE` or `BLOCKED` with an exact technical reason.
-- A task is DONE only when its acceptance criteria are satisfied, its final code SHA is recorded, required VM evidence is present and its PR is merged or explicitly retired.
-- Workers make routine engineering decisions within their lane; escalate product semantics, money/risk behavior, shared contract changes, unclear ownership, destructive operations and authorization.
-- A worker owns its own PR lifecycle. Exact-head tests and current-main mergeability are mandatory. No extra lead approval is required for a clean, fully passing exact-head merge.
-- High-risk money-path/model-contract changes receive independent read-only review. Review is evidence-led and must not become a blanket approval bottleneck for routine work.
-- Never claim green when the baseline is red. Distinguish `NO_REGRESSION` from `GREEN`.
-- No blind cherry-picks, force-pushes, stale PR merges, bulk branch deletions or duplicated task/status documents.
-- Keep `vm-results` append-only and separate from identity/task state.
+- One active implementation task, branch and worktree per worker.
+- Separate W1/W2 code ownership. Whole-project diagnostics do not grant cross-lane edit permission.
+- Tasks move through `QUEUED → ACTIVE → VALIDATING → DONE` or `BLOCKED` with exact evidence.
+- DONE requires acceptance, exact final code SHA, required validation evidence and merged or explicitly retired PR disposition.
+- Workers own routine engineering and clean exact-head PR merges. Escalate product/label/risk semantics, money behaviour, shared contract/config conflicts, destructive actions, private data or live authorisation.
+- Reviewer is read-only and on demand for high-risk changes; it is not a blanket approval bottleneck.
+- `NO_REGRESSION` is not `GREEN`. Missing, stale or wrong-SHA evidence is not PASS.
+- Never force-push, blindly cherry-pick, merge stale heads or delete another member's branch.
+- `vm-results` is report-only and append-only; never use it as a task queue.
 
 ## State update rules
 
-- The research lead owns updates to this branch: roster, shared contract, global order and CLI.
-- Each worker owns updates to its own identity branch: `STATE.json` and `HANDOFF.md` when task/branch/status changes. Do not update another member's branch.
-- Update state at task start, when blocked, after significant milestone/validation, and at task completion. Do not write per-commit diary entries.
-- A handoff should be compact and actionable: what changed, exact SHA, checks run, findings, next step, unresolved decision.
-- The member branch is the durable personal context. PR threads contain the technical task and code discussion. `vm-results` contains raw validation evidence. Do not duplicate those in `TEAM.md`.
-
-## Current member branches
-
-See `TEAM.json` for stable IDs and branch paths. See `QUEUE.md` for the global task order. Use `tools/ai-team.sh team` for the roster and live member state.
+The research lead updates this branch only for roster, common policy, resolver or global ordering. Each member updates only its own identity branch at task start, meaningful milestone, blocker and completion. Do not create per-commit diaries. PRs carry technical discussion; VM reports carry raw evidence; member handoffs carry a short actionable resume note.
