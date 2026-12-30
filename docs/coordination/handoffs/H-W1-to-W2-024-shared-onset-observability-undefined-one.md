@@ -1,7 +1,7 @@
 # W1 → W2 handoff 024 — shared onset validator references an undefined Decimal constant
 
-**Date:** 29 December 2026  
-**Source task:** W1 #487 / PR #521  
+**Date:** 29 December 2026
+**Source task:** W1 #487 / PR #521
 **Classification:** confirmed shared-source defect; W2-owned repair
 
 ## Exact finding

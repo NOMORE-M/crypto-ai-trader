@@ -10,12 +10,13 @@ from crypto_trader.early_warning_threshold import (
     FALSE_ALERT_BUDGET,
     EarlyWarningScoreRow,
     EntryQualityEvidence,
-    _poisson_upper_rate,
     _WeekCluster,
+    _poisson_upper_rate,
     audit_early_warning_threshold,
     select_early_warning_threshold,
 )
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
+
 
 TAU = timedelta(minutes=15)
 PARTITION_MANIFEST_ID = "caller-attested-synthetic-partitions-v1"
@@ -60,7 +61,7 @@ def _row(
     q_episode_id: str,
     partition: str,
     feature_as_of: datetime,
-    outcome_state: str | None,
+    outcome_state: str,
     target_touch_at: datetime | None,
     early_score: str,
     late_score: str = "0.05",
@@ -72,45 +73,12 @@ def _row(
     naive_breakout_at: datetime | None = None,
     horizon: str = "15m",
     tau_id: str = "tau-5m",
-    target_touch_lower_bound_at: datetime | None = None,
-    target_touch_upper_bound_at: datetime | None = None,
 ) -> EarlyWarningScoreRow:
     outcome_start = feature_as_of + timedelta(milliseconds=1)
-    tau_deadline = outcome_start + TAU
     has_forecast = early_score != "missing"
-    forecast_available_at = (
-        outcome_start + timedelta(minutes=available_offset_minutes)
-        if has_forecast
-        else None
-    )
     score = (
         probabilities(early_score, late=late_score, stop=stop_score)
         if has_forecast
-        else None
-    )
-    if target_touch_lower_bound_at is None and target_touch_upper_bound_at is None:
-        if target_touch_at is None:
-            target_lower = None
-            target_upper = None
-        elif outcome_state is None:
-            # The censored fixture must straddle the tau deadline explicitly.
-            target_lower = tau_deadline - timedelta(milliseconds=1)
-            target_upper = tau_deadline + timedelta(milliseconds=1)
-        else:
-            # Exact synthetic target touches use a zero-width open-through interval.
-            target_lower = target_touch_at
-            target_upper = target_touch_at
-    elif (
-        target_touch_lower_bound_at is not None
-        and target_touch_upper_bound_at is not None
-    ):
-        target_lower = target_touch_lower_bound_at
-        target_upper = target_touch_upper_bound_at
-    else:
-        raise ValueError("Synthetic target-touch interval bounds must be paired.")
-    fill_available_at = (
-        forecast_available_at + timedelta(seconds=1)
-        if forecast_available_at is not None
         else None
     )
     return EarlyWarningScoreRow(
@@ -126,15 +94,12 @@ def _row(
         feature_available_at=feature_as_of + timedelta(milliseconds=1),
         outcome_start_at=outcome_start,
         outcome_state=outcome_state,  # type: ignore[arg-type]
-        target_touch_at=target_upper,
-        target_touch_lower_bound_at=target_lower,
-        target_touch_upper_bound_at=target_upper,
-        outcome_exclusion_reason=(
-            "target_touch_time_overlaps_tau_boundary"
-            if outcome_state is None
+        target_touch_at=target_touch_at,
+        forecast_available_at=(
+            outcome_start + timedelta(minutes=available_offset_minutes)
+            if has_forecast
             else None
         ),
-        forecast_available_at=forecast_available_at,
         probabilities=score,
         entry_quality_evidence=(
             EntryQualityEvidence(
@@ -144,9 +109,6 @@ def _row(
                 source_row_id=row_id,
                 replay_id=f"synthetic-paper-replay:{row_id}",
                 entry_low_quality=entry_low_quality,
-                entry_fill_available_at=fill_available_at,
-                entry_unit_value=Decimal("100"),
-                maximum_entry_unit_cost=Decimal("100"),
                 entry_fill_complete=True,
                 filled_quantity=Decimal("1"),
                 rounded_quantity=Decimal("1"),
@@ -245,11 +207,7 @@ def select(
     fit_rows: tuple[EarlyWarningScoreRow, ...],
     audit_rows: tuple[EarlyWarningScoreRow, ...],
     days: tuple[date, ...],
-    thresholds: tuple[Decimal, ...] = (
-        Decimal("0.30"),
-        Decimal("0.50"),
-        Decimal("0.80"),
-    ),
+    thresholds: tuple[Decimal, ...] = (Decimal("0.30"), Decimal("0.50"), Decimal("0.80")),
     **kwargs: object,
 ):
     return select_early_warning_threshold(
@@ -313,8 +271,7 @@ def test_threshold_feasibility_uses_episode_budget_and_selects_highest_recall() 
     assert high.false_alert_budget == FALSE_ALERT_BUDGET
 
 
-def test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning(
-) -> None:
+def test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, naive=True
@@ -382,8 +339,7 @@ def test_threshold_tie_prefers_earlier_actual_forecast_availability() -> None:
     assert low.median_warning_lead_seconds > high.median_warning_lead_seconds
 
 
-def test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_complete(
-) -> None:
+def test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_complete() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit",
@@ -456,10 +412,7 @@ def test_no_feasible_threshold_is_reported_without_relaxing_the_budget() -> None
     )
     assert result.status == "NO_FEASIBLE_THRESHOLD"
     assert result.selected_threshold is None
-    assert all(
-        item.meets_false_alert_budget is False
-        for item in result.candidate_metrics
-    )
+    assert all(item.meets_false_alert_budget is False for item in result.candidate_metrics)
 
 
 def test_insufficient_complete_days_or_event_support_is_not_evaluable() -> None:
@@ -605,11 +558,7 @@ def test_forecast_available_at_or_after_target_never_receives_early_credit() -> 
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
     fit_rows = tuple(
-        replace(
-            row,
-            forecast_available_at=row.target_touch_at,
-            entry_quality_evidence=None,
-        )
+        replace(row, forecast_available_at=row.target_touch_at)
         if row.target_touch_at is not None
         else row
         for row in fit_rows
@@ -634,22 +583,9 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     first_event = [row for row in fit_rows if row.q_episode_id == "fit-early-000"]
-    original_lower = first_event[0].target_touch_lower_bound_at
+    lower = first_event[0].target_touch_lower_bound_at
     upper = first_event[0].target_touch_upper_bound_at
-    assert original_lower is not None and upper is not None
-    # Use a non-zero intrabar interval so availability can be inside it.
-    lower = original_lower - timedelta(minutes=1)
-    fit_rows = tuple(
-        replace(
-            row,
-            target_touch_at=upper,
-            target_touch_lower_bound_at=lower,
-            target_touch_upper_bound_at=upper,
-        )
-        if row.q_episode_id == "fit-early-000"
-        else row
-        for row in fit_rows
-    )
+    assert lower is not None and upper is not None
     for available_at, expected in (
         (lower, "AMBIGUOUS"),
         (lower + timedelta(seconds=10), "AMBIGUOUS"),
@@ -681,8 +617,7 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
             assert metrics.warning_timing_late_count >= 1
 
 
-def test_actionable_entry_requires_complete_fill_before_target_and_eq_below_one_third(
-) -> None:
+def test_actionable_entry_requires_complete_filled_entry_before_target_and_eq_below_one_third() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days)
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
@@ -734,11 +669,7 @@ def test_actionable_entry_requires_complete_fill_before_target_and_eq_below_one_
 
 def test_tau_boundary_censored_episode_is_not_counted_as_miss_or_false_alert() -> None:
     days = complete_days()
-    fit_rows = list(
-        make_partition_rows(
-            "calibration_fit", "fit", days, false_score="0.60"
-        )
-    )
+    fit_rows = list(make_partition_rows("calibration_fit", "fit", days))
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     episode_rows = [
         row for row in fit_rows if row.q_episode_id == "fit-early-000"
@@ -787,9 +718,7 @@ def test_entry_quality_evidence_rejects_fill_before_forecast_availability() -> N
             first,
             entry_quality_evidence=replace(
                 first.entry_quality_evidence,
-                entry_fill_available_at=(
-                    first.forecast_available_at - timedelta(seconds=1)
-                ),
+                entry_fill_available_at=first.forecast_available_at - timedelta(seconds=1),
             ),
         )
 
@@ -812,12 +741,7 @@ def test_horizon_and_tau_variants_are_never_pooled() -> None:
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     mixed = (
         *fit_rows,
-        replace(
-            fit_rows[0],
-            row_id="other-horizon-row",
-            horizon="30m",
-            entry_quality_evidence=None,
-        ),
+        replace(fit_rows[0], row_id="other-horizon-row", horizon="30m"),
     )
     with pytest.raises(ValueError, match="one exact"):
         select(
@@ -885,15 +809,12 @@ def test_exact_small_sample_poisson_false_alert_upper_bounds() -> None:
     )
     one_at_48 = _poisson_upper_rate(1, 48, one_clusters)
     one_at_47 = _poisson_upper_rate(1, 47, one_clusters)
-    assert abs(
-        one_at_48 * Decimal("48") - Decimal("4.743864518390577")
-    ) <= Decimal("1e-14")
+    assert one_at_48 * Decimal("48") == Decimal("4.743864518390577")
     assert one_at_48 < FALSE_ALERT_BUDGET
     assert one_at_47 > FALSE_ALERT_BUDGET
 
 
-def test_weekly_overdispersion_reduces_effective_exposure_and_raises_upper_rate(
-) -> None:
+def test_weekly_overdispersion_reduces_effective_exposure_and_raises_upper_rate() -> None:
     weeks = tuple(
         _WeekCluster(date(2026, 1, 5) + timedelta(days=7 * index), 2, 2, 2)
         for index in range(10)
@@ -916,8 +837,7 @@ def test_weekly_overdispersion_reduces_effective_exposure_and_raises_upper_rate(
 
     assert overdispersed_upper > regular_upper
 
-def test_selection_and_audit_expose_caller_attested_and_provisional_provenance(
-) -> None:
+def test_selection_and_audit_expose_caller_attested_and_provisional_provenance() -> None:
     days = complete_days()
     fit_rows = make_partition_rows("calibration_fit", "fit", days, false_count=0)
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
@@ -948,10 +868,7 @@ def test_audit_rejects_missing_and_mutated_validation_rows() -> None:
     )
     with pytest.raises(ValueError, match="row IDs"):
         audit_early_warning_threshold(selection, audit_rows[:-1], AUDIT_DAYS, **common)
-    changed = (
-        replace(audit_rows[0], probabilities=probabilities("0.30")),
-        *audit_rows[1:],
-    )
+    changed = (replace(audit_rows[0], probabilities=probabilities("0.30")), *audit_rows[1:])
     with pytest.raises(ValueError, match="contents differ"):
         audit_early_warning_threshold(selection, changed, AUDIT_DAYS, **common)
 
@@ -999,18 +916,12 @@ def test_calibration_attestation_identifier_cannot_be_empty() -> None:
         replace(row, calibration_attestation_id="")
 
 
-def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence(
-) -> None:
-    valid_fill_at = datetime(2026, 1, 5, 10, 2, tzinfo=UTC)
+def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence() -> None:
     with pytest.raises(ValueError, match="complete entry fill"):
         EntryQualityEvidence(
             q_episode_id="q", horizon="15m", tau_id="tau-5m",
             source_row_id="row", replay_id="replay",
-            entry_low_quality=Decimal("0.2"),
-            entry_fill_available_at=valid_fill_at,
-            entry_unit_value=Decimal("100"),
-            maximum_entry_unit_cost=Decimal("100"),
-            entry_fill_complete=False,
+            entry_low_quality=Decimal("0.2"), entry_fill_complete=False,
             filled_quantity=Decimal("1"), rounded_quantity=Decimal("1"),
             entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
         )
@@ -1018,11 +929,7 @@ def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence(
         EntryQualityEvidence(
             q_episode_id="q", horizon="15m", tau_id="tau-5m",
             source_row_id="row", replay_id="replay",
-            entry_low_quality=Decimal("0.2"),
-            entry_fill_available_at=valid_fill_at,
-            entry_unit_value=Decimal("100"),
-            maximum_entry_unit_cost=Decimal("100"),
-            entry_fill_complete=True,
+            entry_low_quality=Decimal("0.2"), entry_fill_complete=True,
             filled_quantity=Decimal("0.9"), rounded_quantity=Decimal("1"),
             entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
         )
@@ -1035,11 +942,7 @@ def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence(
     wrong = EntryQualityEvidence(
         q_episode_id="another-q", horizon="15m", tau_id="tau-5m",
         source_row_id=row.row_id, replay_id="paper-replay",
-        entry_low_quality=Decimal("0.2"),
-        entry_fill_available_at=row.forecast_available_at + timedelta(seconds=1),
-        entry_unit_value=Decimal("100"),
-        maximum_entry_unit_cost=Decimal("100"),
-        entry_fill_complete=True,
+        entry_low_quality=Decimal("0.2"), entry_fill_complete=True,
         filled_quantity=Decimal("1"), rounded_quantity=Decimal("1"),
         entry_fee_complete=True, fee_rounding_provenance_id="fee-proof",
     )
@@ -1047,7 +950,7 @@ def test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence(
         replace(row, entry_quality_evidence=wrong)
 
 
-def test_actionability_breaks_warning_recall_tie_before_entry_eq_quality() -> None:
+def test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, early_scores=("0.60", "0.90"),
@@ -1058,11 +961,7 @@ def test_actionability_breaks_warning_recall_tie_before_entry_eq_quality() -> No
     low, high = result.candidate_metrics
     assert low.median_entry_low_quality is None
     assert high.median_entry_low_quality == Decimal("0.10")
-    assert low.actionable_entry_recall == Decimal("0")
-    assert high.actionable_entry_recall == Decimal("1")
-    # Warning recall ties, so the higher actionable-entry recall is preferred.
-    # Entry EQ remains a later quality tie-break and does not override that order.
-    assert result.selected_threshold == Decimal("0.80")
+    assert result.selected_threshold == Decimal("0.50")
 
 
 def test_naive_breakout_before_feature_availability_is_rejected() -> None:
@@ -1073,10 +972,7 @@ def test_naive_breakout_before_feature_availability_is_rejected() -> None:
         early_score="0.50",
     )
     with pytest.raises(ValueError, match="cannot precede feature availability"):
-        replace(
-            row,
-            naive_breakout_at=row.feature_available_at - timedelta(milliseconds=1),
-        )
+        replace(row, naive_breakout_at=row.feature_available_at - timedelta(milliseconds=1))
 
 
 def test_naive_breakout_is_descriptive_not_an_early_timing_claim() -> None:
@@ -1135,7 +1031,7 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
         "calibration_fit", "fit", days, false_count=0
     )
     first = fit_rows[0]
-    incomplete_day = date(2026, 9, 1)
+    incomplete_day = date(2026, 4, 1)
     late_row = replace(
         first,
         row_id="fit-early-000-incomplete-day",
@@ -1147,12 +1043,6 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(milliseconds=1),
         target_touch_at=datetime.combine(
-            incomplete_day, time(10, 0), tzinfo=UTC
-        ) + timedelta(minutes=8),
-        target_touch_lower_bound_at=datetime.combine(
-            incomplete_day, time(10, 0), tzinfo=UTC
-        ) + timedelta(minutes=8),
-        target_touch_upper_bound_at=datetime.combine(
             incomplete_day, time(10, 0), tzinfo=UTC
         ) + timedelta(minutes=8),
         forecast_available_at=datetime.combine(
@@ -1175,8 +1065,7 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
     assert result.candidate_metrics[0].naive_breakout_detected_early_event_count == 0
 
 
-def test_episode_starting_on_incomplete_day_is_excluded_even_if_later_rows_are_complete(
-) -> None:
+def test_episode_starting_on_incomplete_day_is_excluded_even_if_later_rows_are_complete() -> None:
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, false_count=0

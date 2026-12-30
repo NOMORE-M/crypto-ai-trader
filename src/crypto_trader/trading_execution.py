@@ -3383,9 +3383,21 @@ class SQLitePaperTradingStore:
             or bool(persisted_order["reduce_only"]) != order.reduce_only
         ):
             raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+        is_protective_exit = bool(persisted_order["is_protective_exit"])
+        if is_protective_exit and not (
+            order.side is OrderSide.SELL
+            and order.order_type is OrderType.MARKET
+            and order.reduce_only
+        ):
+            raise PaperPortfolioError(
+                "Persisted protective-exit provenance is invalid."
+            )
         if (
             persisted_submitted_at is None
-            or observed_at < persisted_submitted_at
+            or (
+                observed_at < persisted_submitted_at
+                and not is_protective_exit
+            )
             or observed_at > now
         ):
             raise PaperPortfolioError(
@@ -4923,11 +4935,14 @@ class TradingExecutionModule(OrderExecutor):
         self.store.ensure_daily_equity_baseline(self.config.quote_asset, now)
         positions = self.store.list_positions(self.config.quote_asset)
         for position in positions:
+            override = self._risk_ticker_override
             if (
-                self._risk_ticker_override is not None
+                override is not None
                 and position.instrument == instrument
+                and position.mark_price == override.last_price
+                and position.mark_observed_at == override.observed_at
             ):
-                # The order path has already validated and persisted this exact quote.
+                # Reuse the mark only when it already reflects this exact quote.
                 continue
             ticker = await self._get_valid_ticker(position.instrument)
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
@@ -5747,9 +5762,8 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
-                self.store.update_mark(
-                    order.instrument, ticker.last_price, ticker.observed_at
-                )
+                # Let the risk snapshot refresh the position mark. It can
+                # reuse an identical persisted mark or fetch a distinct snapshot.
                 risk_order = OrderRequest(
                     instrument=order.instrument,
                     side=order.side,

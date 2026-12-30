@@ -67,17 +67,19 @@ Open the dashboard locally at [http://127.0.0.1:8765](http://127.0.0.1:8765). It
 
 ## Quality checks
 
-Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Follow [AGENTS.md](AGENTS.md) for the worker lanes, exact-head merge gate and owner command.
+Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions.
 
-The standard local quality stages are:
+The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+
+## AI team identity
+
+Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
-ruff check .
-mypy
-pytest --cov=crypto_trader --cov-report=term-missing
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command supplied for the current task. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; task work remains on the existing PR branches. `vm-results` stays dedicated to append-only validation reports.
 
 ## Project documentation
 
@@ -96,17 +98,12 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 ## Programme status — project-wide quality repair
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 owns #521 then reopened #327, sequentially. W2 owns #519 then reopened #335 and #359, sequentially. #510 remains parked by default. Workers may run Ruff, strict mypy, full pytest and shell regressions over the existing SSH connection; no reliance on hosted GitHub Actions.
-- **W1 #487 / PR #521:** OPEN / DRAFT / active project-wide repair in W1 source/test lane. Worker also owns extending the standard runner's Ruff stage to `ruff check .`.
-- **W1 PR #327:** REOPENED / OPEN / UNMERGED. Documentation reconciliation follows #521. Rebase against current main and preserve current AGENTS policy; do not restore stale historical rules.
-- **W2 #514 / PR #519:** OPEN / DRAFT / active project-wide repair in W2 source/test lane.
-- **W2 PR #335:** REOPENED / OPEN / UNMERGED. Behavior-preserving historical-label extraction follows #519; preserve schema, labels and legacy imports.
-- **W2 PR #359:** REOPENED / OPEN / UNMERGED. LONG-only order construction cleanup follows #335; preserve legacy historical SHORT readers.
-- **PR #510:** OPEN / DRAFT / PARKED unless the failure inventory proves a project-blocking defect within its scope and the lead releases it.
-- **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). The three reopened PRs retain their exact original head commits; re-opening is not merge approval. Each requires normal sync/rebase and fresh exact-head VMware validation.
+- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 and W2 remain on their current implementation tasks; exact role, authority, task, queues and handoff state live on the [Git AI team control plane](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and each member's identity branch.
+- **Active PRs:** W1 #521 and W2 #519. Queued follow-ups: W1 #327; W2 #335 then #359. #510 remains parked by default. All changes require current-main sync/rebase and exact-head VMware validation.
+- **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). Reopening is not merge approval. Preserve each branch's history.
 - **Open non-PR issues:** 11 after housekeeping. Nineteen queued/deferred issues were closed as `not_planned` for that cycle, not marked completed.
 - **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
-- **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; per-member branches for personal task state; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
 <!-- /PROGRAMME-STATUS -->

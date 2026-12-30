@@ -100,4 +100,3 @@ No indicators, features, schema/label/threshold changes, market-row access, cand
 - The assertion was checking the whole accumulated W1 report after a previous CAPTURED record deliberately contained the W1 diagnostic. This made the NOT_AVAILABLE assertion fail on historical content regardless of the latest record.
 - Commit `42285967032984996583421704aa106fff36f6aa` extracts the latest `RUN_ID` record and checks NOT_AVAILABLE exclusions against that record alone. No owner integration PASS is yet claimed.
 - Rerun exact Section 5 command, unchanged. W1 consumes Result 1 only.
-
