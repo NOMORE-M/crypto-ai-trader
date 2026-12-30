@@ -26,3 +26,10 @@ PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523), branch `ai/rep
 ## Next action
 
 Refresh PR #523's check runs and exact head. Fix any workflow or resolver defects. Obtain exact-head VMware validation before merge. Keep lead status VALIDATING until those proofs exist.
+
+## Latest exact-head checkpoint (30 Dec 2026)
+
+- PR #523 current checked head: `7ef4df495231bd226786f0e5ce2fb0ad1c928232`; base main: `5983c2c23115a816efbf48e306c6a85da7785dea`; open, not draft, GitHub reports mergeable.
+- GitHub Actions run [52757222615](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/52757222615): per-PR change-record gate PASS; resolver `bash -n` plus local bare-remote integration fixture (including live TEAM.json branch-pattern cases) PASS; Ruff FAIL and mypy FAIL on both Python matrices; pytest was still IN_PROGRESS on Python 3.11/3.12 at last inspection.
+- The exact main base SHA has a recorded Actions Ruff failure. Main mypy and full pytest were not run in the same baseline workflow, so do not attribute those PR failures to baseline without a same-head comparison.
+- Actual VMware/SSH acceptance has not been run by this coordinator. No full project GREEN claim. Keep PR open and do not merge until the required checks and exact-head VM gates are satisfied.

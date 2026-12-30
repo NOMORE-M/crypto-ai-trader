@@ -53,5 +53,5 @@
     }
   ],
   "update_policy": "Research lead updates this state and ai/team shared policy/queue. Other members update only their own identity branches.",
-  "note": "Refresh PR head and required VM evidence before disposition. This is the current GitHub head checkpoint only, not validation evidence."
+  "note": "PR head refreshed at this checkpoint. GitHub Actions run 52757222615: per-PR record and live resolver fixture PASS; Ruff FAIL and mypy FAIL; pytest still IN_PROGRESS for Python 3.11/3.12 at last inspection. Main at exact base SHA has a recorded Ruff failure; main mypy/full pytest have not been rerun in the same workflow. No VMware validation. Do not merge."
 }
