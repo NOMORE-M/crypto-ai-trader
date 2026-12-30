@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "member_id": "reviewer",
+  "display_name": "Independent Reviewer",
+  "member_type": "ai_on_demand",
+  "role_branch": "ai/member/reviewer",
+  "status": "STANDBY",
+  "current_task_id": null,
+  "current_task_title": null,
+  "active_work_branch": null,
+  "active_pr": null,
+  "active_head_sha": null,
+  "work_branches": {
+    "active": [],
+    "queued": []
+  },
+  "queue": [],
+  "update_policy": "Research lead assigns review task by updating this branch's state/profile. Reviewer records findings in HANDOFF.md; no implementation commits."
+}
