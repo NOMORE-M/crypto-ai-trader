@@ -29,10 +29,10 @@ This freeze supersedes all historical numbered work queues and old comments that
 
 | Workstream | Issue / PR | Branch | Current PR head | Latest owner report | Current disposition |
 |---|---|---|---|---|---|
-| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`; live compare to main `f7454ab...`: 318 ahead / 18 behind) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
-| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`; latest commit is documentation-only main sync; live compare to main `f7454ab...`: 172 ahead / 17 behind) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W1 scorecard / paired lead envelope | #487 / [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`; compare to audit baseline `f7454ab...`: 318 ahead / 18 behind) | Result 1 `20261229T170143Z-1808961`, tested `8e4b471ff2d7034d3d3c0012d93be346acac149d` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
+| W2 Q_t evaluator | #514 / [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | `w2/qt-evaluator-post-collection-fixes-20261228` | `5bb512482f8bb248858e8bba11a7c82076308d7a` (base `ef345ed7...`; latest commit is documentation-only main sync; compare to audit baseline `f7454ab...`: 172 ahead / 17 behind) | Result 2 `20261229T170213Z-1823028`, tested `fc35aa77778c0347c009d92de4bd750593b234de` | OPEN / DRAFT / NOT ACCEPTED / FROZEN |
 
-Fresh read-only comparisons were taken against current main `f7454ab27ffc64a8fb5df38adc26d49a92df4c24` on 30 December 2026. W1 is 318 ahead / 18 behind; W2 is 172 ahead / 17 behind. Both worker branches remain diverged and behind main; **do not sync them during the freeze**. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
+Fresh read-only comparisons were taken against main snapshot `f7454ab27ffc64a8fb5df38adc26d49a92df4c24` immediately before this ledger-only documentation update. W1 was 318 ahead / 18 behind; W2 was 172 ahead / 17 behind on that fixed audit baseline. The counts below are tied to that snapshot, not a claim that worker branches were re-compared after documentation-only main updates. Both worker branches remain diverged; **do not sync them during the freeze**. W1 remains based on `3de94755...`; W2 most recently merged main `ef345ed7...`. W2's `5bb51248...` merge commit is the last ref movement and is explicitly preserved.
 
 ### W1 evidence boundary
 
@@ -68,11 +68,11 @@ These three closures only remove stale PRs from the active review queue. No unme
 
 ### Verified remote branch inventory — 30 December 2026
 
-Current `main` HEAD is `f7454ab27ffc64a8fb5df38adc26d49a92df4c24`. The live repository has **17 remote branches**: 1 W1, 12 W2, 2 legacy documentation refs, `main`, and `vm-results`.
+The branch-comparison audit baseline was main snapshot `f7454ab27ffc64a8fb5df38adc26d49a92df4c24`, taken immediately before this documentation-only ledger update. The live repository has **17 remote branches**: 1 W1, 12 W2, 2 legacy documentation refs, `main`, and `vm-results`.
 
-| Branch | Current head | Compare to current main | Disposition |
+| Branch | Current head at audit | Compare to audit baseline `f7454ab...` | Disposition |
 |---|---|---:|---|
-| `main` | `f7454ab27ffc64a8fb5df38adc26d49a92df4c24` | baseline | Canonical source of truth. |
+| `main` | Audit baseline `f7454ab27ffc64a8fb5df38adc26d49a92df4c24` | baseline | Canonical source of truth; subsequent main changes in this cleanup are documentation-only. |
 | `vm-results` | `b30fab8a266888647e016ae6bd24aecb393d67b2` | report-only | Preserve both report files and history; no worker may read the other worker's report. |
 | `w1/early-warning-actionability-scorecard-20261228` | `4c01e8121a238043e698bdc23310b196b291907a` | 318 ahead / 18 behind | PR #521 OPEN / DRAFT / NOT ACCEPTED / FROZEN. Unique code, tests and reports; preserve. |
 | `w2/bidirectional-surge-event-observations-20261225` | `88ad8a77ec6d7faa7cb3a38039c25eb4e85c4051` | 20 ahead / 118 behind | Issue #377 is closed; no current PR is associated with this branch head. Unique source/test changes; preserve. |
