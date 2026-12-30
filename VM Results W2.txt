@@ -6370,3 +6370,314 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20261230T170107Z-27078
+UTC_TIMESTAMP=2026-12-30T17:01:07Z
+REPORT_WORKER=W2
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228
+INVOCATION_MAIN_SHA=5983c2c23115a816efbf48e306c6a85da7785dea
+PRECHECK_STATUS=PASS
+PUBLISHER_PRECHECK_STAGE_ACTIVE_BRANCH=PASS
+PUBLISHER_PRECHECK_STAGE_LOCAL_HEAD=PASS:b0d86d26f020fcb57d06a787fc1bb21550f42283
+PUBLISHER_PRECHECK_STAGE_TRACKED_WORKTREE=PASS
+PUBLISHER_PRECHECK_STAGE_REMOTE_MAIN_REF=PASS:5983c2c23115a816efbf48e306c6a85da7785dea
+PUBLISHER_PRECHECK_STAGE_REMOTE_WORKER_REF=PASS:b0d86d26f020fcb57d06a787fc1bb21550f42283
+PUBLISHER_PRECHECK_STAGE_BASH_N_RUN_TESTS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_VM_TEST=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER=PASS
+PUBLISHER_PRECHECK_STAGE_BASH_N_PUBLISHER_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_FAIL_CLOSED_HARNESS=PASS
+PUBLISHER_PRECHECK_STAGE_PUBLISHER_HARNESS=PASS
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=FAIL
+BRANCH=main
+EXPECTED_SHA=5983c2c23115a816efbf48e306c6a85da7785dea
+ACTUAL_SHA=5983c2c23115a816efbf48e306c6a85da7785dea
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=1
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=3
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_SCORECARD_RUFF=SKIP
+STAGE_SCORECARD_RUFF_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_SCORECARD_PYTEST=SKIP
+STAGE_SCORECARD_PYTEST_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:1
+STAGE_RUNNER_FAIL_CLOSED_REGRESSION=PASS
+STAGE_SCORECARD_RUFF=SKIP
+STAGE_SCORECARD_RUFF_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_SCORECARD_PYTEST=SKIP
+STAGE_SCORECARD_PYTEST_DETAIL=scorecard_files_not_present_on_this_ref
+STAGE_QUOTE_PILOT_RUFF=PASS
+STAGE_QUOTE_PILOT_PYTEST=PASS
+DIAGNOSTICS_BEGIN
+src/crypto_trader/exchanges/binance/spot.py:630: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:634: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:638: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:642: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:646: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:650: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:654: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:659: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:665: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:670: error: Argument 1 to "_required_nonnegative_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:678: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:683: error: Argument 1 to "_required_positive_integer_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:688: error: Argument 1 to "_required_positive_filter_value" of "BinanceSpotAdapter" has incompatible type "Mapping[str, Any]"; expected "dict[str, Any]"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1144: error: Item "None" of "SymbolRules | None" has no attribute "maximum_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1145: error: Item "None" of "SymbolRules | None" has no attribute "maximum_exchange_open_orders"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1146: error: Item "None" of "SymbolRules | None" has no attribute "maximum_position"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1165: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1166: error: Item "None" of "SymbolRules | None" has no attribute "percent_price_bid_multiplier_up"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1169: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1170: error: Item "None" of "SymbolRules | None" has no attribute "minimum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1172: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1173: error: Item "None" of "SymbolRules | None" has no attribute "maximum_notional_applies_to_market"  [union-attr]
+src/crypto_trader/exchanges/binance/spot.py:1179: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1187: error: Argument 2 to "_get_percent_price_reference_evidence" of "BinanceSpotAdapter" has incompatible type "SymbolRules | None"; expected "SymbolRules"  [arg-type]
+src/crypto_trader/exchanges/binance/spot.py:1232: error: Item "None" of "SymbolRules | None" has no attribute "validate_order"  [union-attr]
+src/crypto_trader/q_t_onset_observability.py:654: error: Name "_ONE" is not defined  [name-defined]
+src/crypto_trader/trading_execution.py:2257: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/trading_execution.py:2283: error: Argument 1 to "int" has incompatible type "int | None"; expected "str | Buffer | SupportsInt | SupportsIndex | SupportsTrunc"  [arg-type]
+src/crypto_trader/surge_evaluation.py:2545: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2545: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for >= ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Left operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:2549: error: Unsupported operand types for < ("datetime" and "None")  [operator]
+src/crypto_trader/surge_evaluation.py:2549: note: Right operand is of type "datetime | None"
+src/crypto_trader/surge_evaluation.py:3200: error: Item "None" of "SurgeOrderExecution | None" has no attribute "average_unit_value"  [union-attr]
+src/crypto_trader/surge_evaluation.py:3270: error: Incompatible types in assignment (expression has type "str", variable has type "Literal['early_warning', 'ambiguous_timing', 'late_timing', 'alert_only'] | None")  [assignment]
+src/crypto_trader/early_warning_threshold.py:695: error: Name "_duration_seconds" is not defined  [name-defined]
+src/crypto_trader/early_warning_threshold.py:700: error: Name "_duration_seconds" is not defined  [name-defined]
+src/crypto_trader/early_warning_threshold.py:994: error: Unexpected keyword argument "naive_breakout_detected_early_event_count" for "ThresholdMetrics"  [call-arg]
+src/crypto_trader/early_warning_threshold.py:994: error: Unexpected keyword argument "naive_breakout_false_alert_episode_count" for "ThresholdMetrics"; did you mean "naive_breakout_episode_count" or "false_alert_episode_count"?  [call-arg]
+src/crypto_trader/q_t_probability_calibration.py:286: error: Incompatible types in assignment (expression has type "set[date]", variable has type "tuple[date, ...]")  [assignment]
+src/crypto_trader/q_t_probability_calibration.py:290: error: Unsupported left operand type for & ("tuple[date, ...]")  [operator]
+tests/test_early_warning_threshold.py:230: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:255: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:276: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:297: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:322: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:344: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:370: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:398: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:420: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:451: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:485: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:522: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:559: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:583: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:622: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:672: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:713: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:727: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:740: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:757: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:774: 
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+E       AssertionError: assert (Decimal('0.09883051079980369') * Decimal('48')) == Decimal('4.743864518390577')
+E        +  where Decimal('48') = Decimal('48')
+E        +  and   Decimal('4.743864518390577') = Decimal('4.743864518390577')
+tests/test_early_warning_threshold.py:812: AssertionError
+tests/test_early_warning_threshold.py:842: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:861: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:878: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:899: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:910: 
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+E           TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:921: TypeError
+tests/test_early_warning_threshold.py:955: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+tests/test_early_warning_threshold.py:84: in _row
+E               ValueError: target_touch_at cannot stand in for a missing interval lower bound.
+src/crypto_trader/early_warning_threshold.py:185: ValueError
+tests/test_early_warning_threshold.py:969: 
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:980: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:996: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:1008: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:1017: 
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:1030: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+tests/test_early_warning_threshold.py:105: TypeError
+tests/test_early_warning_threshold.py:1070: 
+tests/test_early_warning_threshold.py:162: in make_partition_rows
+E       TypeError: EntryQualityEvidence.__init__() missing 3 required positional arguments: 'entry_fill_available_at', 'entry_unit_value', and 'maximum_entry_unit_cost'
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+FAILED tests/test_early_warning_threshold.py::test_early_probability_is_the_selected_score_not_any_surge_probability
+FAILED tests/test_early_warning_threshold.py::test_threshold_feasibility_uses_episode_budget_and_selects_highest_recall
+FAILED tests/test_early_warning_threshold.py::test_adjacent_rows_count_as_one_physical_episode_and_first_available_warning
+FAILED tests/test_early_warning_threshold.py::test_threshold_tie_prefers_better_entry_low_quality_before_lead_time
+FAILED tests/test_early_warning_threshold.py::test_threshold_tie_prefers_earlier_actual_forecast_availability
+FAILED tests/test_early_warning_threshold.py::test_threshold_tie_uses_after_cost_only_when_every_detected_event_is_cost_complete
+FAILED tests/test_early_warning_threshold.py::test_partial_execution_costs_cannot_win_the_after_cost_tie_break
+FAILED tests/test_early_warning_threshold.py::test_no_feasible_threshold_is_reported_without_relaxing_the_budget
+FAILED tests/test_early_warning_threshold.py::test_insufficient_complete_days_or_event_support_is_not_evaluable
+FAILED tests/test_early_warning_threshold.py::test_episode_crossing_fit_audit_or_test_boundary_is_purged
+FAILED tests/test_early_warning_threshold.py::test_validation_and_test_scores_cannot_change_calibration_fit_selection
+FAILED tests/test_early_warning_threshold.py::test_validation_audit_applies_the_frozen_threshold_without_retuning
+FAILED tests/test_early_warning_threshold.py::test_forecast_available_at_or_after_target_never_receives_early_credit
+FAILED tests/test_early_warning_threshold.py::test_warning_inside_or_at_target_interval_is_not_definitely_early
+FAILED tests/test_early_warning_threshold.py::test_actionable_entry_requires_complete_filled_entry_before_target_and_eq_below_one_third
+FAILED tests/test_early_warning_threshold.py::test_tau_boundary_censored_episode_is_not_counted_as_miss_or_false_alert
+FAILED tests/test_early_warning_threshold.py::test_entry_quality_evidence_rejects_fill_before_forecast_availability
+FAILED tests/test_early_warning_threshold.py::test_exact_legacy_cutoff_is_not_admitted_to_the_early_threshold_grid
+FAILED tests/test_early_warning_threshold.py::test_horizon_and_tau_variants_are_never_pooled
+FAILED tests/test_early_warning_threshold.py::test_utc_day_cannot_be_shared_between_validation_and_test_partitions
+FAILED tests/test_early_warning_threshold.py::test_forecast_availability_cannot_precede_feature_availability
+FAILED tests/test_early_warning_threshold.py::test_exact_small_sample_poisson_false_alert_upper_bounds
+FAILED tests/test_early_warning_threshold.py::test_selection_and_audit_expose_caller_attested_and_provisional_provenance
+FAILED tests/test_early_warning_threshold.py::test_audit_rejects_missing_and_mutated_validation_rows
+FAILED tests/test_early_warning_threshold.py::test_audit_rejects_changed_manifest_ids_and_complete_day_set
+FAILED tests/test_early_warning_threshold.py::test_row_ids_must_be_globally_unique_across_partitions
+FAILED tests/test_early_warning_threshold.py::test_calibration_attestation_identifier_cannot_be_empty
+FAILED tests/test_early_warning_threshold.py::test_entry_eq_requires_complete_typed_fill_fee_and_matching_replay_evidence
+FAILED tests/test_early_warning_threshold.py::test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates
+FAILED tests/test_early_warning_threshold.py::test_naive_breakout_before_feature_availability_is_rejected
+FAILED tests/test_early_warning_threshold.py::test_naive_breakout_is_descriptive_not_an_early_timing_claim
+FAILED tests/test_early_warning_threshold.py::test_naive_breakout_uses_the_same_strict_pre_target_tau_window
+FAILED tests/test_early_warning_threshold.py::test_cutoff_grid_rejects_values_outside_frozen_hundredth_steps
+FAILED tests/test_early_warning_threshold.py::test_no_event_cannot_carry_a_late_target_touch
+FAILED tests/test_early_warning_threshold.py::test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator
+FAILED tests/test_early_warning_threshold.py::test_episode_starting_on_incomplete_day_is_excluded_even_if_later_rows_are_complete
+FAILED tests/test_early_warning_threshold.py::test_selection_requires_a_validation_audit_population
+FAILED tests/test_early_warning_threshold.py::test_complete_temporal_and_unseen_day_manifests_must_be_disjoint
+FAILED tests/test_early_warning_threshold.py::test_incomplete_row_days_cannot_be_shared_across_partitions
+FAILED tests/test_early_warning_threshold.py::test_validation_complete_days_must_follow_calibration_fit_days
+FAILED tests/test_early_warning_threshold.py::test_naive_breakout_counts_false_episodes_once_within_tau
+FAILED tests/test_q_t_alert_family.py::test_earlier_actual_availability_wins_before_later_higher_score
+FAILED tests/test_q_t_alert_family.py::test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once
+FAILED tests/test_q_t_onset_observability.py::test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_after_target_or_over_cap_is_not_actionable
+FAILED tests/test_q_t_onset_observability.py::test_all_early_event_categories_reconcile_without_merging_unknowns
+FAILED tests/test_q_t_onset_observability.py::test_support_floor_is_applied_separately_to_each_onset_type
+FAILED tests/test_q_t_onset_observability.py::test_incomplete_cohort_day_events_are_excluded_from_each_subtype_denominator
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_requires_fee_rounding_and_rounded_quantity_evidence
+FAILED tests/test_q_t_onset_observability.py::test_complete_fill_evidence_must_match_episode_h_tau_and_buy_side
+FAILED tests/test_q_t_onset_observability.py::test_insufficient_support_keeps_rates_and_distribution_not_evaluable
+FAILED tests/test_q_t_probability_calibration.py::test_duplicate_row_ids_across_blocks_are_rejected
+FAILED tests/test_q_t_probability_calibration.py::test_partition_manifest_and_raw_model_attestation_are_enforced
+FAILED tests/test_surge_evaluation.py::test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes
+FAILED tests/test_surge_evaluation.py::test_event_execution_selects_earliest_availability_not_earliest_feature_row
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_late_alert_after_target_availability
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[late_target_only-tau0-late_target_only]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[stop_first-tau1-stop_first]
+FAILED tests/test_surge_evaluation.py::test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable[no_event-tau2-no_event]
+FAILED tests/test_surge_evaluation.py::test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning
+FAILED tests/test_surge_evaluation.py::test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
+FAILED tests/test_trading_execution.py::test_missing_bid_at_protective_trigger_persists_failure_streak_and_bounds_logs
+FAILED tests/test_trading_execution.py::test_cached_quote_snapshot_can_support_multiple_partial_fill_refreshes
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[unknown-unknown]
+FAILED tests/test_trading_execution.py::test_opt_in_venue_filter_gate_rejects_unknown_or_fail_without_financial_mutation[complete-fail]
+FAILED tests/test_trading_execution.py::test_non_strict_venue_filter_failure_is_annotation_not_generic_paper_rejection
+FAILED tests/test_trading_execution.py::test_partial_fills_link_distinct_filter_evaluations_across_restart
+FAILED tests/test_trading_execution.py::test_fill_rejects_venue_filter_evaluation_older_than_its_quote
+FAILED tests/test_trading_execution.py::test_venue_filter_fidelity_environment_setting_is_explicit_and_validated
+FAILED tests/test_trading_execution.py::test_strict_venue_filter_failure_on_refresh_cancels_only_unfilled_remainder
+FAILED tests/test_trading_execution.py::test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable
+FAILED tests/test_trading_execution.py::test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_only
+FAILED tests/test_trading_execution.py::test_protective_exit_diagnostics_preserve_pre_submission_quote
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
