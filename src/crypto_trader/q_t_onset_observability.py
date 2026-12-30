@@ -19,6 +19,7 @@ from typing import Mapping
 from .q_t_labels import QTOutcomeState
 
 _ZERO = Decimal("0")
+_ONE = Decimal("1")
 _ACTIONABLE_EQ_LIMIT = Decimal(1) / Decimal(3)
 _FIVE_MINUTES = timedelta(minutes=5)
 _INTRABAR_WIDTH = _FIVE_MINUTES - timedelta(milliseconds=1)
