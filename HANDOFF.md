@@ -2,7 +2,7 @@
 
 ## Active task: #495 immutable statistical-grid closeout
 
-**Status: ACTIVE / BLOCKED on recovery of the original report artifact.** This is a read-only evidence audit of merged PR #502. The research lead explicitly directed: no new branch and no new simulation. No code, estimator, support-floor, threshold or candidate changes are authorised or needed for this closeout.
+**Status: ACTIVE / awaiting one research-lead-authorized controlled replay.** This remains a read-only evidence audit of merged PR #502; no new branch, code change, test change, estimator/support-floor/threshold/candidate change is authorized. Research lead comment `8257805212` (1 Jan 2027) authorizes exactly one run of the frozen CLI solely to reconstruct/verify the missing report bytes, subject to exact source/test blob and current-main prechecks. Capture raw stdout byte-for-byte and stderr separately; validate the digest and all structural/metric checks; stop after this run on any mismatch.
 
 ## Completed prerequisite: #519 / #514
 
@@ -51,3 +51,14 @@ The six predeclared draw sensitivities are Poisson, Gamma-Poisson, negative-bino
 Recovery search was extended to the connected file library. No title match for a 495 full-grid JSON surfaced. The late-December library listing (JSON/TXT/CSV) returned 12 files; the largest was 339,198 bytes, not the expected 822,245-byte original. The two archived VM captures do not contain the full-grid marker, digest or raw scenario output. The source/test identity and aggregate note remain consistent, but the original report is still unavailable.
 
 **Disposition unchanged:** #495 OPEN / NOT ACCEPTED; no replay or new branch; request the original output or await separate research-lead authorization. EWT/Fano PROVISIONAL, arbitrary dependence/unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
+
+
+## Controlled replay authorization — next owner action
+
+Research lead decision: [issue comment 8257805212](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8257805212) authorizes exactly one reproduction. Use the existing clean detached checkout `$HOME/GitHubTraderBot-w1-487` at current main (the last owner-confirmed state was detached at `37772ed0b24a2d8ea78f798060ffea86f890c25`). Before execution, fetch origin/main and require HEAD equals origin/main, clean worktree, exact source/test blobs, and imported Python module path resolves to the checked-out source. The invocation must be exactly:
+
+```bash
+python -m crypto_trader.false_alert_bound_stress --full-grid --replications 250 --bootstrap-draws 2000 --seed 49520261227 --draw-sensitivity
+```
+
+Redirect stdout directly to a raw `.json` file and stderr to a separate log. Do not pipe or post-process stdout. Save Python version, main SHA, source/test blob IDs, exit code, byte count and SHA-256. Validate 220 report rows × 250 replications, 55,000 total, all six paired sensitivity records, 37 under-covered Wilson intervals and the adverse symbol/cohort case. Compare to 822,245 bytes and SHA-256 `0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7`. The one-run contract prohibits retry, tuning or code changes on mismatch. Keep the raw file for attachment and research-lead review.
