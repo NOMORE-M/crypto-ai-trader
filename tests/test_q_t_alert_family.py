@@ -8,11 +8,11 @@ import pytest
 
 from crypto_trader.early_warning_threshold import EarlyWarningScoreRow, EntryQualityEvidence
 from crypto_trader.q_t_alert_family import (
-    FamilyThresholdMetrics,
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
-    QTEarlyAlertFamilyAudit,
     DEFAULT_ENABLED_CELLS,
+    FamilyThresholdMetrics,
+    QTEarlyAlertFamilyAudit,
     QTEarlyAlertFamilySelection,
     audit_q_t_alert_family_policy,
     select_q_t_alert_family_policy,
