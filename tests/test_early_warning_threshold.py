@@ -608,8 +608,19 @@ def test_warning_inside_or_at_target_interval_is_not_definitely_early() -> None:
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     first_event = [row for row in fit_rows if row.q_episode_id == "fit-early-000"]
     lower = first_event[0].target_touch_lower_bound_at
-    upper = first_event[0].target_touch_upper_bound_at
-    assert lower is not None and upper is not None
+    assert lower is not None
+    upper = lower + timedelta(seconds=20)
+    fit_rows = tuple(
+        replace(
+            row,
+            target_touch_at=upper,
+            target_touch_upper_bound_at=upper,
+            entry_quality_evidence=None,
+        )
+        if row.q_episode_id == "fit-early-000"
+        else row
+        for row in fit_rows
+    )
     for available_at, expected in (
         (lower, "AMBIGUOUS"),
         (lower + timedelta(seconds=10), "AMBIGUOUS"),
@@ -694,7 +705,11 @@ def test_actionable_entry_requires_complete_filled_entry_before_target_and_eq_be
 
 def test_tau_boundary_censored_episode_is_not_counted_as_miss_or_false_alert() -> None:
     days = complete_days()
-    fit_rows = list(make_partition_rows("calibration_fit", "fit", days))
+    fit_rows = list(
+        make_partition_rows(
+            "calibration_fit", "fit", days, false_score="0.60"
+        )
+    )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     episode_rows = [
         row for row in fit_rows if row.q_episode_id == "fit-early-000"
@@ -766,7 +781,12 @@ def test_horizon_and_tau_variants_are_never_pooled() -> None:
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     mixed = (
         *fit_rows,
-        replace(fit_rows[0], row_id="other-horizon-row", horizon="30m"),
+        replace(
+            fit_rows[0],
+            row_id="other-horizon-row",
+            horizon="30m",
+            entry_quality_evidence=None,
+        ),
     )
     with pytest.raises(ValueError, match="one exact"):
         select(
@@ -1072,7 +1092,7 @@ def test_rows_on_incomplete_days_cannot_supply_alerts_or_naive_comparator() -> N
         "calibration_fit", "fit", days, false_count=0
     )
     first = fit_rows[0]
-    incomplete_day = date(2026, 4, 1)
+    incomplete_day = date(2026, 8, 10)
     late_row = replace(
         first,
         row_id="fit-early-000-incomplete-day",
