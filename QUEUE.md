@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | Project-wide quality repair and synthetic early-warning/actionability scorecard | `w1/early-warning-actionability-scorecard-20261228` | [#521](https://github.com/NOMORE-M/crypto-ai-trader/pull/521) | ACTIVE / NOT ACCEPTED |
-| Research lead | Repository efficiency/control-plane refactor; resolve policy conflict before disposition | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | VALIDATING / NOT MERGE-READY |
+| Sole implementation worker | Take over Q_t evaluator/collection fixes; reconcile existing branch with newly merged main, repair defects and complete exact-head validation | `w2/qt-evaluator-post-collection-fixes-20261228` | [#519](https://github.com/NOMORE-M/crypto-ai-trader/pull/519) | ACTIVE / DRAFT / NOT ACCEPTED; branch is 176 ahead / 26 behind main |
+| Research lead | Repository efficiency/control-plane refactor; resolve policy conflict and complete worker-identity-ref cleanup | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | BLOCKED / NOT MERGE-READY; 17 ahead / 1 behind main; hosted CI passed, VMware NOT RUN; workflow-policy conflict unresolved |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -15,12 +15,24 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Order | Task | Branch | PR / issue | Activation condition |
 |---:|---|---|---|---|
-| 1 | Finish current scorecard and project-wide quality repair; exact-head VM evidence | `w1/early-warning-actionability-scorecard-20261228` | #521 / #487 | ACTIVE now |
-| 2 | Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main | `w2/qt-evaluator-post-collection-fixes-20261228` | #519 / #514 | Only after #521 reaches DONE or explicit retirement |
+| 1 | Finish scorecard and project-wide quality repair; exact-head VM evidence | `w1/early-warning-actionability-scorecard-20261228` | #521 / #487 | DONE — squash-merged as `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; post-merge VMware run `20261231T053554Z-69760` passed all stages and all branches; W1 report published |
+| 2 | Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main | `w2/qt-evaluator-post-collection-fixes-20261228` | #519 / #514 | ACTIVE — current main `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; branch head `c4c445296fbc9db1c3810335a4a372623d41bf07`; compare 176 ahead / 26 behind; safely sync before edits/validation; no force-push |
 | 3 | Complete exact statistical-grid closeout of merged #502; verify immutable artifacts, seed, 220×250 grid, sensitivities, digest and all undercoverage cases; no new simulation or estimator tuning | Existing #519 branch / research closeout packet | #495 | After #519 acceptance; retain EWT/Fano PROVISIONAL and B=0.1 |
 | 4 | Resume partial-LONG-BUY protection recovery only after #495; preserve durable intent, exact inventory, fail-closed UNKNOWN and trusted reduce-only SELL invariants | `w2/partial-entry-protection-recovery-order-20261228` | #510 / #507 | PARKED until #495 disposition and explicit research-lead release |
 | 5 | Complete immutable trial ledger and validation firewall; record every hypothesis including failed/null/synthetic-only trials; only completed paired eligible candidates may use selection partition | `w2/trial-ledger-validation-firewall-20261228` | #484 | After #495 and #507; no candidate comparison before acceptance |
 | 6 | Review old agent/workflow documentation; retire #327 if fully superseded by #523, otherwise preserve only unmet requirements | `docs/agents-research-lead-worker-assignments-20261223` | #327 | After #523 has a final disposition and research lead confirms any remaining scope |
+
+## Post-#521 linked-issue reconciliation
+
+PR #521 is merged and its exact tested candidate plus post-merge main both passed VMware validation. That does **not** automatically close every issue mentioned in the PR.
+
+| Issue | Current disposition | Follow-up rule |
+|---|---|---|
+| #487 | Main scorecard/actionability deliverable merged in #521; GitHub issue remains open | Reconcile its acceptance checklist and close only if every requirement is satisfied by the merged code/evidence |
+| #486 | Synthetic buy-pressure/price-response formula, tests and research note were included in #521; empirical value remains NOT_EVALUABLE | Keep open until its remaining acceptance scope is explicitly dispositioned; any empirical comparison remains gated by #484 and eligible data/authorisation |
+| #454 | Sequential-alert stopping/re-arm design note was included in #521; no production detector or parameter selection was implemented | Keep implementation/selection follow-up gated by #484 and separate owner authorisation; do not treat the design note as detector acceptance |
+
+These are issue-level follow-ups, not permission to create duplicate PRs. Attach any future implementation to the existing cohesive PR only if that PR is still open and the scope remains within its acceptance boundary; #521 is merged, so any genuinely new code deliverable requires its own task/PR and queue entry.
 
 ## Deferred / parked
 
@@ -59,6 +71,7 @@ This is a post-queue maintenance milestone, not an active task and not permissio
 - #521 precedes #519; #519 precedes #495.
 - #495 precedes #507/#510; #507 and #495 both precede #484.
 - #523 is a research-lead-owned control-plane PR, independent of the product-code queue, but #327 disposition depends on its final outcome.
+- #487/#486/#454 remain visible as issue records after #521 merge; follow the linked-issue reconciliation table above and never assume merge alone closes all three.
 - Each task's existing issue/PR remains its single technical destination. Do not create duplicate issues, branches or PRs.
 - Exact file scope, frozen contracts, tests, exclusions and evidence requirements remain in the linked issue/PR and its current material decisions. A stale owner, stale head or stale validation report must be corrected before work resumes.
 - #94 remains OPEN / NOT ACCEPTED. No owner-data diagnostics, quote capture, archive scan, backfill, training, calibration fitting, real-data replay, held-out economic evaluation or promotion is authorised by this queue.
