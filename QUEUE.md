@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | Finalise #495 immutable statistical-grid evidence retention | No implementation branch; read-only closeout | [#495](https://github.com/NOMORE-M/crypto-ai-trader/issues/495) | ACTIVE / evidence accepted; waiting only for durable GitHub issue attachment, then close; no rerun |
-| Research lead | Repository efficiency/control-plane refactor; resolve policy conflict and complete worker-identity-ref cleanup | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | BLOCKED / NOT MERGE-READY; 17 ahead / 1 behind main; hosted CI passed, VMware NOT RUN; workflow-policy conflict unresolved |
+| Sole implementation worker | Finalise #495 immutable statistical-grid evidence retention | No implementation branch; read-only closeout | [#495](https://github.com/NOMORE-M/crypto-ai-trader/issues/495) | ACTIVE / replay and interpretation accepted; same four-file archive still needs durable GitHub issue attachment or accessible artifact URL; no rerun |
+| Research lead | Repository efficiency/control-plane refactor; resolve policy conflict and complete worker-identity-ref cleanup | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | BLOCKED / NOT MERGE-READY; head `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`, base `5983c2c23115a816efbf48e306c6a85da7785dea`, 17 ahead / 0 behind; GitHub mergeable=false; latest recorded workflow validates resolver/scope/change-record only and skips Python; VMware NOT RUN; `.github/workflows/*` edits conflict with main AGENTS.md §7 |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -16,7 +16,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | Order | Task | Branch | PR / issue | Activation condition |
 |---:|---|---|---|---|
 | 1 | Finish scorecard and project-wide quality repair; exact-head VM evidence | `w1/early-warning-actionability-scorecard-20261228` | #521 / #487 | DONE — squash-merged as `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; post-merge VMware run `20261231T053554Z-69760` passed all stages and all branches; W1 report published |
-| 2 | Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main | `w2/qt-evaluator-post-collection-fixes-20261228` | #519 / #514 | ACTIVE — current main `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; branch head `c4c445296fbc9db1c3810335a4a372623d41bf07`; compare 176 ahead / 26 behind; safely sync before edits/validation; no force-push |
+| 2 | Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main | `w2/qt-evaluator-post-collection-fixes-20261228` | #519 / #514 | DONE — exact head `95523b85006332a1325cbaa9467198d59f434176` passed owner VMware run `20261231T145255Z-19798` against main `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; 42 dedicated Q_t label tests passed; all stages PASS / zero failures; squash-merged as `37772ed0b24a2d8ea78f7980600ffea86f890c25`; #514 closed/completed |
 | 3 | Close out merged #502 statistical-grid evidence; retain exact one-run replay and transparent duplicate-configuration accounting | No implementation branch; read-only evidence task | #495 | ACTIVE / evidence and interpretation ACCEPTED after independent archive read-back; GitHub issue attachment or durable URL is sole remaining closeout gate; once attached, close without further lead approval; #510 remains PARKED pending separate release |
 | 4 | Resume partial-LONG-BUY protection recovery only after #495; preserve durable intent, exact inventory, fail-closed UNKNOWN and trusted reduce-only SELL invariants | `w2/partial-entry-protection-recovery-order-20261228` | #510 / #507 | PARKED until #495 disposition and explicit research-lead release |
 | 5 | Complete immutable trial ledger and validation firewall; record every hypothesis including failed/null/synthetic-only trials; only completed paired eligible candidates may use selection partition | `w2/trial-ledger-validation-firewall-20261228` | #484 | After #495 and #507; no candidate comparison before acceptance |
@@ -68,7 +68,7 @@ This is a post-queue maintenance milestone, not an active task and not permissio
 
 ## Dependencies and acceptance
 
-- #521 precedes #519; #519 precedes #495.
+- #521 and #519 are DONE/merged in order; #519 precedes #495. Current main is `37772ed0b24a2d8ea78f7980600ffea86f890c25`.
 - #495 precedes #507/#510; #507 and #495 both precede #484.
 - #523 is a research-lead-owned control-plane PR, independent of the product-code queue, but #327 disposition depends on its final outcome.
 - #487/#486/#454 remain visible as issue records after #521 merge; follow the linked-issue reconciliation table above and never assume merge alone closes all three.
