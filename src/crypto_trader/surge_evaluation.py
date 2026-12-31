@@ -772,7 +772,9 @@ class SurgeEventExecutionResult:
     first_warning_feature_as_of: datetime | None
     first_alert_available_at: datetime | None
     execution_signal_available_at: datetime | None
-    selected_alert_kind: Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None
+    selected_alert_kind: (
+        Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None
+    )
     target_time_lower_bound: datetime | None
     target_time_upper_bound: datetime | None
     warning_timing_certainty: Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"]
@@ -2101,7 +2103,13 @@ def _collect_q_episodes_for_series(
                 if future is None:
                     censored_reason = reason or "incomplete_forward_horizon"
                     break
-                _state, _target_lower, _target_upper, finalised_at, _exclusion = _conditional_outcome_details(
+                (
+                    _state,
+                    _target_lower,
+                    _target_upper,
+                    finalised_at,
+                    _exclusion,
+                ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, config
                 )
                 if latest_finalisation is None or finalised_at > latest_finalisation:
@@ -2244,7 +2252,13 @@ def build_surge_conditional_cohort(
                 if future is None:
                     exclusions[reason or "incomplete_forward_horizon"] += 1
                     continue
-                outcome_state, target_lower, target_upper, finalised_at, outcome_exclusion = _conditional_outcome_details(
+                (
+                    outcome_state,
+                    target_lower,
+                    target_upper,
+                    finalised_at,
+                    outcome_exclusion,
+                ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, selected_config
                 )
                 if outcome_exclusion is not None:
@@ -3268,7 +3282,9 @@ def _build_surge_event_execution_result(
     execution_signal_at = (
         point.forecast_available_at if point is not None else None
     )
-    alert_kind: Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None = None
+    alert_kind: (
+        Literal["early_warning", "ambiguous_timing", "late_timing", "alert_only"] | None
+    ) = None
     if point is not None:
         if event.first_warning_available_at is not None:
             alert_kind = "early_warning"
