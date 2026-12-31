@@ -26,15 +26,15 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 ## Current task and serial queue
 
-The sole global queue is `ai/team:QUEUE.md`; current technical acceptance is in the active PR. `STATE.json` contains the exact active/queued branch pointers, and `HANDOFF.md` is the short resume note. Do not duplicate the queue in this profile.
+The sole global queue is `ai/team:QUEUE.md`; current technical acceptance is in the active issue/PR. `STATE.json` contains the exact active/queued task pointers, and `HANDOFF.md` is the short resume note. Do not duplicate the shared queue here.
 
-Current active task is PR #519 / issue #514 on `w2/qt-evaluator-post-collection-fixes-20261228`, tracked by `STATE.json`. PR #521 is DONE and merged. Continue this task through exact-head VMware validation and its final PR disposition before advancing to queued #495. There is exactly one active implementation branch and one interactive worktree.
+Current active task is issue **#495**, the immutable post-merge statistical-grid audit for already-merged PR #502. The prerequisite PR #519 / issue #514 is DONE: PR #519 was squash-merged at `37772ed0b24a2d8ea78f7980600ffea86f890c25`, main points to that commit, and issue #514 is closed. #495 is an artifact-only review; the research lead explicitly directed no new branch and no new simulation. Do not create either. The raw original full-grid JSON is currently missing from repository and VM-results evidence, so #495 remains OPEN / NOT ACCEPTED pending recovery of that exact artifact or a separate lead decision.
 
 ## Routine authority
 
 You own reproduction, implementation, tests, branch sync, commits, PR discussion, normal conflicts, VMware validation, exact-head acceptance, your own merge and cleanup. Inspect the whole project and fix defects across either former lane when the active task/queue authorises that work.
 
-Escalate product/forecast/label semantics, changes to frozen money/risk behaviour, live authorization, data correctness uncertainty, security/privacy, private owner data, destructive operations or a conflict in shared policy ownership. Do not escalate routine cross-lane engineering defects; there is no other implementation worker.
+Escalate product/forecast/label semantics, changes to frozen money/risk behaviour, live authorization, data correctness uncertainty, security/privacy, private owner data, destructive operations or a conflict in shared policy ownership. Do not escalate routine engineering defects; there is no other implementation worker.
 
 ## Non-negotiable rules
 
