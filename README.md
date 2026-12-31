@@ -93,20 +93,16 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Programme status — project-wide quality repair
+## Programme status — single implementation worker
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 owns #521 then reopened #327, sequentially. W2 owns #519 then reopened #335 and #359, sequentially. #510 remains parked by default. Workers may run Ruff, strict mypy, full pytest and shell regressions over the existing SSH connection; no reliance on hosted GitHub Actions.
-- **W1 #487 / PR #521:** OPEN / DRAFT / active project-wide repair in W1 source/test lane. Worker also owns extending the standard runner's Ruff stage to `ruff check .`.
-- **W1 PR #327:** REOPENED / OPEN / UNMERGED. Documentation reconciliation follows #521. Rebase against current main and preserve current AGENTS policy; do not restore stale historical rules.
-- **W2 #514 / PR #519:** OPEN / DRAFT / active project-wide repair in W2 source/test lane.
-- **W2 PR #335:** REOPENED / OPEN / UNMERGED. Behavior-preserving historical-label extraction follows #519; preserve schema, labels and legacy imports.
-- **W2 PR #359:** REOPENED / OPEN / UNMERGED. LONG-only order construction cleanup follows #335; preserve legacy historical SHORT readers.
-- **PR #510:** OPEN / DRAFT / PARKED unless the failure inventory proves a project-blocking defect within its scope and the lead releases it.
-- **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). The three reopened PRs retain their exact original head commits; re-opening is not merge approval. Each requires normal sync/rebase and fresh exact-head VMware validation.
-- **Open non-PR issues:** 11 after housekeeping. Nineteen queued/deferred issues were closed as `not_planned` for that cycle, not marked completed.
-- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
+- **Worker topology:** exactly one implementation worker, with one identity branch: `ai/member/worker-1`. The role owns all former W1/W2 implementation work and operates one active task/branch/worktree at a time. The optional reviewer remains read-only and is not an implementation worker.
+- **Retired identity:** former `worker-2` has been removed from the active roster. Its audit record is preserved in [the worker identity consolidation record](archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md). Its old remote identity ref `ai/member/worker-2` is slated for deletion; do not recreate it. Legacy `w2/*` task refs are not worker identities and remain preserved for existing PRs.
+- **Active task:** #521 / `w1/early-warning-actionability-scorecard-20261228` is OPEN / DRAFT / NOT ACCEPTED. Current head recorded by worker-1 is `3219f831efa66befcaf997abad60db3bcfb2e9b2`; the available VM report tested an older SHA and is stale. Sync safely with current main and obtain exact-head VMware evidence before acceptance.
+- **Next serial task:** #519 / `w2/qt-evaluator-post-collection-fixes-20261228` is queued behind #521. It is owned by worker-1, not by a separate W2 worker.
+- **Further work:** #327 disposition follows the control-plane PR #523; #335 and #359 remain deferred; #510 remains parked unless explicitly released under the queue's rules.
+- **Acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, shell regressions and exact-head VMware evidence remain required. Hosted CI is not an acceptance substitute.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
-- **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
+- **Canonical coordination:** [TEAM.md](TEAM.md), [TEAM.json](TEAM.json), [POLICY.md](POLICY.md), [QUEUE.md](QUEUE.md), [AGENTS.md](AGENTS.md), and [VM validation](docs/coordination/VM_VALIDATION.md).
 <!-- /PROGRAMME-STATUS -->
