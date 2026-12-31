@@ -53,7 +53,7 @@ Recovery search was extended to the connected file library. No title match for a
 
 ## Controlled replay authorization — superseded by completed run
 
-Research lead decision: [issue comment 8257805212](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8257805212) authorizes exactly one reproduction. Use the existing clean detached checkout `$HOME/GitHubTraderBot-w1-487` at current main (the last owner-confirmed state was detached at `37772ed0b24a2d8ea78f798060ffea86f890c25`). Before execution, fetch origin/main and require HEAD equals origin/main, clean worktree, exact source/test blobs, and imported Python module path resolves to the checked-out source. The invocation must be exactly:
+Research lead decision: [issue comment 8257805212](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8257805212) authorizes exactly one reproduction. Use the existing clean detached checkout `$HOME/GitHubTraderBot-w1-487` at current main (the last owner-confirmed state was detached at `37772ed0b24a2d8ea78f7980600ffea86f890c25`). Before execution, fetch origin/main and require HEAD equals origin/main, clean worktree, exact source/test blobs, and imported Python module path resolves to the checked-out source. The invocation must be exactly:
 
 ```bash
 python -m crypto_trader.false_alert_bound_stress --full-grid --replications 250 --bootstrap-draws 2000 --seed 49520261227 --draw-sensitivity
@@ -69,7 +69,7 @@ Research-lead authorization: issue comment [8257805212](https://github.com/NOMOR
 | Check | Result |
 |---|---|
 | Precheck | PASS; clean detached checkout, HEAD = origin/main |
-| Main SHA | `37772ed0b24a2d8ea78f798060ffea86f890c25` |
+| Main SHA | `37772ed0b24a2d8ea78f7980600ffea86f890c25` |
 | Source / test blobs | `8a0984d1ad0d9ce93ba7f0a61d944c1a94b17550` / `328012041a5604a495f18efc43ac17ea58d0fb64` |
 | Python | 3.12.3 |
 | CLI exit | 0 |
@@ -97,4 +97,4 @@ The raw JSON has not yet been attached to the issue/chat for independent byte-le
 
 Research lead [accepted the one-run reconstruction](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260001705). Required wording: **220 seeded report rows / 219 unique parameter configurations**; one Poisson / 20-week / 0.12/day / perfect-positive-overlap configuration occurs twice under different row-index seeds. Retain both raw rows. The pooled 95.04% is descriptive over report rows only, not a 220-unique-configuration average and not a robust-coverage guarantee.
 
-The issue-record correction is [comment 8260048308](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260048308). Remaining action: attach or link the owner's 822,245-byte `full-grid.stdout.json`, `metadata.txt` and `validation.txt` from `/home/b/crypto-ai-trader-495-replay.zMIOEg/` (stderr log can accompany them). These files are not available in this ChatGPT runtime, so no attachment has been made here. Until the artifact is retained on the issue, #495 stays OPEN / NOT ACCEPTED. #510 remains PARKED; no queue advance or further replay is authorized. EWT/Fano PROVISIONAL; arbitrary dependence / unsupported cohorts NOT_EVALUABLE; B=0.1/day unchanged.
+The reporting correction is recorded in [issue comment 8260048308](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260048308), and the supplied archive has now been independently inspected; results are in [comment 8260292796](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260292796). The archive was uploaded to this ChatGPT conversation, not directly to GitHub. Its raw JSON is 822,245 bytes with SHA-256 `0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7`; archive SHA-256 is `0954c0eec335a71843f17e9e572f94c90b2477f9dd1c7cf5050b101b2b01b3ac`. Independent parse confirms 220 report rows × 250 reps = 55,000, 219 unique parameter configurations / 220 distinct row seeds, 52,885 evaluable, 2,115 NOT_EVALUABLE, 50,262 covered, all 37 under-covered rows, and six paired sensitivity sets with EWT metrics matching at six decimals. Metadata's full current-main SHA is `37772ed0b24a2d8ea78f7980600ffea86f890c25`; GitHub resolves it and the source/test blobs at that commit match the frozen pins. The prior checkpoint SHA was missing one zero; the metadata SHA is correct. Remaining action: attach this same archive to GitHub issue #495 using the GitHub UI or supply a durable accessible artifact URL. It is not added to `vm-results`, whose root is restricted to two worker report files. Until GitHub-side artifact retention is complete, #495 stays OPEN / NOT ACCEPTED. #510 remains PARKED; no queue advance or further replay is authorized. EWT/Fano PROVISIONAL; arbitrary dependence / unsupported cohorts NOT_EVALUABLE; B=0.1/day unchanged.
