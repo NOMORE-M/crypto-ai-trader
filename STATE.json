@@ -9,8 +9,8 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "83a7eb058838f38d11fc3e70504e113e6afc5d26",
-  "head_sha_note": "PR #521 head verified at 83a7eb058838f38d11fc3e70504e113e6afc5d26; main 5983c2c23115a816efbf48e306c6a85da7785dea (377 ahead / 0 behind). Test-only candidate repairs threshold tie fixture and applies the 70-day/10-week/20-event/five-event-week support fixture only to the complete-fill EQ tests; prior accidental edit to the censored-outcome test was restored in the latest commit. CI run 52888445278 for this exact head is queued. No local execution or exact-head VMware evidence; last W1 VMware report tested stale bc67de93a55ddb1e1ce40f287b2a254ddcbf339b. Task remains ACTIVE / NOT ACCEPTED; PR OPEN / DRAFT; do not merge or advance.",
+  "active_head_sha": "2d47842fee94c02c4c4eda0acb0c11f1cc0a50de",
+  "head_sha_note": "Remote PR #521 head verified at 2d47842fee94c02c4c4eda0acb0c11f1cc0a50de; main is 5983c2c23115a816efbf48e306c6a85da7785dea (378 ahead / 0 behind). Test-only repairs adjust the missing-EQ tie fixture and apply frozen support data only to complete-fill EQ distribution tests. A further runner-validation repair makes owner_quality_validation.sh use the candidate fail-closed runner for main through VM_MAIN_RUNNER_OVERRIDE, ensuring baseline and candidate run the same ruff check ./strict-mypy/full-pytest/shell gates; its shell harness asserts this. CI run 52888708091 for this exact head is in progress, with change-history job successful. No repository worktree/SSH shell is exposed here, and latest VMware report remains stale. Task ACTIVE / NOT ACCEPTED; PR OPEN / DRAFT; do not merge or advance.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
