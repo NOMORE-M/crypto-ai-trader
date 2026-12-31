@@ -17,7 +17,7 @@
     {
       "id": "research-lead",
       "display_name": "Research Lead",
-      "role": "System architecture, planning, task routing and cross-worker decisions",
+      "role": "System architecture, planning, task routing and cross-area coordination",
       "identity_branch": "ai/member/research-lead",
       "member_file": "MEMBER.md",
       "state_file": "STATE.json",
@@ -69,5 +69,5 @@
     "BLOCKED",
     "DONE"
   ],
-  "note": "There is exactly one implementation worker. Legacy w1/* and w2/* refs both resolve to worker-1. The retired worker-2 identity branch is retained for history only and is not an active member. Role identities are project assignments inferred from Git refs, not cryptographic model/session authentication."
+  "note": "There is exactly one implementation worker and one implementation-worker identity branch: ai/member/worker-1. Legacy w1/* and w2/* task refs both resolve to worker-1 and are worked strictly sequentially. Former worker-2 is retired; its remote identity ref is slated for deletion, and its audit record is preserved in archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md. Role identities are project assignments inferred from Git refs, not cryptographic model/session authentication."
 }
