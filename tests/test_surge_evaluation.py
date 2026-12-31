@@ -15,11 +15,11 @@ from crypto_trader.ai_prediction_decision import (
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
-    FourStateSurgeProbabilities,
     QT_EARLY_FORECAST_SCHEMA_ID,
     QT_EARLY_FORECAST_SCHEMA_VERSION,
     QT_EVENT_EVALUATION_SCHEMA_ID,
     QT_EVENT_EVALUATION_SCHEMA_VERSION,
+    FourStateSurgeProbabilities,
     QTEarlyForecastObservation,
     SurgeCohortRow,
     SurgeEvaluationConfig,
