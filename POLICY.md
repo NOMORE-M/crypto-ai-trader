@@ -22,6 +22,44 @@ Avoid open-ended prompts. Work one reproducible root cause at a time.
 7. Publish validation evidence and merge only under exact-head gates.
 8. Once the task is DONE or explicitly retired, advance to the next queue item without another prompt.
 
+## Issue families and pull-request lifecycle
+
+Issues track requirements and acceptance; pull requests deliver cohesive, reviewable change sets. They are not one-to-one. A PR may complete multiple related issues, and an issue may contain several checklist items. Never create a PR merely because the worker has moved from one related issue number to another.
+
+### Before creating or extending a PR
+
+1. Search the existing open PRs and issues, then read the relevant queue entries and links.
+2. Identify the canonical issue for the deliverable. Prefer an existing parent/umbrella issue when one already tracks the workstream; otherwise use the existing primary issue. Do not create a duplicate issue just to give a PR something to link to.
+3. Decide whether the new requirement is part of the same cohesive deliverable, or a genuinely separate change with its own acceptance and release boundary.
+4. Record the decision in the existing PR and queue. The worker's active task remains one branch and one PR at a time.
+
+### Keep related work together
+
+- If the existing PR is still open and the follow-on issue is within the same outcome, code path, contract and acceptance boundary, add the implementation, tests and documentation to that same branch and PR. Reference the additional issue in the PR body and update its checklist/acceptance criteria. One PR can close multiple issues.
+- Use `Closes #N` / `Fixes #N` only when that issue is fully satisfied by the PR. Use `Related to #N` / `Refs #N` when it is context or a dependency but is not being completed.
+- Do not create a second PR that only says it is related to the first PR, duplicates its diff, or carries a small follow-on that belongs in the still-open PR.
+- Do not merge an open PR while known same-deliverable acceptance items remain unfinished. Either complete them in that PR, or explicitly record why they are outside scope and queue them as a separate deliverable before merging.
+
+### When a separate PR is justified
+
+A separate PR is appropriate only when at least one is true:
+- The earlier PR is already merged (merged PRs are permanent audit records and must never be reopened or amended); the new code change therefore needs a new PR.
+- The new work has a materially different acceptance boundary, owner/risk decision, release timing or rollback strategy.
+- Keeping the changes together would make review, validation or rollback materially less safe.
+
+When a separate PR is needed, link it to the canonical parent/workstream issue and the specific child issue(s), not merely to the earlier PR. Record its dependency/order in `QUEUE.md` and keep it as a named queued task until accepted or explicitly retired. Never leave a follow-up PR outside the queue.
+
+### Completion and orphan prevention
+
+Before declaring a task complete or merging:
+- Check all issues referenced by the PR and all related checklist items in the canonical issue.
+- Mark only genuinely completed issues closed; keep unfinished related items open and visibly queued.
+- Update the canonical issue with the merged PR link, completed checklist items, remaining work and next action.
+- Update `QUEUE.md` and worker-1 `STATE.json` / `HANDOFF.md` so every open follow-up has an owner, order, existing PR/branch (if one exists), and an activation condition.
+- Do not start the next task until the previous task's PR, linked issue states and queue disposition agree.
+
+The acceptance unit is the cohesive deliverable, not the number of issue IDs. A PR is not DONE merely because it merged if its linked follow-up obligations were left untracked.
+
 ## Single-worker ownership
 
 - There is one implementation worker total. It owns the former W1 and W2 code, tests, scripts, documentation and research/evaluation lanes, subject to owner safety boundaries and shared workflow ownership.
