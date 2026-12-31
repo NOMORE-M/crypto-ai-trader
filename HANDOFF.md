@@ -2,7 +2,7 @@
 
 ## Active task: #495 immutable statistical-grid closeout
 
-**Status: ACTIVE / awaiting one research-lead-authorized controlled replay.** This remains a read-only evidence audit of merged PR #502; no new branch, code change, test change, estimator/support-floor/threshold/candidate change is authorized. Research lead comment `8257805212` (1 Jan 2027) authorizes exactly one run of the frozen CLI solely to reconstruct/verify the missing report bytes, subject to exact source/test blob and current-main prechecks. Capture raw stdout byte-for-byte and stderr separately; validate the digest and all structural/metric checks; stop after this run on any mismatch.
+**Status: ACTIVE / awaiting raw-artifact attachment and final issue acceptance.** This remains an evidence closeout of merged PR #502. The one replay authorized by research-lead comment `8257805212` has been executed exactly once and accepted as a byte-for-byte reconstruction by research-lead comment `8260001705`. Do not run again. Correct accounting is **220 seeded report rows / 219 unique parameter configurations**: the Poisson / 20-week / 0.12-per-day / perfect-positive-overlap configuration appears twice with different row-index seeds. Preserve both raw rows and the historical hash; do not call this 220 distinct parameter configurations. The lead's reporting correction is recorded in issue comment `8260xxx` (posted in this checkpoint). No source/test change, estimator/support-floor/threshold/candidate change or new simulation is authorized.
 
 ## Completed prerequisite: #519 / #514
 
@@ -23,7 +23,7 @@
 
 ## Current status / required owner action
 
-The original artifact was not found in storage. Research lead comment 8257805212 authorized exactly one deterministic reconstruction; that single run has now completed and its raw output matched the historical byte count and SHA-256 exactly. See the “Controlled replay result” section below. The validator's only reported failure is 219 unique parameter tuples rather than 220, caused by the Poisson 20-week / 0.12-per-day / perfect-positive-overlap control being present both in the base grid and overlap sensitivity. The raw artifact still needs to be attached for independent review, and the research lead must disposition the distinct-configuration discrepancy. **Do not rerun**: the one-run authorization is consumed. Keep #495 OPEN / NOT ACCEPTED until review.
+The one authorized replay completed on exact main and matched the historical 822,245-byte length and SHA-256. Research lead comment [8260001705](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260001705) accepts the reconstruction and resolves the structure accounting: **220 seeded report rows / 219 unique parameter configurations**. The duplicated Poisson / 20-week / 0.12-per-day / perfect-positive-overlap configuration has two row-index seeds; preserve both records. The 95.04% pooled coverage is descriptive over the 220 rows, not an equally weighted summary over 220 unique configurations or evidence of robust coverage. The corrected interpretation is recorded in issue comment [8260048308](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260048308). The raw JSON, metadata and validation report remain on the owner host and must still be attached or made accessible. **Do not rerun.** Keep #495 OPEN / NOT ACCEPTED until artifact retention is complete.
 
 ## Queue and safety
 
@@ -82,7 +82,7 @@ Research-lead authorization: issue comment [8257805212](https://github.com/NOMOR
 | Six 2k/10k pairs | all six present; EWT metric parity at six-decimal precision |
 | Adverse case | 20 weeks, 100 symbols, shared shock 0.75: 50.4% coverage (44.24%–56.54%), 48.8% false pass, zero support exclusions |
 
-**One structure check failed:** validator reports 219 unique scenario parameter configurations, not 220. Source-level cause: the base grid already includes Poisson / 20 weeks / 0.12 per day / perfect-positive cell overlap, and `required_cell_overlap_scenarios()` adds that same configuration again as its perfect-positive control. Thus there are 220 rows/seeded runs but 219 distinct parameter tuples. This is a genuine discrepancy against a literal “220 distinct scenarios” requirement; do not waive it without research-lead disposition. All other emitted checks passed. The byte-for-byte hash match shows this reconstructed output is identical to the historical digest, but does not resolve the distinct-configuration discrepancy.
+**Structure accounting, resolved by research lead:** there are 220 seeded report rows / 219 unique parameter configurations. The base Poisson grid and `required_cell_overlap_scenarios()` both emit Poisson / 20 weeks / 0.12 per day / perfect-positive overlap; the index-derived seed differs, so preserve both seeded rows. This is a disclosure, not a replay failure. The byte-for-byte hash match and all other reported checks stand. Do not deduplicate either row or alter the historical JSON.
 
 One authorized run consumed. **No retry, no code/test edit, no parameter change, and no second replay.** Owner preserved:
 - raw JSON: `/home/b/crypto-ai-trader-495-replay.zMIOEg/full-grid.stdout.json`
@@ -91,3 +91,10 @@ One authorized run consumed. **No retry, no code/test edit, no parameter change,
 - metadata: `/home/b/crypto-ai-trader-495-replay.zMIOEg/metadata.txt`
 
 The raw JSON has not yet been attached to the issue/chat for independent byte-level inspection. Research lead disposition is required on the 219-vs-220 unique-config finding. #495 remains OPEN / NOT ACCEPTED. Frozen decision remains EWT/Fano PROVISIONAL, arbitrary dependence / unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
+
+
+## Research-lead disposition and remaining artifact gate — 1 Jan 2027
+
+Research lead [accepted the one-run reconstruction](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260001705). Required wording: **220 seeded report rows / 219 unique parameter configurations**; one Poisson / 20-week / 0.12/day / perfect-positive-overlap configuration occurs twice under different row-index seeds. Retain both raw rows. The pooled 95.04% is descriptive over report rows only, not a 220-unique-configuration average and not a robust-coverage guarantee.
+
+The issue-record correction is [comment 8260048308](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8260048308). Remaining action: attach or link the owner's 822,245-byte `full-grid.stdout.json`, `metadata.txt` and `validation.txt` from `/home/b/crypto-ai-trader-495-replay.zMIOEg/` (stderr log can accompany them). These files are not available in this ChatGPT runtime, so no attachment has been made here. Until the artifact is retained on the issue, #495 stays OPEN / NOT ACCEPTED. #510 remains PARKED; no queue advance or further replay is authorized. EWT/Fano PROVISIONAL; arbitrary dependence / unsupported cohorts NOT_EVALUABLE; B=0.1/day unchanged.
