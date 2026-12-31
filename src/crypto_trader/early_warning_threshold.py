@@ -5,16 +5,17 @@ fit a model, fit calibration, change forecasts, or expose a production decision.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from math import ceil, sqrt
 from random import Random
 from statistics import median
 from types import MappingProxyType
-from typing import Literal, Mapping, Sequence
+from typing import Literal
 
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
@@ -430,7 +431,7 @@ def _aware_utc(value: datetime, name: str) -> datetime:
         or value.utcoffset() is None
     ):
         raise ValueError(f"{name} must be timezone-aware.")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 def _duration_seconds(value: timedelta) -> Decimal:
