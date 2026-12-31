@@ -21,11 +21,9 @@
 - Recorded summary: 52,885/55,000 support-evaluable; pooled descriptive coverage 95.04%; 37/220 scenario Wilson intervals have upper endpoints below 95%; adverse 20-week / 100-symbol / 0.75-shock case: 50.4% coverage (44.2–56.5%) and 48.8% false pass. These figures are preserved as reported, not represented as independently rehashed from raw JSON.
 - Frozen decision: EWT/Fano PROVISIONAL; arbitrary dependence and unsupported cohorts NOT_EVALUABLE; B=0.1 unique physical Q episodes per complete eligible-cohort UTC day unchanged. No universal week floor, distribution-free guarantee, NB replacement, or market/threshold inference.
 
-## Current blocker / required owner action
+## Current status / required owner action
 
-The original full-grid output is not present in the repository or either VM-results report. Repository search finds the digest only in the coordination/research summaries; the W1/W2 report files do not contain the full-grid run/output. The packet records 822,245 bytes and the expected SHA-256 above, but the actual JSON and its 220 per-scenario records (including every one of the 37 under-covered intervals and six sensitivity pairs) are not available to verify.
-
-I posted this evidence gap on issue #495 in comment 8257423815. **Do not rerun** the simulation under the current lead instruction. Ask the owner to attach/recover the original 822,245-byte output with the recorded digest. If that original artifact cannot be recovered, keep #495 OPEN / NOT ACCEPTED until the research lead separately decides whether to authorise a replay.
+The original artifact was not found in storage. Research lead comment 8257805212 authorized exactly one deterministic reconstruction; that single run has now completed and its raw output matched the historical byte count and SHA-256 exactly. See the “Controlled replay result” section below. The validator's only reported failure is 219 unique parameter tuples rather than 220, caused by the Poisson 20-week / 0.12-per-day / perfect-positive-overlap control being present both in the base grid and overlap sensitivity. The raw artifact still needs to be attached for independent review, and the research lead must disposition the distinct-configuration discrepancy. **Do not rerun**: the one-run authorization is consumed. Keep #495 OPEN / NOT ACCEPTED until review.
 
 ## Queue and safety
 
@@ -50,7 +48,7 @@ The six predeclared draw sensitivities are Poisson, Gamma-Poisson, negative-bino
 
 Recovery search was extended to the connected file library. No title match for a 495 full-grid JSON surfaced. The late-December library listing (JSON/TXT/CSV) returned 12 files; the largest was 339,198 bytes, not the expected 822,245-byte original. The two archived VM captures do not contain the full-grid marker, digest or raw scenario output. The source/test identity and aggregate note remain consistent, but the original report is still unavailable.
 
-**Disposition unchanged:** #495 OPEN / NOT ACCEPTED; no replay or new branch; request the original output or await separate research-lead authorization. EWT/Fano PROVISIONAL, arbitrary dependence/unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
+**At this checkpoint time:** #495 OPEN / NOT ACCEPTED; replay had not yet been authorized. This status was superseded by research-lead comment 8257805212 and the one completed replay documented below. EWT/Fano PROVISIONAL, arbitrary dependence/unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
 
 
 ## Controlled replay authorization — superseded by completed run
