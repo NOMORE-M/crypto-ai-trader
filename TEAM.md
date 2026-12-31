@@ -72,6 +72,8 @@ The resolver is read-only. It requires Git, Bash 4+, Python 3 and access to the 
 - Global tasks are strictly serial. A queued task starts only when its predecessor is DONE or explicitly retired with evidence.
 - The worker fixes one reproduced root cause at a time and may continue independent defects across the former W1/W2 areas without waiting for another agent.
 - The worker owns routine engineering and clean exact-head PR merges. Escalate only product/label/risk semantics, money behaviour outside frozen contracts, shared architecture/config conflicts, destructive actions, private data or live authorisation.
+- Issues and PRs are not one-to-one: keep same-deliverable follow-on issues in the existing open PR; split only for materially separate acceptance/risk/release boundaries or after the prior PR has merged. Apply `POLICY.md` and keep every separate follow-up visible in `QUEUE.md`.
+- Reorganise `src/crypto_trader/`, `tests/` and `scripts/` only after all current active, queued, deferred and parked tasks are DONE or explicitly retired; see the post-queue milestone in `QUEUE.md`.
 - Reviewer is read-only and on demand; it is not counted as a worker and does not create a parallel coding queue.
 - `NO_REGRESSION` is not `GREEN`. Missing, stale or wrong-SHA evidence is not PASS.
 - Never force-push, merge stale heads or delete a branch with an open PR.
