@@ -98,12 +98,12 @@ This resolves the member from the current Git branch and displays its current ro
 ## Programme status — project-wide quality repair
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** project-wide engineering-quality repair using the connected VMware host. W1 and W2 remain on their current implementation tasks; exact role, authority, task, queues and handoff state live on the [Git AI team control plane](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and each member's identity branch.
-- **Active PRs:** W1 #521 and W2 #519. Queued follow-ups: W1 #327; W2 #335 then #359. #510 remains parked by default. All changes require current-main sync/rebase and exact-head VMware validation.
-- **Open PR count:** 6 (#521, #519, #327, #335, #359, #510). Reopening is not merge approval. Preserve each branch's history.
-- **Open non-PR issues:** 11 after housekeeping. Nineteen queued/deferred issues were closed as `not_planned` for that cycle, not marked completed.
-- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
+- **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
+- **Active task:** PR #521 / issue #487 — synthetic early-warning/actionability scorecard and whole-repository quality repair. PR #519 / issue #514 is next in the serial queue; #495 follows on that workstream. #510 remains parked pending #495 disposition and explicit lead release.
+- **Queued/deferred work:** #484 follows the ordered execution-safety tasks; #327 follows PR #523 disposition; #335 and #359 remain deferred. The three-directory documentation/reorganisation milestone is post-queue only.
+- **Open PR count:** 7 (#521, #523, #519, #327, #335, #359, #510). OPEN or reopened is not merge approval. Preserve existing branch history.
+- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
-- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; per-member branches for personal task state; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for its current task and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
 <!-- /PROGRAMME-STATUS -->
