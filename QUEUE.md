@@ -29,6 +29,31 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | Historical outcome-label extraction | `w2/c8-learning-labels-extraction-20261224` | #335 | P2 DEFERRED; preserve label and legacy-read semantics; no work until explicit reprioritisation |
 | LONG-only order-construction cleanup | `w2/long-only-order-builder-20261225` | #359 / #345 | P2 DEFERRED; no SHORT strategy; preserve historical SHORT readers; no work until explicit reprioritisation |
 
+## PR and issue grouping — prevent orphan follow-ups
+
+A GitHub issue tracks a requirement; a PR delivers a cohesive change. They are not one-to-one. Do not create another PR simply because a related issue number becomes active.
+
+- Before opening a PR, inspect existing open PRs/issues and identify the canonical parent/workstream issue.
+- If an existing PR is still open and the follow-on scope belongs to the same deliverable and acceptance boundary, add the work, tests and documentation to that same branch/PR. Reference all satisfied issues in its body; use closing keywords only for issues fully completed by that PR.
+- Do not create a second PR for a small related follow-up, duplicated diff or administrative link to the first PR.
+- A separate PR is allowed when the earlier PR is already merged, or the new work has a materially separate acceptance, risk/release boundary, or needs independent rollback/review. Link it to the canonical parent/workstream issue and the relevant child issue(s), not only to the prior PR.
+- Every follow-up PR must appear in this queue with an owner, order, branch, linked issue(s), and activation condition. No related open PR may sit outside the queue.
+- Before merging or advancing, reconcile the PR's linked issues/checklists with the canonical issue and this queue. Mark only completed issues closed; preserve remaining items as open queued work.
+- Do not merge an open PR while known same-deliverable acceptance work remains unfinished unless the exclusion and follow-up are explicitly recorded.
+
+## Post-queue repository organisation — DEFERRED
+
+After all currently active, queued, deferred and parked implementation tasks have reached DONE or have been explicitly retired, perform a repository-structure pass. Until then, do not move existing files or change paths solely for organisation.
+
+The deferred pass will:
+1. Inventory the three Python areas: `src/crypto_trader/` (application functionality), `tests/` (proof/regression coverage), and `scripts/` (automation, validation, reporting and maintenance).
+2. Add `scripts/README.md` and `tests/README.md` describing ownership, naming, placement and invocation conventions.
+3. Introduce subdirectories only where useful and safe; preserve existing command paths or provide compatibility wrappers when paths are referenced by CI, runbooks, VMware commands or external operator workflows.
+4. Enforce the rule: `src` contains functionality, `tests` verifies it, and `scripts` operates it. No business logic duplication in scripts or tests.
+5. Keep the reorganisation behavior-preserving, with a dedicated proposal, path-reference audit, focused tests and exact VMware validation.
+
+This is a post-queue maintenance milestone, not an active task and not permission to interrupt current work.
+
 ## Dependencies and acceptance
 
 - #521 precedes #519; #519 precedes #495.
