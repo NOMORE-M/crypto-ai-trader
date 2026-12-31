@@ -163,6 +163,25 @@ def full_support_events(
     return tuple(rows)
 
 
+def full_support_unfilled_events() -> tuple[QTOnsetEpisode, ...]:
+    """Supply the frozen support floor without adding complete-fill EQ samples."""
+    rows: list[QTOnsetEpisode] = []
+    for index in range(20):
+        week = index // 4
+        day_offset = week * 7 + index % 4
+        start = datetime.combine(
+            complete_days()[day_offset], datetime.min.time(), tzinfo=UTC
+        )
+        rows.append(
+            make_episode(
+                f"support-unfilled-{index:02d}",
+                execution=QTOnsetExecutionStatus.UNFILLED,
+                start=start,
+            )
+        )
+    return tuple(rows)
+
+
 def get_stratum(
     report,
     onset: QTTargetOnsetType = QTTargetOnsetType.OPEN_THROUGH_TARGET,
@@ -210,7 +229,8 @@ def test_stop_first_no_event_and_censored_outcomes_never_enter_target_strata(
             target_touch_upper_bound_at=None,
         )
     report = summarize_qt_onset_observability(
-        (episode,), complete_eligible_utc_days=(BASE.date(),)
+        (episode, *full_support_unfilled_events()),
+        complete_eligible_utc_days=complete_days(),
     )
 
     assert len(report.strata) == 2
@@ -432,7 +452,8 @@ def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
         max_unit_cost=Decimal("101"),
     )
     report = summarize_qt_onset_observability(
-        (late_fill, over_cap), complete_eligible_utc_days=(BASE.date(),)
+        (late_fill, over_cap, *full_support_unfilled_events()),
+        complete_eligible_utc_days=complete_days(),
     )
     metrics = get_stratum(report)
 

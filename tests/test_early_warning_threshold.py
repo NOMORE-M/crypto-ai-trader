@@ -1014,13 +1014,15 @@ def test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates() -> None
     days = complete_days()
     fit_rows = make_partition_rows(
         "calibration_fit", "fit", days, early_scores=("0.60", "0.90"),
-        eq_values=(None, Decimal("0.10")), availability_offsets=(0, 2),
+        eq_values=(None, Decimal("0.34")), availability_offsets=(0, 2),
     )
     audit_rows = make_partition_rows("validation_audit", "audit", AUDIT_DAYS)
     result = select(fit_rows, audit_rows, days, (Decimal("0.50"), Decimal("0.80")))
     low, high = result.candidate_metrics
     assert low.median_entry_low_quality is None
-    assert high.median_entry_low_quality == Decimal("0.10")
+    assert high.median_entry_low_quality == Decimal("0.34")
+    assert low.actionable_entry_recall == high.actionable_entry_recall == Decimal("0")
+    assert low.median_warning_lead_seconds > high.median_warning_lead_seconds
     assert result.selected_threshold == Decimal("0.50")
 
 
