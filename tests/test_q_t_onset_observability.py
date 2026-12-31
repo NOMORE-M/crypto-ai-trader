@@ -229,8 +229,7 @@ def test_stop_first_no_event_and_censored_outcomes_never_enter_target_strata(
             target_touch_upper_bound_at=None,
         )
     report = summarize_qt_onset_observability(
-        (episode, *full_support_unfilled_events()),
-        complete_eligible_utc_days=complete_days(),
+        (episode,), complete_eligible_utc_days=(BASE.date(),)
     )
 
     assert len(report.strata) == 2
@@ -426,7 +425,8 @@ def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None
         eq=Decimal("0.34"),
     )
     report = summarize_qt_onset_observability(
-        (episode,), complete_eligible_utc_days=(BASE.date(),)
+        (episode, *full_support_unfilled_events()),
+        complete_eligible_utc_days=complete_days(),
     )
     metrics = get_stratum(report)
 
