@@ -24,14 +24,13 @@ All work remains on the existing #521 branch; no separate PR or branch:
 - Hosted CI remains supplemental and does not replace VMware acceptance.
 
 ## VMware acceptance state
-- Exact-head VMware run `20261231T050634Z-54302` tested main `5983c2c23115a816efbf48e306c6a85da7785dea` and candidate code head `eea25141f86b23bbb3c66231042b9dc02ab86286`.
-- Candidate result: `PASS`, `ALL_STAGES=PASS`, zero failed stages. Threshold Ruff/pytest, scorecard Ruff/mypy/pytest, repository Ruff, strict mypy, full pytest, runner regression, and quote-pilot Ruff/pytest all passed.
-- Main baseline result: FAIL on threshold Ruff/pytest, repository Ruff, mypy and full pytest. The candidate removes these failures; this is a branch PASS, not a claim that the old main baseline was green.
-- Report was published successfully in `vm-results` commit `b33dc526d37e721b8af43fb8c2c48a30272c15a6`.
-- After that run, three documentation-only commits restored `docs/CHANGE_HISTORY.md` to main, consolidated the task note to one 10-line file, and deleted the duplicate. Current PR head is now `12a4e083a8a573828cec84aac5a1aa0a11fe0215`; no source, test, script or runtime code changed after the passing code head.
-- **Owner action required:** update the clean checkout to the exact remote head `12a4e083a8a573828cec84aac5a1aa0a11fe0215` (main remains `5983c2c23115a816efbf48e306c6a85da7785dea`) and rerun `bash scripts/owner_quality_validation.sh` from the authenticated checkout. Only the final exact-head report can support disposition.
-- Require candidate `PASS`, exact expected=actual=current remote SHA, `ALL_STAGES=PASS`, and successful publication. Main baseline failures remain recorded; never relabel the aggregate `ALL_BRANCHES=FAIL` as green.
-
+- Exact final PR head: `12a4e083a8a573828cec84aac5a1aa0a11fe0215`; exact current main: `5983c2c23115a816efbf48e306c6a85da7785dea`; PR compare 389 ahead / 0 behind.
+- Exact-head VMware run `20261231T052230Z-62032`: candidate expected=actual=current remote SHA; `FINAL_BRANCH_RESULT=PASS`, `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`. Environment preflight, threshold Ruff/pytest, scorecard Ruff/mypy/pytest, repository-wide Ruff, strict mypy, full pytest, fail-closed runner regression and quote-pilot Ruff/pytest all passed.
+- Main baseline remains FAIL at `5983c2c23115a816efbf48e306c6a85da7785dea` on threshold Ruff/pytest, repository-wide Ruff, mypy and full pytest. Overall wrapper `ALL_BRANCHES=FAIL` / `VM_TEST_EXIT=1` reflects only this pre-merge main baseline; candidate branch is PASS and no baseline failure is relabelled green.
+- W1 report successfully published in `vm-results` commit `ac01bb7b895d64929877b4840f6b0044feb44c18`.
+- Docs-only cleanup after previously passing code head restored shared `docs/CHANGE_HISTORY.md` to main, removed duplicate task note and retained one compliant 10-line task change note. The final VMware run above covers the resulting exact head.
+- Current PR description and issue #487/#486/#454 checkpoints have been updated. PR remains OPEN / DRAFT until marked ready and merged at this exact SHA.
+- After merge, fetch main and rerun full VMware quality validation on the resulting main. Do not activate #519 until resulting main has all required gates green. #94 remains OPEN / NOT ACCEPTED and all safety locks remain.
 ## Identity ref cleanup
 - Retired `ai/member/worker-2` identity ref still exists at SHA `0683dc1adfe96d93acb36bafb64b5dd329b70ae3`. Research lead preserved the audit in `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md` and explicitly authorised deleting only this identity ref.
 - GitHub connector has no remote-ref deletion operation. Owner may delete that one identity ref from the authenticated checkout after verifying its exact SHA. Preserve every `w2/*` task branch.
