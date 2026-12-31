@@ -417,6 +417,7 @@ def test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts() -> N
         ("1h", "fixed_15m"), 0
     ) == 0
 
+
 def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None:
     episode = make_episode(
         "high-eq",
@@ -439,6 +440,7 @@ def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
     ] == 21
+
 
 def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
     late_fill = make_episode(
