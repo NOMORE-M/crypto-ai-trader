@@ -65,6 +65,13 @@ else
         SHELL_CHECK_STATUS="FAIL"
     fi
 
+    if git fetch --no-tags origin main "$BRANCH"; then
+        record_precheck "REMOTE_REFS_FETCH" "PASS"
+    else
+        record_precheck "REMOTE_REFS_FETCH" "FAIL"
+        SHELL_CHECK_STATUS="FAIL"
+    fi
+
     MAIN_REF_OUTPUT="$(git ls-remote --exit-code --heads origin refs/heads/main 2>/dev/null)"
     MAIN_REF_EXIT=$?
     REMOTE_MAIN_SHA="$(awk 'NR == 1 {print $1}' <<< "$MAIN_REF_OUTPUT")"
@@ -82,6 +89,15 @@ else
         record_precheck "REMOTE_WORKER_REF" "PASS:$REMOTE_BRANCH_SHA"
     else
         record_precheck "REMOTE_WORKER_REF" "FAIL:expected_$EXPECTED_SHA-got_${REMOTE_BRANCH_SHA:-absent}"
+        SHELL_CHECK_STATUS="FAIL"
+    fi
+
+    if [[ "$REMOTE_MAIN_SHA" =~ ^[0-9a-f]{40}$ &&
+          "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+       git merge-base --is-ancestor "$REMOTE_MAIN_SHA" "$EXPECTED_SHA"; then
+        record_precheck "WORKER_CONTAINS_CURRENT_MAIN" "PASS:$REMOTE_MAIN_SHA"
+    else
+        record_precheck "WORKER_CONTAINS_CURRENT_MAIN" "FAIL:worker_is_behind_or_main_unavailable"
         SHELL_CHECK_STATUS="FAIL"
     fi
 
@@ -106,6 +122,18 @@ else
             /^===== main =====$/ { in_main=1; next }
             in_main && /^EXPECTED=/ { sub(/^EXPECTED=/, ""); print; exit }
         ' "$VM_RAW_LOG")"
+        BRANCH_TEST_SHA="$(awk -v branch="$BRANCH" '
+            $0 == "===== " branch " =====" { in_branch=1; next }
+            in_branch && /^EXPECTED=/ { sub(/^EXPECTED=/, ""); print; exit }
+        ' "$VM_RAW_LOG")"
+        if [[ "$MAIN_TEST_SHA" != "$REMOTE_MAIN_SHA" ]]; then
+            printf 'VM_MAIN_REF_MOVED=expected_%s-tested_%s\\n' "$REMOTE_MAIN_SHA" "${MAIN_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
+            VM_TEST_EXIT=1
+        fi
+        if [[ "$BRANCH_TEST_SHA" != "$EXPECTED_SHA" ]]; then
+            printf 'VM_WORKER_REF_MOVED=expected_%s-tested_%s\\n' "$EXPECTED_SHA" "${BRANCH_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
+            VM_TEST_EXIT=1
+        fi
         {
             cat "$PRECHECK_LOG"
             cat "$VM_RAW_LOG"

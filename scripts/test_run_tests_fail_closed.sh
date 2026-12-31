@@ -272,6 +272,11 @@ fi
 assert_contains "$OWNER_QUALITY_SOURCE" "VM_COMMAND='VM_MAIN_RUNNER_OVERRIDE=scripts/run_tests.sh bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228'"
 assert_contains "$OWNER_QUALITY_SOURCE" 'if VM_MAIN_RUNNER_OVERRIDE="scripts/run_tests.sh" bash scripts/vm_test.sh --no-merge main "$BRANCH"'
 assert_contains "$OWNER_QUALITY_SOURCE" 'run_precheck BASH_N_OWNER_QUALITY_VALIDATION bash -n scripts/owner_quality_validation.sh'
+assert_contains "$OWNER_QUALITY_SOURCE" 'git fetch --no-tags origin main "$BRANCH"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'git merge-base --is-ancestor "$REMOTE_MAIN_SHA" "$EXPECTED_SHA"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'record_precheck "WORKER_CONTAINS_CURRENT_MAIN" "PASS:$REMOTE_MAIN_SHA"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'VM_MAIN_REF_MOVED=expected_%s-tested_%s'
+assert_contains "$OWNER_QUALITY_SOURCE" 'VM_WORKER_REF_MOVED=expected_%s-tested_%s'
 
 
 # 8. The scorecard source has a separate mypy stage because the repository's
