@@ -410,16 +410,12 @@ def test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts() -> N
     assert metrics.unfilled_warning_count == 1
     assert metrics.definitely_early_warning_count == 2
     assert metrics.decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN] == 1
-    assert metrics.unfilled_warning_count == 20
-    # One high-EQ complete fill plus twenty unfilled support episodes share
-    # the same mutually exclusive disposition.
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
-    ] == 21
+    ] == 1
     assert report.non_target_or_censored_episode_count_by_variant.get(
         ("1h", "fixed_15m"), 0
     ) == 0
-
 
 def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None:
     episode = make_episode(
@@ -436,11 +432,13 @@ def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None
     assert metrics.complete_fill_count == 1
     assert metrics.actionable_entry_count == 0
     assert metrics.filled_not_actionable_warning_count == 1
+    assert metrics.unfilled_warning_count == 20
     assert metrics.complete_fill_eq_values == (Decimal("0.34"),)
+    # One high-EQ complete fill plus twenty unfilled support episodes share
+    # the same mutually exclusive disposition.
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
-    ] == 1
-
+    ] == 21
 
 def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
     late_fill = make_episode(
