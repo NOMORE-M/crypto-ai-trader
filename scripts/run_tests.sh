@@ -152,14 +152,17 @@ run_stage "FULL_PYTEST" "pytest" pytest --cov=crypto_trader --cov-report=term-mi
 
 # The P0 regression harness itself runs stubbed copies of this runner. Its
 # fixture sets RUNNER_STUB_TEST_MODE=1 to prevent recursive self-invocation.
-if [[ -f "$REPO_ROOT/scripts/test_run_tests_fail_closed.sh" ]]; then
+FAIL_CLOSED_HARNESS="$SCRIPT_DIR/test_run_tests_fail_closed.sh"
+if [[ -f "$FAIL_CLOSED_HARNESS" ]]; then
     if [[ "${RUNNER_STUB_TEST_MODE:-0}" == "1" ]]; then
         record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "disabled_inside_stub_fixture"
     else
-        run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash scripts/test_run_tests_fail_closed.sh
+        # The harness belongs to this exact runner, even when VMware applies
+        # the candidate runner to a different source worktree for baseline parity.
+        run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash "$FAIL_CLOSED_HARNESS"
     fi
 else
-    record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_on_this_ref"
+    record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_beside_runner"
 fi
 
 if [[ -f "$REPO_ROOT/scripts/quote_pilot_report.py" && -f "$REPO_ROOT/scripts/test_quote_pilot_report.py" ]]; then

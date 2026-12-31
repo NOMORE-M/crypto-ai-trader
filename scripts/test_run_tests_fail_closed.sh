@@ -254,6 +254,11 @@ assert_contains "$VM_TEST_SOURCE" 'branch_runner="$worktree_path/scripts/run_tes
 assert_contains "$VM_TEST_SOURCE" 'test_exit="${PIPESTATUS[0]}"'
 assert_contains "$VM_TEST_SOURCE" 'grep -Fxq "ALL_STAGES=PASS" "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'git worktree add --detach "$worktree_path" "$remote_head"'
+assert_contains "$RUNNER_SOURCE" 'FAIL_CLOSED_HARNESS="$SCRIPT_DIR/test_run_tests_fail_closed.sh"'
+assert_contains "$RUNNER_SOURCE" 'run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash "$FAIL_CLOSED_HARNESS"'
+if grep -Fq 'bash scripts/test_run_tests_fail_closed.sh' "$RUNNER_SOURCE"; then
+    fail "runner_uses_source_worktree_fail_closed_harness_instead_of_its_paired_harness"
+fi
 if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
     fail "vm_test_wrapper_still_copies_invocation_runner"
 fi
