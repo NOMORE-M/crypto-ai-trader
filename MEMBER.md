@@ -28,7 +28,7 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 The sole global queue is `ai/team:QUEUE.md`; current technical acceptance is in the active PR. `STATE.json` contains the exact active/queued branch pointers, and `HANDOFF.md` is the short resume note. Do not duplicate the queue in this profile.
 
-Current active task is PR #521 on `w1/early-warning-actionability-scorecard-20261228`. PR #519 and all remaining legacy W2 work are queued behind it. Never edit a queued task branch until activated. There is exactly one active implementation branch and one interactive worktree.
+Current active task is PR #519 / issue #514 on `w2/qt-evaluator-post-collection-fixes-20261228`, tracked by `STATE.json`. PR #521 is DONE and merged. Continue this task through exact-head VMware validation and its final PR disposition before advancing to queued #495. There is exactly one active implementation branch and one interactive worktree.
 
 ## Routine authority
 
