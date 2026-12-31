@@ -2608,13 +2608,16 @@ def _score_surge_event_episode(
         available_at = _aware_utc(point.forecast_available_at)
         candidate_alert = (available_at, row.feature_as_of)
         within_tau = available_at <= row.outcome_start_at + tau
-        if threshold is not None and (
-            point.probabilities.early_probability >= threshold and within_tau
+        if (
+            threshold is not None
+            and point.probabilities.early_probability >= threshold
+            and available_at <= row.outcome_end_at
         ):
             if first_alert is None or candidate_alert < first_alert:
                 first_alert = candidate_alert
             if (
-                is_early_event
+                within_tau
+                and is_early_event
                 and target_lower is not None
                 and target_upper is not None
                 and available_at < target_lower
@@ -3033,10 +3036,7 @@ def _select_surge_event_alert(
         ):
             continue
         available_at = _aware_utc(point.forecast_available_at)
-        if (
-            available_at == selected_time
-            and available_at <= row.outcome_start_at + event.tau
-        ):
+        if available_at == selected_time and available_at <= row.outcome_end_at:
             candidates.append((available_at, row.feature_as_of, row, point))
     if not candidates:
         return None
