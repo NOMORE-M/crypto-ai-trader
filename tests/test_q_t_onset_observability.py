@@ -410,9 +410,12 @@ def test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts() -> N
     assert metrics.unfilled_warning_count == 1
     assert metrics.definitely_early_warning_count == 2
     assert metrics.decomposition[QTOnsetDisposition.EXECUTION_UNKNOWN] == 1
+    assert metrics.unfilled_warning_count == 20
+    # One high-EQ complete fill plus twenty unfilled support episodes share
+    # the same mutually exclusive disposition.
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
-    ] == 1
+    ] == 21
     assert report.non_target_or_censored_episode_count_by_variant.get(
         ("1h", "fixed_15m"), 0
     ) == 0
