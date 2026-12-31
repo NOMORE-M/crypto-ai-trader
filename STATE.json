@@ -9,8 +9,8 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f",
-  "head_sha_note": "Remote PR #521 head is 0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f; main is 5983c2c23115a816efbf48e306c6a85da7785dea (376 ahead / 0 behind). A test-only candidate repair aligns threshold test data with the existing actionability-first tie-break and supplies support-qualified synthetic onset fixtures while preserving the no-support suppression contract. GitHub Actions for this exact SHA is in progress; local checkout/VM execution is unavailable in this session. Latest W1 VMware report 20261230T195025Z-35749 tested stale SHA bc67de93a55ddb1e1ce40f287b2a254ddcbf339b. No exact-head VMware result. Task remains ACTIVE / NOT ACCEPTED; PR stays OPEN / DRAFT; do not merge or advance.",
+  "active_head_sha": "83a7eb058838f38d11fc3e70504e113e6afc5d26",
+  "head_sha_note": "PR #521 head verified at 83a7eb058838f38d11fc3e70504e113e6afc5d26; main 5983c2c23115a816efbf48e306c6a85da7785dea (377 ahead / 0 behind). Test-only candidate repairs threshold tie fixture and applies the 70-day/10-week/20-event/five-event-week support fixture only to the complete-fill EQ tests; prior accidental edit to the censored-outcome test was restored in the latest commit. CI run 52888445278 for this exact head is queued. No local execution or exact-head VMware evidence; last W1 VMware report tested stale bc67de93a55ddb1e1ce40f287b2a254ddcbf339b. Task remains ACTIVE / NOT ACCEPTED; PR OPEN / DRAFT; do not merge or advance.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
