@@ -237,12 +237,14 @@ def _partition_rows(
         if row.partition != partition:
             raise ValueError(f"Expected only {partition} rows.")
         if row.row_id in seen:
-            raise ValueError(f"Duplicate row_id within {partition}.")
+            raise ValueError(
+                f"Duplicate row_id within {partition}; row IDs must be globally unique."
+            )
         seen.add(row.row_id)
         if row.partition_manifest_id != manifest.partition_manifest_ids[partition]:
             raise ValueError(f"{partition} row has a mismatched partition manifest.")
         if row.calibration_attestation_id != manifest.model_output_attestation_id:
-            raise ValueError("Raw logits do not match the frozen model-output attestation.")
+            raise ValueError("raw logits do not match the frozen model-output attestation.")
         if (
             row.horizon != manifest.horizon
             or row.tau_id != manifest.tau_id
