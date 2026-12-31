@@ -1,14 +1,14 @@
 # Sole Implementation Worker Handoff
 
 ## Active task
-PR #521 — merged; post-merge main verification pending
-- Exact tested PR head: `12a4e083a8a573828cec84aac5a1aa0a11fe0215`.
-- Squash merge commit / current main at merge: `7ee4925c93deae707ca64e8f63012d0be7e7d1bb` (merged 2026-12-31 05:25:42 UTC).
-- GitHub confirms PR #521 CLOSED / MERGED and its source branch was automatically deleted.
-- Candidate exact-head VMware run `20261231T052230Z-62032`: `FINAL_BRANCH_RESULT=PASS`, `ALL_STAGES=PASS`, zero failures; report published at `ac01bb7b895d64929877b4840f6b0044feb44c18`.
-- The pre-merge main baseline at `5983c2c23115a816efbf48e306c6a85da7785dea` was red; the candidate fixes those failures. Post-merge main validation is still required.
-- **Do not activate #519 yet.** First validate exact merged main `7ee4925c93deae707ca64e8f63012d0be7e7d1bb` using the main-only procedure in `docs/coordination/VM_VALIDATION.md`. Require every stage and `ALL_STAGES=PASS`, plus successful W1 report publication.
-- #487/#486/#454 remain open as their further market-selection/validation work is gated by #484. #94 remains OPEN / NOT ACCEPTED.
+PR #519 / issue #514 — take over the Q_t evaluator and collection repair work
+- Sole worker sequence: QUALITY-001 / PR #521 is DONE. It was squash-merged at `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`.
+- Post-merge main VMware run `20261231T053554Z-69760` tested exact main `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`: `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`, `PASS: main at 7ee4925...`, `ALL_BRANCHES=PASS`. Remote main was unchanged before/after. W1 report publication succeeded at `vm-results` commit `7d8333144ca69ffbafbb9f82584734abb736ff19`.
+- QUALITY-002 is now active on the existing PR #519 branch `w2/qt-evaluator-post-collection-fixes-20261228`; exact branch head at takeover: `c4c445296fbc9db1c3810335a4a372623d41bf07`. PR remains OPEN / DRAFT / NOT ACCEPTED; issue #514 remains OPEN.
+- Current main is `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`. PR branch compare: 176 ahead / 26 behind, diverged from merge base `eac410eb65a2f033697988915bdfa290d73ea0c4`. Preserve all existing branch commits and PR history; safely sync current main by normal merge/rebase, never force-push. Reconcile overlapping Q_t source/test changes conservatively before any new code edit or test.
+- Scope is the existing #514 evaluator repair only. Reproduce the listed W2/Q_t defects from issue #514, make minimal source/test fixes, and update the existing PR. Preserve frozen Q_t schema, physical `q_episode_id`, H/τ, interval censoring, STOP_FIRST, availability, split provenance, UNKNOWN/NO_WARNING and complete-fill evidence.
+- The latest PR description and research notes predate the new main. Refresh exact refs and validation evidence after syncing. No #495 until #519 is accepted; #510/#507 remains parked pending #495 disposition and explicit research-lead release; #484 follows #495/#507. #327 depends on #523 disposition. #94 remains OPEN / NOT ACCEPTED.
+- Safety: paper/synthetic only; no owner data/runtime/store, market data/replay/backfill, model training, calibration fitting, threshold/candidate selection, promotion, testnet or live activity.
 
 ## Cohesive work on #521
 All work remains on the existing #521 branch; no separate PR or branch:
@@ -25,10 +25,10 @@ All work remains on the existing #521 branch; no separate PR or branch:
 - Hosted CI remains supplemental and does not replace VMware acceptance.
 
 ## VMware acceptance state
-- Candidate code acceptance: exact tested head `12a4e083a8a573828cec84aac5a1aa0a11fe0215`; owner VMware run `20261231T052230Z-62032` returned candidate `FINAL_BRANCH_RESULT=PASS`, `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`. All required environment, threshold, scorecard, repository Ruff, strict mypy, full pytest, fail-closed runner and quote-pilot stages passed.
-- Candidate report published at `vm-results` commit `ac01bb7b895d64929877b4840f6b0044feb44c18`.
-- PR #521 was squash-merged at `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`; the source branch was automatically deleted. The pre-merge baseline main SHA `5983c2c23115a816efbf48e306c6a85da7785dea` was red on threshold Ruff/pytest, repository Ruff, mypy and full pytest; candidate passed all stages.
-- **Post-merge main validation required:** test exact resulting main SHA `7ee4925c93deae707ca64e8f63012d0be7e7d1bb` using `bash scripts/vm_test.sh --no-merge main` and publish the W1 report. This step determines whether final main is green. No queue progression until it passes.
+- PR #521 final candidate head `12a4e083a8a573828cec84aac5a1aa0a11fe0215` passed exact candidate run `20261231T052230Z-62032`; it merged at `7ee4925c93deae707ca64e8f63012d0be7e7d1bb`.
+- Post-merge main run `20261231T053554Z-69760` passed all required stages on that exact SHA; `STAGE_FAILURE_COUNT=0`, `ALL_STAGES=PASS`, `ALL_BRANCHES=PASS`. Publisher commit `7d8333144ca69ffbafbb9f82584734abb736ff19`; result publication exit 0.
+- Active validation is now #519. No current-main or PR #519 acceptance result exists yet. First sync the existing branch from current main without force-push, then reproduce/fix issue #514 defects and request exact-head VMware validation with the documented W1 result publication procedure.
+- Full main and candidate-green is established for PR #521 only; do not infer #519 or #495 acceptance from that result.
 
 ## Identity ref cleanup
 - Retired `ai/member/worker-2` identity ref still exists at SHA `0683dc1adfe96d93acb36bafb64b5dd329b70ae3`. Research lead preserved the audit in `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md` and explicitly authorised deleting only this identity ref.
