@@ -2626,6 +2626,7 @@ def _score_surge_event_episode(
             threshold is not None
             and point.probabilities.early_probability >= threshold
             and available_at <= row.outcome_end_at
+            and (within_tau or has_target_rows)
         ):
             if first_alert is None or candidate_alert < first_alert:
                 first_alert = candidate_alert
@@ -2891,7 +2892,8 @@ def _evaluate_surge_event_variant(
             and result.first_alert_available_at is not None
             and result.first_alert_available_at.date().isoformat() in complete_day_set
         ):
-            false_by_instrument[result.instrument_key] += 1
+            if result.false_alert_class == "no_event":
+                false_by_instrument[result.instrument_key] += 1
             false_by_class[result.false_alert_class] += 1
 
     event_results.sort(
