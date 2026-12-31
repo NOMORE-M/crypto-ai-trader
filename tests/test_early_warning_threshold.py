@@ -17,7 +17,6 @@ from crypto_trader.early_warning_threshold import (
 )
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
-
 TAU = timedelta(minutes=15)
 PARTITION_MANIFEST_ID = "caller-attested-synthetic-partitions-v1"
 SCAN_LEDGER_MANIFEST_ID = "caller-attested-synthetic-scan-ledger-v1"
