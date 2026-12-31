@@ -562,7 +562,7 @@ def _summarize_stratum(
     )
     tally = _collect_early_event_tally(early)
     ordered_leads = tuple(sorted(tally.warning_leads)) if support else ()
-    ordered_eq = tuple(sorted(tally.eq_values)) if support else ()
+    ordered_eq = tuple(sorted(tally.eq_values))
     support_status = (
         QTOnsetSupportStatus.EVALUABLE
         if support
