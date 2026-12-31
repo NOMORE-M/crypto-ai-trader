@@ -86,6 +86,7 @@ else
     fi
 
     run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
+    run_precheck BASH_N_OWNER_QUALITY_VALIDATION bash -n scripts/owner_quality_validation.sh
     run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
     run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
     run_precheck BASH_N_PUBLISHER bash -n scripts/publish_vm_results.sh
@@ -93,10 +94,10 @@ else
     run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
     run_precheck PUBLISHER_HARNESS bash scripts/test_publish_vm_results.sh
 
-    VM_COMMAND='bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228'
+    VM_COMMAND='VM_MAIN_RUNNER_OVERRIDE=scripts/run_tests.sh bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228'
 
     if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
-        if bash scripts/vm_test.sh --no-merge main "$BRANCH" > "$VM_RAW_LOG" 2>&1; then
+        if VM_MAIN_RUNNER_OVERRIDE="scripts/run_tests.sh" bash scripts/vm_test.sh --no-merge main "$BRANCH" > "$VM_RAW_LOG" 2>&1; then
             VM_TEST_EXIT=0
         else
             VM_TEST_EXIT=$?

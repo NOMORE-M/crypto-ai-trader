@@ -258,6 +258,16 @@ if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
     fail "vm_test_wrapper_still_copies_invocation_runner"
 fi
 
+# The #521 validation wrapper must apply the candidate's full-repository
+# fail-closed runner to main as well as testing the candidate's own runner.
+OWNER_QUALITY_SOURCE="$SCRIPT_DIR/owner_quality_validation.sh"
+if [[ ! -f "$OWNER_QUALITY_SOURCE" ]]; then
+    fail "owner_quality_validation_wrapper_missing"
+fi
+assert_contains "$OWNER_QUALITY_SOURCE" "VM_COMMAND='VM_MAIN_RUNNER_OVERRIDE=scripts/run_tests.sh bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228'"
+assert_contains "$OWNER_QUALITY_SOURCE" 'if VM_MAIN_RUNNER_OVERRIDE="scripts/run_tests.sh" bash scripts/vm_test.sh --no-merge main "$BRANCH"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'run_precheck BASH_N_OWNER_QUALITY_VALIDATION bash -n scripts/owner_quality_validation.sh'
+
 
 # 8. The scorecard source has a separate mypy stage because the repository's
 #    default mypy file list covers src/crypto_trader only.
