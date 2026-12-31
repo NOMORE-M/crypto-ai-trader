@@ -1,3 +1,23 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 31 December 2026
+
+This block supersedes stale PR head/status details in the historical notes below. Refresh GitHub refs before acting.
+
+## Current control-plane work
+
+- Research lead owns `ai/team`. Latest team policy commit: `5f967eda80ac956570d4f58a56d09509ada7c08a`.
+- `TEAM.json` active roles: owner, research-lead, worker-1, reviewer. Exactly one implementation worker and one implementation-worker identity branch are defined: `ai/member/worker-1`.
+- Former worker-2 retirement audit is preserved in `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`. The remote `ai/member/worker-2` ref still existed at last branch-list verification; it has not yet been deleted. Do not claim deletion until a fresh remote listing proves absence.
+- `POLICY.md` now states that issues and PRs are not one-to-one. Same-deliverable follow-on issues extend the existing OPEN PR; separate PRs require a prior merged PR or a materially distinct acceptance/risk/release/rollback boundary. Every follow-up PR must be recorded in `QUEUE.md` with owner, order, branch, linked issues and activation condition. Before merge/task completion, reconcile PR links, issue checklists and the queue to prevent orphaned work.
+- `QUEUE.md` now includes a post-queue repository-organisation milestone. The `src/crypto_trader/`, `tests/` and `scripts/` structure is intentionally unchanged until all active, queued, deferred and parked implementation work is DONE or explicitly retired. The future pass includes `scripts/README.md`, `tests/README.md`, a path-reference audit and behavior-preserving VMware validation.
+- Open implementation queue remains serial: #521 active; #519 behind it; other tasks remain queued/deferred/parked as recorded in `ai/team:QUEUE.md`. Do not consolidate existing PRs mechanically without confirming the acceptance boundary.
+- PR #523 (`ai/repo-efficiency-20261230`) recorded head: `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`; current status remains VALIDATING. Exact-head Actions/VMware evidence must be refreshed before disposition. No VM acceptance or GREEN claim is made here.
+
+## Immediate follow-up
+
+Continue control-plane validation and coordinate deletion of only `ai/member/worker-2` via an authenticated Git ref deletion. Preserve `w2/*` task branches and all other identity refs. Keep worker-1 focused on #521.
+
+---
+
 # Research Lead Handoff — Repository AI efficiency refactor
 
 ## Current task
