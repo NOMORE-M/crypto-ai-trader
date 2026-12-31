@@ -9,5 +9,95 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "013bfc64798fc910627890f277352a98d5676554",
-  "head_sha_note": "Live PR #521 body and commit lookup identify current head 013bfc64798fc910627890f277352a98d5676554; compare against main 5983c2c23115a816efbf48e306c6a85da7785dea is 375 ahead / 0 behind. PR remains OPEN / DRAFT / NOT ACCEPTED. Latest hosted Python quality run 52885990283 on this exact head passed Ruff and strict Mypy on Python 3.11 and 3.12, but full pytest failed on both: 1,170 passed, 3 failed, 1 skipped. Failures: tests/test_early_warning_threshold.py::test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates; tests/test_q_t_onset_observability.py::test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable; tests/test_q_t_onset_observability.py::test_complete_fill_after_target_or_over_cap_is_not_actionable. Hosted CI is diagnostic only. Latest owner VMware W1 report run 20261230T195025Z-35749 tested older SHA bc67de93a55ddb1e1ce40f287b2a254ddcbf339b against main 5983c2c23115a816efbf48e306c6a85da7785dea; it is stale for current head. No exact-head VMware validation exists in the inspected report. Current repository checkout/SSH execution workspace is not exposed in this session, so no source edits or authoritative validation were performed. Keep #521 active, #519 queued, and do not merge or advance.
+  "active_head_sha": "0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f",
+  "head_sha_note": "Remote PR #521 head is 0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f; main is 5983c2c23115a816efbf48e306c6a85da7785dea (376 ahead / 0 behind). A test-only candidate repair aligns threshold test data with the existing actionability-first tie-break and supplies support-qualified synthetic onset fixtures while preserving the no-support suppression contract. GitHub Actions for this exact SHA is in progress; local checkout/VM execution is unavailable in this session. Latest W1 VMware report 20261230T195025Z-35749 tested stale SHA bc67de93a55ddb1e1ce40f287b2a254ddcbf339b. No exact-head VMware result. Task remains ACTIVE / NOT ACCEPTED; PR stays OPEN / DRAFT; do not merge or advance.",
+  "work_branches": {
+    "active": [
+      "w1/early-warning-actionability-scorecard-20261228"
+    ],
+    "queued": [
+      "w2/qt-evaluator-post-collection-fixes-20261228",
+      "w2/partial-entry-protection-recovery-order-20261228",
+      "w2/trial-ledger-validation-firewall-20261228",
+      "docs/agents-research-lead-worker-assignments-20261223",
+      "w2/c8-learning-labels-extraction-20261224",
+      "w2/long-only-order-builder-20261225"
+    ]
+  },
+  "queue": [
+    {
+      "order": 1,
+      "id": "QUALITY-001",
+      "pr": 521,
+      "branch": "w1/early-warning-actionability-scorecard-20261228",
+      "status": "ACTIVE",
+      "title": "Finish current synthetic warning/actionability scorecard and project-wide quality repair; obtain exact-head VMware evidence."
+    },
+    {
+      "order": 2,
+      "id": "QUALITY-002",
+      "pr": 519,
+      "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
+      "status": "QUEUED",
+      "title": "Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile with current main."
+    },
+    {
+      "order": 3,
+      "id": "FAMILY-495",
+      "pr": 519,
+      "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
+      "status": "QUEUED",
+      "title": "Complete exact statistical-grid closeout of merged #502; retain PROVISIONAL uncertainty and B=0.1."
+    },
+    {
+      "order": 4,
+      "id": "PROTECTION-510",
+      "pr": 510,
+      "branch": "w2/partial-entry-protection-recovery-order-20261228",
+      "status": "PARKED",
+      "title": "Partial LONG BUY protection recovery; requires #495 disposition and explicit research-lead release."
+    },
+    {
+      "order": 5,
+      "id": "TRIAL-484",
+      "pr": null,
+      "branch": "w2/trial-ledger-validation-firewall-20261228",
+      "status": "QUEUED",
+      "title": "Complete immutable trial ledger and validation firewall; no candidate comparison before acceptance."
+    },
+    {
+      "order": 6,
+      "id": "DOCS-327",
+      "pr": 327,
+      "branch": "docs/agents-research-lead-worker-assignments-20261223",
+      "status": "QUEUED",
+      "title": "Review agent/workflow documentation after PR #523 disposition; retire #327 if fully superseded."
+    },
+    {
+      "order": 7,
+      "id": "LABEL-335",
+      "pr": 335,
+      "branch": "w2/c8-learning-labels-extraction-20261224",
+      "status": "QUEUED",
+      "title": "Historical outcome-label extraction; P2 deferred pending explicit reprioritisation."
+    },
+    {
+      "order": 8,
+      "id": "LONGONLY-359",
+      "pr": 359,
+      "branch": "w2/long-only-order-builder-20261225",
+      "status": "QUEUED",
+      "title": "LONG-only order-construction cleanup; P2 deferred pending explicit reprioritisation."
+    }
+  ],
+  "parked": [
+    {
+      "id": "PROTECTION-510",
+      "pr": 510,
+      "branch": "w2/partial-entry-protection-recovery-order-20261228",
+      "status": "PARKED",
+      "reason": "Requires #495 disposition and explicit research-lead release; do not advance."
+    }
+  ],
+  "update_policy": "Only the sole implementation worker updates this identity branch at task start, meaningful checkpoint, blocker and completion. Research lead updates ai/team. Work is strictly sequential."
+}
