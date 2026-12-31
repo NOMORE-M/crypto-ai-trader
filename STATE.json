@@ -6,11 +6,11 @@
   "role_branch": "ai/member/worker-1",
   "status": "ACTIVE",
   "current_task_id": "QUALITY-001",
-  "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
-  "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
+  "current_task_title": "Verify post-merge main quality gates for PR #521 before advancing the queue",
+  "active_work_branch": "main",
   "active_pr": 521,
-  "active_head_sha": "12a4e083a8a573828cec84aac5a1aa0a11fe0215",
-  "head_sha_note": "PR #521 head 12a4e083a8a573828cec84aac5a1aa0a11fe0215, base main 5983c2c23115a816efbf48e306c6a85da7785dea, 389 ahead / 0 behind. Exact-head VMware run 20261231T052230Z-62032: candidate FINAL_BRANCH_RESULT=PASS, ALL_STAGES=PASS, STAGE_FAILURE_COUNT=0; all required repository-wide Ruff, strict mypy, full pytest, focused scorecard, threshold, quote-pilot and shell-regression gates passed. Pinned main 5983c2c23115a816efbf48e306c6a85da7785dea remains red on threshold Ruff/pytest, repository Ruff, mypy and full pytest; wrapper overall ALL_BRANCHES=FAIL solely because pre-merge main baseline fails. W1 report publication succeeded at ac01bb7b895d64929877b4840f6b0044feb44c18; exact candidate report says PASS. Shared change history restored to main and duplicate change note removed; one 10-line task note retained. PR description and issue #487/#486/#454 checkpoints updated. Candidate is ready for exact-head merge; after merge must validate resulting main green before activating #519. PR #521 remains unmerged until exact-head merge response and post-merge verification. #94 remains OPEN / NOT ACCEPTED; no data/training/market replay/promotion/live activity.",
+  "active_head_sha": "7ee4925c93deae707ca64e8f63012d0be7e7d1bb",
+  "head_sha_note": "PR #521 merged at exact tested head 12a4e083a8a573828cec84aac5a1aa0a11fe0215 in squash commit 7ee4925c93deae707ca64e8f63012d0be7e7d1bb on 2026-12-31 05:25:42Z. GitHub confirms PR CLOSED/MERGED and automatically deleted remote source branch. Exact candidate VMware run 20261231T052230Z-62032 recorded candidate FINAL_BRANCH_RESULT=PASS, ALL_STAGES=PASS, zero failed stages; report commit ac01bb7b895d64929877b4840f6b0044feb44c18. Pre-merge main baseline at 5983c2c... failed its gates, all repaired on candidate. Queue remains on QUALITY-001 solely for post-merge main validation; run VMware against resulting main 7ee4925c93deae707ca64e8f63012d0be7e7d1bb. Do not activate #519 until that main run passes all required stages. PR #487/#486/#454 remain OPEN pending any later #484-gated scope. #94 remains OPEN / NOT ACCEPTED; no market replay, training, calibration fitting, promotion, testnet or live activity.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
