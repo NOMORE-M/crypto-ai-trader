@@ -9,15 +9,14 @@
   "current_task_title": "Complete current early-warning scorecard and whole-repository quality repair",
   "active_work_branch": "w1/early-warning-actionability-scorecard-20261228",
   "active_pr": 521,
-  "active_head_sha": "35d4eeea4f668d56edafe4eab2999d768807262c",
-  "head_sha_note": "Remote PR #521 head verified at 35d4eeea4f668d56edafe4eab2999d768807262c; main 5983c2c23115a816efbf48e306c6a85da7785dea (382 ahead / 0 behind). Latest changes are test/validation-only: corrected threshold tie fixture; support-qualified onset EQ tests; fixed the high-EQ test to count 20 support-only UNFILLED warnings within the aggregate EARLY_WARNING_NOT_ACTIONABLE disposition (21 total including the high-EQ fill); owner validation wrapper applies candidate fail-closed runner to main; candidate runner now invokes its own paired fail-closed harness by SCRIPT_DIR so the baseline tests the same candidate runner/harness contract. Latest GitHub Actions run 52889430036 is queued for this exact head. No repo worktree/VM shell access; no exact-head VMware evidence. Keep task ACTIVE / NOT ACCEPTED, PR OPEN / DRAFT; do not merge or advance.",
+  "active_head_sha": "eea25141f86b23bbb3c66231042b9dc02ab86286",
+  "head_sha_note": "Current remote PR #521 head eea25141f86b23bbb3c66231042b9dc02ab86286; base main 5983c2c23115a816efbf48e306c6a85da7785dea, compare 386 ahead / 0 behind. The head adds only the README PROGRAMME-STATUS block after code/runner head 8224f473933bff47632a22cab4c6b1de5052e4d9. Actions run 52890208118 on that code head is in progress: change-history passed and both Python 3.11/3.12 Ruff and strict Mypy passed; full pytest in progress. Prior exact code head 35d4eeea4f668d56edafe4eab2999d768807262c passed on both Python versions (1,173 passed / 1 skipped each). Current PR carries money-path label because it completes the trusted pre-submit protective quote fill path from #488/#491: only persisted internal protective reduce-only Spot MARKET SELL may use a pre-submit quote; ordinary fills retain strict timestamp chronology. The VM wrapper now ensures worker contains latest remote main and fails if main or worker refs move during run. No current-head VMware validation; last W1 report stale at bc67de93.... Keep #521 ACTIVE / OPEN / DRAFT / NOT ACCEPTED; #519 queued; no merge/queue progression.",
   "work_branches": {
     "active": [
       "w1/early-warning-actionability-scorecard-20261228"
     ],
     "queued": [
       "w2/qt-evaluator-post-collection-fixes-20261228",
-      "w2/partial-entry-protection-recovery-order-20261228",
       "w2/trial-ledger-validation-firewall-20261228",
       "docs/agents-research-lead-worker-assignments-20261223",
       "w2/c8-learning-labels-extraction-20261224",
@@ -31,7 +30,7 @@
       "pr": 521,
       "branch": "w1/early-warning-actionability-scorecard-20261228",
       "status": "ACTIVE",
-      "title": "Finish current synthetic warning/actionability scorecard and project-wide quality repair; obtain exact-head VMware evidence."
+      "title": "Finish current scorecard, related synthetic #486/#454 deliverables and project-wide quality repair; exact-head VMware evidence required."
     },
     {
       "order": 2,
@@ -39,7 +38,7 @@
       "pr": 519,
       "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
       "status": "QUEUED",
-      "title": "Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile with current main."
+      "title": "Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main."
     },
     {
       "order": 3,
@@ -47,7 +46,7 @@
       "pr": 519,
       "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
       "status": "QUEUED",
-      "title": "Complete exact statistical-grid closeout of merged #502; retain PROVISIONAL uncertainty and B=0.1."
+      "title": "Complete exact statistical-grid closeout of merged #502; verify immutable artifacts; keep uncertainty PROVISIONAL and B=0.1."
     },
     {
       "order": 4,
@@ -55,7 +54,7 @@
       "pr": 510,
       "branch": "w2/partial-entry-protection-recovery-order-20261228",
       "status": "PARKED",
-      "title": "Partial LONG BUY protection recovery; requires #495 disposition and explicit research-lead release."
+      "title": "Resume only after #495 disposition and explicit research-lead release."
     },
     {
       "order": 5,
@@ -63,7 +62,7 @@
       "pr": null,
       "branch": "w2/trial-ledger-validation-firewall-20261228",
       "status": "QUEUED",
-      "title": "Complete immutable trial ledger and validation firewall; no candidate comparison before acceptance."
+      "title": "Complete immutable trial ledger and validation firewall; no candidate comparisons before acceptance."
     },
     {
       "order": 6,
@@ -71,23 +70,23 @@
       "pr": 327,
       "branch": "docs/agents-research-lead-worker-assignments-20261223",
       "status": "QUEUED",
-      "title": "Review agent/workflow documentation after PR #523 disposition; retire #327 if fully superseded."
+      "title": "Assess remaining documentation requirements after PR #523 disposition; retire #327 if fully superseded."
     },
     {
       "order": 7,
       "id": "LABEL-335",
       "pr": 335,
       "branch": "w2/c8-learning-labels-extraction-20261224",
-      "status": "QUEUED",
-      "title": "Historical outcome-label extraction; P2 deferred pending explicit reprioritisation."
+      "status": "DEFERRED",
+      "title": "Historical outcome-label extraction; no work until explicit reprioritisation."
     },
     {
       "order": 8,
       "id": "LONGONLY-359",
       "pr": 359,
       "branch": "w2/long-only-order-builder-20261225",
-      "status": "QUEUED",
-      "title": "LONG-only order-construction cleanup; P2 deferred pending explicit reprioritisation."
+      "status": "DEFERRED",
+      "title": "LONG-only order-construction cleanup; no work until explicit reprioritisation."
     }
   ],
   "parked": [
@@ -96,7 +95,7 @@
       "pr": 510,
       "branch": "w2/partial-entry-protection-recovery-order-20261228",
       "status": "PARKED",
-      "reason": "Requires #495 disposition and explicit research-lead release; do not advance."
+      "reason": "Requires #495 disposition and explicit research-lead release."
     }
   ],
   "update_policy": "Only the sole implementation worker updates this identity branch at task start, meaningful checkpoint, blocker and completion. Research lead updates ai/team. Work is strictly sequential."
