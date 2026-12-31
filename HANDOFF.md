@@ -2,32 +2,35 @@
 
 ## Active task
 PR #521 — `w1/early-warning-actionability-scorecard-20261228`
-- Current remote PR head: `013bfc64798fc910627890f277352a98d5676554`.
+- Current remote PR head: `0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f`.
 - Current main / PR base: `5983c2c23115a816efbf48e306c6a85da7785dea`.
-- Compare: 375 commits ahead / 0 behind; merge base equals current main.
+- Compare: 376 commits ahead / 0 behind; merge base equals current main.
 - PR #521 is OPEN / DRAFT / NOT ACCEPTED. Issue #487 remains OPEN. No merge or progression to #519.
-- Worker-1 is the sole implementation worker and owns all former W1/W2 implementation work. #519 remains the next serial task only after #521 final disposition.
+- Worker-1 is the sole implementation worker. #519 remains next, followed by the updated serial queue on `ai/team:QUEUE.md`.
 
-## Current evidence
-- The latest W1 owner VMware report is run `20261230T195025Z-35749`, testing older head `bc67de93a55ddb1e1ce40f287b2a254ddcbf339b` exactly against main `5983c2c23115a816efbf48e306c6a85da7785dea`. It is stale for current head `013bfc64798fc910627890f277352a98d5676554`.
-- That owner run had passing prechecks, fail-closed and publisher harnesses, scorecard focused gates, and quote-pilot gates, but threshold Ruff/pytest, repository Ruff and full pytest failed. It did not establish acceptance for later commits.
-- Hosted Python quality run `52885990283` is on current head `013bfc64798fc910627890f277352a98d5676554`. Ruff and strict Mypy passed on Python 3.11 and 3.12. Full pytest failed on both: 1,170 passed, 3 failed, 1 skipped. Hosted CI is diagnostic, not VMware acceptance.
-- Current hosted failures:
-  1. `tests/test_early_warning_threshold.py::test_missing_eq_evidence_skips_eq_tiebreak_for_all_tied_candidates` — selected threshold is `0.80`, expected `0.50`; inspect candidate tie-break ordering and the no-EQ evidence semantics.
-  2. `tests/test_q_t_onset_observability.py::test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable` — expected the complete-fill EQ diagnostic `(Decimal("0.34"),)`, received an empty tuple.
-  3. `tests/test_q_t_onset_observability.py::test_complete_fill_after_target_or_over_cap_is_not_actionable` — expected complete-fill EQ diagnostics for two non-actionable complete fills, received an empty tuple.
-- Preserve the contract: all complete filled entries, including late/cap-violating/EQ-at-or-above-1/3 fills, remain in the complete-fill EQ distribution when onset support is evaluable; only actionable-entry credit is withheld. Missing execution evidence remains UNKNOWN. Keep strict interval/availability, physical episode/H/tau identity, and B=0.1 semantics.
-- Current runner `scripts/run_tests.sh` already invokes `ruff check .` and retains independent required stages. Do not regress its fail-closed behavior or publisher isolation.
-- `vm-results:VM Results W1.txt` currently contains reports only through `20261230T195025Z-35749`; no report for `013bfc...` was found. Do not reuse stale reports.
+## Current test repair candidate
+Commit `0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f` changes only two test files:
+- `tests/test_early_warning_threshold.py`: the missing-EQ tie-break fixture now uses EQ 0.34 on the higher-threshold candidate. Both candidates consequently have actionable-entry recall 0; the missing EQ value still causes the EQ tie-break to be skipped, and the earlier forecast lead selects 0.50. The previous 0.10 value made the higher threshold strictly better on the earlier actionable-entry objective, so expecting 0.50 contradicted the selector's established ordering.
+- `tests/test_q_t_onset_observability.py`: adds 20 synthetic early-target / UNFILLED events spread over five complete weeks to provide the frozen support floor, without adding any complete-fill EQ samples. The high-EQ and late/over-cap complete-fill assertions now run with 70 complete days, 10 weeks and at least 20 early events in five event weeks.
+- The existing unsupported-stratum test continues to assert that EQ distributions are withheld when the support floor is not met.
+- No production source, label, H/tau, warning or actionability policy was changed by this candidate commit.
 
-## Next safe actions
-1. Obtain the existing repository worktree/SSH execution capability (not exposed by the tools in this session). Do not fabricate local test results or attempt unvalidated source edits through GitHub contents writes.
-2. Reproduce the three current-head test failures locally, trace source and fixtures, and make the smallest contract-preserving fixes on the existing active branch only.
-3. Run focused tests and relevant Ruff/Mypy first; then run all repository-wide required checks and shell/publisher harnesses.
-4. Run exact-head VMware validation for current main plus the exact current #521 branch. Confirm expected SHA equals actual SHA and inspect the W1 report. Do not claim GREEN or NO_REGRESSION without the required baseline evidence.
-5. Keep PR #521 open/draft until every required acceptance gate is met. Reconcile #487, PR body, global queue and this handoff before any final disposition.
+## Validation
+- GitHub Actions Python quality run for exact head `0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f` is run `52888282455`; it was IN_PROGRESS at last poll. Recheck its final jobs and logs before treating the test changes as verified.
+- Prior exact current-head CI run `52885990283` on `013bfc64798fc910627890f277352a98d5676554`: Ruff and strict Mypy passed on Python 3.11 and 3.12; full pytest failed on both (1,170 passed, 3 failed, 1 skipped).
+- Latest W1 VMware report remains run `20261230T195025Z-35749`, which tested stale head `bc67de93a55ddb1e1ce40f287b2a254ddcbf339b` against main `5983c2c23115a816efbf48e306c6a85da7785dea`. It is not current-head acceptance.
+- No exact-head VMware report exists for `0d6c477f6bb68f5ee5b78a0e7759e250ce5aee8f`. GitHub Actions is diagnostic only.
+- This session has no repository checkout/worktree or connected VMware SSH shell. GitHub content and Git object APIs are available; an attempted public `git ls-remote` failed because this execution container cannot resolve github.com. No local source/test execution is claimed.
+
+## Next actions
+1. Poll CI run `52888282455` and inspect both Python job logs. If the three previously failing test cases pass and no new failure appears, mark this test-only candidate as hosted-CI verified (not VMware accepted). If failures persist, inspect the exact failure output and correct only the reproducer.
+2. Once hosted CI confirms the repairs, update PR #521's body to the current SHA and accurate validation state. Keep it OPEN / DRAFT / NOT ACCEPTED.
+3. Request one exact, no-merge owner VMware validation command for current main plus current #521 head using `scripts/vm_test.sh --no-merge`; verify expected/actual SHAs and W1 report publication. The current PR head must not move after that run.
+4. Complete fresh main-baseline versus candidate full Ruff, strict Mypy, full pytest and shell harness comparisons under `docs/coordination/QUALITY_REPAIR.md`. A green hosted test job does not replace these VMware checks.
+5. Reconcile issue #487, all PR-linked acceptance items, `ai/team:QUEUE.md`, worker `STATE.json` and this handoff before a final disposition.
 
 ## Safety and queue
 - Paper-only. No live/testnet trading, training, calibration fitting, candidate promotion, market-data replay, backfill, owner-data access or TOWNS activity.
 - Issue #94 remains OPEN / NOT ACCEPTED.
-- PR #519 remains queued; PR #327 disposition follows #519 and PR #523 sequencing. PRs #335/#359 remain queued. PR #510 remains parked.
+- #519 and #495 follow #521 serially. #510 is parked pending #495 and explicit release. #484 follows #507/#510 sequence in the global queue. #327 waits until #523 disposition. #335 and #359 remain deferred.
+- The deferred `src/crypto_trader/`, `tests/` and `scripts/` directory reorganisation remains post-queue only.
