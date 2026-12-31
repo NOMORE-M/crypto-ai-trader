@@ -9,8 +9,8 @@
   "current_task_title": "Take over Q_t evaluator and collection fixes; reconcile PR #519 with green current main",
   "active_work_branch": "w2/qt-evaluator-post-collection-fixes-20261228",
   "active_pr": 519,
-  "active_head_sha": "c4c445296fbc9db1c3810335a4a372623d41bf07",
-  "head_sha_note": "QUALITY-001 / PR #521 is DONE: merged at 7ee4925c93deae707ca64e8f63012d0be7e7d1bb and post-merge VMware run 20261231T053554Z-69760 passed exact main with ALL_STAGES=PASS, STAGE_FAILURE_COUNT=0, ALL_BRANCHES=PASS; W1 report published at vm-results commit 7d8333144ca69ffbafbb9f82584734abb736ff19. QUALITY-002 / PR #519 is now ACTIVE on the existing legacy W2 branch at exact current head c4c445296fbc9db1c3810335a4a372623d41bf07. Current main is 7ee4925c93deae707ca64e8f63012d0be7e7d1bb; compare main...PR branch is 176 ahead / 26 behind, diverged from merge base eac410eb65a2f033697988915bdfa290d73ea0c4. Preserve the existing branch history, sync main by normal merge/rebase without force push, resolve overlap conservatively, then reproduce/fix #514 defects and run exact-head VMware gates. #519 remains OPEN/DRAFT/NOT ACCEPTED until those gates pass. #495 follows only after #519 acceptance. #510/#507 remains parked pending #495 and explicit release; #484 follows #495/#507. #94 remains OPEN / NOT ACCEPTED; paper/synthetic only, no owner data, backfill, replay, training, calibration fitting, market selection, promotion, testnet or live activity.",
+  "active_head_sha": "c9e72e860a23a000914fc752a43ab6b63228375b",
+  "head_sha_note": "QUALITY-001 / PR #521 is DONE: merged at 7ee4925c93deae707ca64e8f63012d0be7e7d1bb and post-merge VMware run 20261231T053554Z-69760 passed exact main with ALL_STAGES=PASS, STAGE_FAILURE_COUNT=0, ALL_BRANCHES=PASS; report published at vm-results commit 7d8333144ca69ffbafbb9f82584734abb736ff19. QUALITY-002 / PR #519 is ACTIVE on existing branch w2/qt-evaluator-post-collection-fixes-20261228. Safely merged current main 7ee4925c93deae707ca64e8f63012d0be7e7d1bb into original branch head c4c445296fbc9db1c3810335a4a372623d41bf07 with normal two-parent merge c9e72e860a23a000914fc752a43ab6b63228375b, then pushed exact same remote head; clean worktree. Local focused validation at synced head: 212 tests PASS across five Q_t/evaluator modules; changed Python Ruff PASS; five-root scoped mypy PASS; git diff --check PASS. This is not full VMware acceptance. Exact-head VMware validation for current main plus #519 is still pending. PR #519 remains OPEN/DRAFT/NOT ACCEPTED. #495 follows only after #519 acceptance; #510/#507 remains parked pending #495 and explicit research lead release; #484 follows #495/#507. #327 depends on #523 disposition. #94 remains OPEN / NOT ACCEPTED; paper/synthetic only, no owner data/runtime, market data/replay/backfill, training, calibration fitting, thresholds/candidate selection, promotion, testnet or live activity.",
   "work_branches": {
     "active": [
       "w2/qt-evaluator-post-collection-fixes-20261228"
@@ -83,7 +83,7 @@
       "order": 8,
       "id": "LONGONLY-359",
       "pr": 359,
-      "branch": "w2/long-only-order-builder-20261225",
+      "branch": "w2/long-only-order-builder-20261228",
       "status": "DEFERRED",
       "title": "LONG-only order-construction cleanup; no work until explicit reprioritisation."
     }
