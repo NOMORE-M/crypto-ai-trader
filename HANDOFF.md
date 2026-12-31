@@ -53,7 +53,7 @@ Recovery search was extended to the connected file library. No title match for a
 **Disposition unchanged:** #495 OPEN / NOT ACCEPTED; no replay or new branch; request the original output or await separate research-lead authorization. EWT/Fano PROVISIONAL, arbitrary dependence/unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
 
 
-## Controlled replay authorization — next owner action
+## Controlled replay authorization — superseded by completed run
 
 Research lead decision: [issue comment 8257805212](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8257805212) authorizes exactly one reproduction. Use the existing clean detached checkout `$HOME/GitHubTraderBot-w1-487` at current main (the last owner-confirmed state was detached at `37772ed0b24a2d8ea78f798060ffea86f890c25`). Before execution, fetch origin/main and require HEAD equals origin/main, clean worktree, exact source/test blobs, and imported Python module path resolves to the checked-out source. The invocation must be exactly:
 
@@ -62,3 +62,34 @@ python -m crypto_trader.false_alert_bound_stress --full-grid --replications 250 
 ```
 
 Redirect stdout directly to a raw `.json` file and stderr to a separate log. Do not pipe or post-process stdout. Save Python version, main SHA, source/test blob IDs, exit code, byte count and SHA-256. Validate 220 report rows × 250 replications, 55,000 total, all six paired sensitivity records, 37 under-covered Wilson intervals and the adverse symbol/cohort case. Compare to 822,245 bytes and SHA-256 `0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7`. The one-run contract prohibits retry, tuning or code changes on mismatch. Keep the raw file for attachment and research-lead review.
+
+
+## Controlled replay result — 1 Jan 2027 (one run consumed)
+
+Research-lead authorization: issue comment [8257805212](https://github.com/NOMORE-M/crypto-ai-trader/issues/495#issuecomment-8257805212). Owner terminal evidence was supplied in chat.
+
+| Check | Result |
+|---|---|
+| Precheck | PASS; clean detached checkout, HEAD = origin/main |
+| Main SHA | `37772ed0b24a2d8ea78f798060ffea86f890c25` |
+| Source / test blobs | `8a0984d1ad0d9ce93ba7f0a61d944c1a94b17550` / `328012041a5604a495f18efc43ac17ea58d0fb64` |
+| Python | 3.12.3 |
+| CLI exit | 0 |
+| Raw output bytes | 822,245 — exact historical match |
+| Raw output SHA-256 | `0207614e3a69dcba441f6485018db4f13a99144cba96ebf35a30eebcde96ccb7` — exact historical match |
+| Report rows / outer reps | 220 / 55,000 |
+| Support | 52,885 evaluable; 2,115 NOT_EVALUABLE |
+| Coverage | 50,262 covered; pooled descriptive 95.04%; 37/220 under-covered; 68 lower endpoint >=95%; 115 intervals overlap 95%; range 50.4%–100% |
+| Undercoverage family counts | 13 Gamma-Poisson; 5 negative-binomial; 6 burst/Markov; 13 symbol-cluster |
+| Six 2k/10k pairs | all six present; EWT metric parity at six-decimal precision |
+| Adverse case | 20 weeks, 100 symbols, shared shock 0.75: 50.4% coverage (44.24%–56.54%), 48.8% false pass, zero support exclusions |
+
+**One structure check failed:** validator reports 219 unique scenario parameter configurations, not 220. Source-level cause: the base grid already includes Poisson / 20 weeks / 0.12 per day / perfect-positive cell overlap, and `required_cell_overlap_scenarios()` adds that same configuration again as its perfect-positive control. Thus there are 220 rows/seeded runs but 219 distinct parameter tuples. This is a genuine discrepancy against a literal “220 distinct scenarios” requirement; do not waive it without research-lead disposition. All other emitted checks passed. The byte-for-byte hash match shows this reconstructed output is identical to the historical digest, but does not resolve the distinct-configuration discrepancy.
+
+One authorized run consumed. **No retry, no code/test edit, no parameter change, and no second replay.** Owner preserved:
+- raw JSON: `/home/b/crypto-ai-trader-495-replay.zMIOEg/full-grid.stdout.json`
+- stderr: `/home/b/crypto-ai-trader-495-replay.zMIOEg/full-grid.stderr.log`
+- validator report: `/home/b/crypto-ai-trader-495-replay.zMIOEg/validation.txt`
+- metadata: `/home/b/crypto-ai-trader-495-replay.zMIOEg/metadata.txt`
+
+The raw JSON has not yet been attached to the issue/chat for independent byte-level inspection. Research lead disposition is required on the 219-vs-220 unique-config finding. #495 remains OPEN / NOT ACCEPTED. Frozen decision remains EWT/Fano PROVISIONAL, arbitrary dependence / unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
