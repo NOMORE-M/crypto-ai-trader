@@ -10,98 +10,25 @@ Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
 pipeline. Capture test and publication exit codes separately; a successful
 publisher must never relabel failed tests as green.
 
-PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate
-`main` plus the current W1 #487 and W2 #514/#519 implementation branches
-only when their exact remote refs exist. Always use `--no-merge`.
+PR #518 has merged the report publisher onto `main`. PR #521 is the
+single active implementation task. The wrapper below validates `main` and
+the exact remote head of the current worker branch with `--no-merge`,
+runs the shell/publisher prechecks, and publishes the report to `vm-results`.
+It captures test and publication status independently; publication success
+never changes a failed test into a pass.
 
 ```
 clear
-VM_LOG="/tmp/vm_test.log"
-VM_RAW_LOG="/tmp/vm_test.raw.log"
-PRECHECK_LOG="/tmp/vm_publisher_precheck.log"
-SHELL_CHECK_STATUS="PASS"
-PUBLISH_EXIT="NOT_RUN"
-VM_TEST_EXIT="NOT_RUN"
-MAIN_SHA=""
-VM_BRANCHES=()
-if git switch main && git pull --ff-only origin main && git fetch origin; then
-  MAIN_SHA="$(git rev-parse HEAD)"
-  VM_BRANCHES=(main)
-  for TASK_BRANCH in "w1/early-warning-actionability-scorecard-20261228" "w2/qt-evaluator-post-collection-fixes-20261228"; do
-    TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
-    TASK_REF_EXIT=$?
-    TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
-    if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
-      VM_BRANCHES+=("$TASK_BRANCH")
-      printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
-    elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
-      printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
-    else
-      printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
-      SHELL_CHECK_STATUS="FAIL"
-    fi
-  done
-  : > "$PRECHECK_LOG"
-  printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
-  run_precheck() {
-    local stage="$1"
-    shift
-    if "$@"; then
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$stage" >> "$PRECHECK_LOG"
-    else
-      CHECK_EXIT=$?
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$stage" "$CHECK_EXIT" >> "$PRECHECK_LOG"
-      SHELL_CHECK_STATUS="FAIL"
-    fi
-  }
-  run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
-  run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
-  run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
-  run_precheck BASH_N_PUBLISHER bash -n scripts/publish_vm_results.sh
-  run_precheck BASH_N_PUBLISHER_HARNESS bash -n scripts/test_publish_vm_results.sh
-  run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
-  run_precheck PUBLISHER_HARNESS bash scripts/test_publish_vm_results.sh
-  printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
-  VM_COMMAND="${VM_COMMAND% }"
-
-  if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
-    if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
-      VM_TEST_EXIT=0
-    else VM_TEST_EXIT=$?
-    fi
-    cat "$PRECHECK_LOG" "$VM_RAW_LOG" > "$VM_LOG"
-  else
-    VM_TEST_EXIT=126
-    {
-      cat "$PRECHECK_LOG"
-      printf 'SHELL_CHECKS=FAIL\n'
-      printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
-      printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
-    } > "$VM_LOG"
-  fi
-
-  if bash scripts/publish_vm_results.sh --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
-    PUBLISH_EXIT=0
-  else PUBLISH_EXIT=$?
-  fi
-  grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
-  printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
-  printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
-  printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
-  printf 'Full VM log retained at %s\n' "$VM_LOG"
-  printf 'Publisher prechecks retained at %s\n' "$PRECHECK_LOG"
-else
-  printf 'GIT_SYNC_FAILED=1; VMware and publication were not started.\n'
-fi
+bash scripts/owner_quality_validation.sh
 ```
 
-The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`.
-The `vm-results` branch is an orphaned report-only branch whose entire tree
-contains exactly those two files. Each new publisher commit stages and changes
-only those two paths; the full VM log remains under `/tmp` and is never pushed.
+There is one implementation worker. Each run appends `main` plus the selected
+task-branch records to `VM Results W1.txt` only. The legacy
+`VM Results W2.txt` remains present and byte-for-byte unchanged; both files
+remain available as historical evidence. The `vm-results` branch is an
+orphaned report-only branch whose tree contains exactly those two files.
+Each publisher commit stages and pushes only `VM Results W1.txt`; full VM
+logs stay under `/tmp` and are never pushed.
 The publisher fetches only the `vm-results` ref, safely accepts its one-time
 root rewrite, and uses a normal non-force push with bounded retry on a race.
 Test status and publication status remain independent:

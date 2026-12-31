@@ -147,8 +147,8 @@ run_publisher() {
     fi
 }
 
-# 1. Fully green run appends shared main + W1-only and W2-only branch
-#    results to separate files in exactly one commit/push.
+# 1. A single-worker run appends main and both legacy-prefix branch sections
+#    to W1.txt only, in exactly one commit/push; W2.txt stays byte-identical.
 new_fixture green
 ROOT="$TMP_ROOT/green"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
@@ -160,30 +160,28 @@ assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 W1_FILE="$ROOT/owner/VM Results W1.txt"
 W2_FILE="$ROOT/owner/VM Results W2.txt"
+W2_BLOB_BEFORE="$("$REAL_GIT" -C "$ROOT/owner" rev-parse HEAD:'VM Results W2.txt')"
 assert_file_contains "$W1_FILE" 'BRANCH=main'
 assert_file_contains "$W1_FILE" 'BRANCH=w1/sample-branch'
-assert_file_not_contains "$W1_FILE" 'BRANCH=w2/sample-branch'
-assert_file_contains "$W2_FILE" 'BRANCH=main'
-assert_file_contains "$W2_FILE" 'BRANCH=w2/sample-branch'
-assert_file_not_contains "$W2_FILE" 'BRANCH=w1/sample-branch'
+assert_file_contains "$W1_FILE" 'BRANCH=w2/sample-branch'
+assert_file_contains "$W1_FILE" 'REPORT_WORKER=worker-1'
 assert_file_contains "$W1_FILE" 'FINAL_BRANCH_RESULT=PASS'
 assert_file_contains "$W1_FILE" 'STAGE_REPOSITORY_RUFF=PASS'
 assert_file_contains "$W1_FILE" 'PUBLISHER_PRECHECK_STAGE_BASH_N=PASS'
 assert_file_contains "$W1_FILE" 'PYTEST_FAILURE_SUMMARY_BEGIN'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_fixture.py::test_failure - AssertionError: fixture failure'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
-assert_file_not_contains "$W1_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
-assert_file_contains "$W2_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
-assert_file_not_contains "$W2_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
-assert_file_contains "$W2_FILE" 'PYTEST_FAILURE_SUMMARY_END'
-assert_file_contains "$W2_FILE" 'VM_TEST_EXIT_STATUS=0'
+assert_file_contains "$W1_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
+assert_file_not_contains "$W2_FILE" 'RUN_ID='
+W2_BLOB_AFTER="$("$REAL_GIT" -C "$ROOT/owner" rev-parse HEAD:'VM Results W2.txt')"
+[[ "$W2_BLOB_BEFORE" == "$W2_BLOB_AFTER" ]] || fail "publisher changed the untouched W2 report blob"
 report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/vm-results | sort)"
 expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
 [[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "vm-results branch contains paths beyond the two report text files"
 after_count="$("$REAL_GIT" -C "$ROOT/owner" rev-list --count origin/vm-results)"
-[[ "$after_count" -eq $((before_count + 1)) ]] || fail "green run did not publish both reports in one commit"
+[[ "$after_count" -eq $((before_count + 1)) ]] || fail "green run did not publish exactly one report commit"
 changed_files="$("$REAL_GIT" -C "$ROOT/owner" diff-tree --no-commit-id --name-only -r origin/vm-results | sort | tr '\n' ' ')"
-[[ "$changed_files" == 'VM Results W1.txt VM Results W2.txt ' ]] || fail "publisher commit changed files outside the two worker reports"
+[[ "$changed_files" == 'VM Results W1.txt ' ]] || fail "publisher commit must change only VM Results W1.txt"
 assert_file_not_contains "$W1_FILE" 'do-not-publish-this-value'
 assert_file_not_contains "$W2_FILE" 'do-not-publish-this-value'
 
@@ -201,10 +199,10 @@ assert_file_contains "$ROOT/owner/VM Results W1.txt" 'VM_TEST_EXIT_STATUS=1'
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'VM_ALL_BRANCHES_STATUS=FAIL'
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'STAGE_FULL_PYTEST_DETAIL=fixture_pytest_status'
-assert_file_contains "$ROOT/owner/VM Results W2.txt" 'BRANCH=w2/sample-branch'
-assert_file_not_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=w2/sample-branch'
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=w2/sample-branch'
+assert_file_not_contains "$ROOT/owner/VM Results W2.txt" 'RUN_ID='
 
-# 3. A rejected push keeps both complete local reports and the original full
+# 3. A rejected push keeps only the selected local report and original full
 #    VM log. The publisher failure must not change the recorded test result.
 new_fixture push-fail
 ROOT="$TMP_ROOT/push-fail"
@@ -222,16 +220,15 @@ if run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "
 fi
 assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED'
 LOCAL_DIR="$(sed -n 's/^LOCAL_REPORT_DIR=//p' "$ROOT/publish.out" | tail -n 1)"
-[[ -f "$LOCAL_DIR/VM Results W1.txt" ]] || fail "local W1 report missing after push failure"
-[[ -f "$LOCAL_DIR/VM Results W2.txt" ]] || fail "local W2 report missing after push failure"
+[[ -f "$LOCAL_DIR/VM Results W1.txt" ]] || fail "local worker report missing after push failure"
+[[ ! -e "$LOCAL_DIR/VM Results W2.txt" ]] || fail "publisher unexpectedly copied the untouched W2 report"
 [[ -f "$LOCAL_DIR/vm_test.log" ]] || fail "full VM log copy missing after push failure"
 cmp -s "$ROOT/vm_test.log" "$LOCAL_DIR/vm_test.log" || fail "retained VM log differs from original"
 assert_file_contains "$LOCAL_DIR/VM Results W1.txt" 'VM_TEST_EXIT_STATUS=1'
-assert_file_contains "$LOCAL_DIR/VM Results W2.txt" 'VM_TEST_EXIT_STATUS=1'
 
 # 4. Simulate another publisher advancing vm-results between our fetch and
 #    push. The first push must be rejected; a bounded re-fetch/rebuild must
-#    preserve the concurrent record and append this run exactly once.
+#    preserve the concurrent record and append this run's single report once.
 new_fixture race
 ROOT="$TMP_ROOT/race"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
@@ -271,12 +268,12 @@ assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost W1 run record"; }
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 2 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W2.txt"; fail "race retry duplicated or lost W2 run record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 3 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost a worker branch record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 0 ]] || fail "race retry changed the W2 report"
 
 # 5. An intentional report-only branch rewrite is fetched safely by a clone
 #    that still has the old remote-tracking ref. Existing report contents are
-#    retained, and the next publication remains limited to the two text files.
+#    retained, and the next publication changes only W1.txt.
 new_fixture rewrite
 ROOT="$TMP_ROOT/rewrite"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
@@ -287,7 +284,9 @@ write_log "$ROOT/vm_test.log" "$MAIN_SHA" PASS PASS PASS
 "$REAL_GIT" -C "$ROOT/rewriter" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/rewriter" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/rewriter" switch --orphan vm-results-reset >/dev/null 2>&1
-"$REAL_GIT" -C "$ROOT/rewriter" rm -rf . >/dev/null 2>&1
+if [[ -n "$("$REAL_GIT" -C "$ROOT/rewriter" ls-files)" ]]; then
+    "$REAL_GIT" -C "$ROOT/rewriter" rm -rf . >/dev/null 2>&1
+fi
 printf 'preserved earlier W1 history\n' > "$ROOT/rewriter/VM Results W1.txt"
 printf 'preserved earlier W2 history\n' > "$ROOT/rewriter/VM Results W2.txt"
 "$REAL_GIT" -C "$ROOT/rewriter" add -- 'VM Results W1.txt' 'VM Results W2.txt'
@@ -303,24 +302,30 @@ report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/
 expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
 [[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
 
-# 6. Tmux safety: inspect only the first owner-command block in AGENTS.md.
-#    It must capture both statuses in if branches and avoid shell-terminating
-#    directives in the interactive block.
-AGENTS_FILE="$SCRIPT_DIR/../AGENTS.md"
-if [[ -f "$AGENTS_FILE" ]]; then
-    awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5\. THE OWNER.S TEST COMMAND/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$AGENTS_FILE" > "$TMP_ROOT/owner-command.txt"
-    if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
-        fail "owner command contains a tmux-terminating directive"
-    fi
-    grep -Fq 'if bash "$CANDIDATE_DIR/scripts/publish_vm_results.sh"' "$TMP_ROOT/owner-command.txt" ||
-        fail "owner command does not call publisher in a status-safe if branch"
-    grep -Fq 'else PUBLISH_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
-        fail "owner command does not capture publisher exit status"
-    if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
-        fail "publisher contains a force-push command"
-    fi
-    grep -Fq 'else VM_TEST_EXIT=$?' "$TMP_ROOT/owner-command.txt" ||
-        fail "owner command does not capture test exit status"
+# 6. Tmux safety: the canonical owner command is intentionally one short
+#    invocation. The wrapper owns exact-SHA checks and independent statuses.
+VM_VALIDATION_FILE="$SCRIPT_DIR/../docs/coordination/VM_VALIDATION.md"
+OWNER_VALIDATION_SCRIPT="$SCRIPT_DIR/owner_quality_validation.sh"
+[[ -f "$VM_VALIDATION_FILE" ]] || fail "VM validation instructions are missing"
+[[ -f "$OWNER_VALIDATION_SCRIPT" ]] || fail "owner quality validation wrapper is missing"
+awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5[.] THE OWNER.S TEST COMMAND$/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$VM_VALIDATION_FILE" > "$TMP_ROOT/owner-command.txt"
+[[ "$(head -n 1 "$TMP_ROOT/owner-command.txt")" == "clear" ]] ||
+    fail "owner command does not start with clear"
+if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
+    fail "owner command contains a tmux-terminating directive"
+fi
+grep -Fq 'bash scripts/owner_quality_validation.sh' "$TMP_ROOT/owner-command.txt" ||
+    fail "owner command does not invoke the validation wrapper"
+grep -Fq 'bash scripts/vm_test.sh --no-merge main "$BRANCH"' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not run main and the exact worker branch with --no-merge"
+grep -Fq 'if bash scripts/publish_vm_results.sh' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not call publisher in a status-safe if branch"
+grep -Fq 'PUBLISH_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not capture publisher exit status"
+grep -Fq 'VM_TEST_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
+    fail "validation wrapper does not capture test exit status"
+if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
+    fail "publisher contains a force-push command"
 fi
 
 # 7. The safe caller pattern preserves the failure codes but leaves its

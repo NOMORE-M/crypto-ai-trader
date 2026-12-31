@@ -8,17 +8,16 @@ import pytest
 
 from crypto_trader.early_warning_threshold import EarlyWarningScoreRow, EntryQualityEvidence
 from crypto_trader.q_t_alert_family import (
-    FamilyThresholdMetrics,
     CANONICAL_CELL,
     DEFAULT_CELL_PRIORITY,
-    QTEarlyAlertFamilyAudit,
     DEFAULT_ENABLED_CELLS,
+    FamilyThresholdMetrics,
+    QTEarlyAlertFamilyAudit,
     QTEarlyAlertFamilySelection,
     audit_q_t_alert_family_policy,
     select_q_t_alert_family_policy,
 )
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
-
 
 PARTITION_MANIFEST_ID = "synthetic-family-partitions-v1"
 SCAN_LEDGER_MANIFEST_ID = "synthetic-family-complete-scan-ledger-v1"
@@ -397,7 +396,10 @@ def test_earlier_actual_availability_wins_before_later_higher_score() -> None:
         "calibration_fit", "fit", FIT_DAYS,
         score_overrides=scores, availability_overrides=availability,
     )
-    audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
+    audit = make_family_rows(
+        "validation_audit", "audit", AUDIT_DAYS,
+        score_overrides=scores, availability_overrides=availability,
+    )
     selection = select_family(fit, audit)
     audit_report = audit_family(selection, audit, AUDIT_DAYS)
     episode = next(
@@ -481,7 +483,8 @@ def test_missing_enabled_cell_makes_union_not_evaluable_instead_of_a_zero_alert_
 
 def test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once() -> None:
     fit = make_family_rows(
-        "calibration_fit", "fit", FIT_DAYS, spanning_episode_index=0
+        "calibration_fit", "fit", FIT_DAYS,
+        spanning_episode_index=0, false_count=0,
     )
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
