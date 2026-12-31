@@ -1890,6 +1890,12 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
         target=outcome == "late_target_only",
         target_index=16 if outcome == "late_target_only" else 14,
     )
+    if outcome == "late_target_only":
+        candles = list(series.candles)
+        candles[16] = make_candle(
+            series.instrument, 16, "106", "106", "100", "105"
+        )
+        series = replace(series, candles=tuple(candles))
     if outcome == "stop_first":
         candles = list(series.candles)
         candles[14] = make_candle(
@@ -2190,7 +2196,15 @@ def test_event_execution_false_alert_rate_uses_complete_eligible_utc_days_only()
 
 
 def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() -> None:
-    series = make_q_event_series(target=True)
+    series = make_q_event_series(
+        target=True,
+        generated_at_by_index={
+            12: BASE + timedelta(minutes=65) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+            13: BASE + timedelta(minutes=70) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+        },
+    )
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
