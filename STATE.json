@@ -5,18 +5,17 @@
   "member_type": "ai",
   "role_branch": "ai/member/worker-1",
   "status": "ACTIVE",
-  "current_task_id": "QUALITY-001",
-  "current_task_title": "Verify post-merge main quality gates for PR #521 before advancing the queue",
-  "active_work_branch": "main",
-  "active_pr": 521,
-  "active_head_sha": "7ee4925c93deae707ca64e8f63012d0be7e7d1bb",
-  "head_sha_note": "PR #521 merged at exact tested head 12a4e083a8a573828cec84aac5a1aa0a11fe0215 in squash commit 7ee4925c93deae707ca64e8f63012d0be7e7d1bb on 2026-12-31 05:25:42Z. GitHub confirms PR CLOSED/MERGED and automatically deleted remote source branch. Exact candidate VMware run 20261231T052230Z-62032 recorded candidate FINAL_BRANCH_RESULT=PASS, ALL_STAGES=PASS, zero failed stages; report commit ac01bb7b895d64929877b4840f6b0044feb44c18. Pre-merge main baseline at 5983c2c... failed its gates, all repaired on candidate. Queue remains on QUALITY-001 solely for post-merge main validation; run VMware against resulting main 7ee4925c93deae707ca64e8f63012d0be7e7d1bb. Do not activate #519 until that main run passes all required stages. PR #487/#486/#454 remain OPEN pending any later #484-gated scope. #94 remains OPEN / NOT ACCEPTED; no market replay, training, calibration fitting, promotion, testnet or live activity.",
+  "current_task_id": "QUALITY-002",
+  "current_task_title": "Take over Q_t evaluator and collection fixes; reconcile PR #519 with green current main",
+  "active_work_branch": "w2/qt-evaluator-post-collection-fixes-20261228",
+  "active_pr": 519,
+  "active_head_sha": "c4c445296fbc9db1c3810335a4a372623d41bf07",
+  "head_sha_note": "QUALITY-001 / PR #521 is DONE: merged at 7ee4925c93deae707ca64e8f63012d0be7e7d1bb and post-merge VMware run 20261231T053554Z-69760 passed exact main with ALL_STAGES=PASS, STAGE_FAILURE_COUNT=0, ALL_BRANCHES=PASS; W1 report published at vm-results commit 7d8333144ca69ffbafbb9f82584734abb736ff19. QUALITY-002 / PR #519 is now ACTIVE on the existing legacy W2 branch at exact current head c4c445296fbc9db1c3810335a4a372623d41bf07. Current main is 7ee4925c93deae707ca64e8f63012d0be7e7d1bb; compare main...PR branch is 176 ahead / 26 behind, diverged from merge base eac410eb65a2f033697988915bdfa290d73ea0c4. Preserve the existing branch history, sync main by normal merge/rebase without force push, resolve overlap conservatively, then reproduce/fix #514 defects and run exact-head VMware gates. #519 remains OPEN/DRAFT/NOT ACCEPTED until those gates pass. #495 follows only after #519 acceptance. #510/#507 remains parked pending #495 and explicit release; #484 follows #495/#507. #94 remains OPEN / NOT ACCEPTED; paper/synthetic only, no owner data, backfill, replay, training, calibration fitting, market selection, promotion, testnet or live activity.",
   "work_branches": {
     "active": [
-      "w1/early-warning-actionability-scorecard-20261228"
+      "w2/qt-evaluator-post-collection-fixes-20261228"
     ],
     "queued": [
-      "w2/qt-evaluator-post-collection-fixes-20261228",
       "w2/trial-ledger-validation-firewall-20261228",
       "docs/agents-research-lead-worker-assignments-20261223",
       "w2/c8-learning-labels-extraction-20261224",
@@ -29,7 +28,7 @@
       "id": "QUALITY-001",
       "pr": 521,
       "branch": "w1/early-warning-actionability-scorecard-20261228",
-      "status": "ACTIVE",
+      "status": "DONE",
       "title": "Finish current scorecard, related synthetic #486/#454 deliverables and project-wide quality repair; exact-head VMware evidence required."
     },
     {
@@ -37,7 +36,7 @@
       "id": "QUALITY-002",
       "pr": 519,
       "branch": "w2/qt-evaluator-post-collection-fixes-20261228",
-      "status": "QUEUED",
+      "status": "ACTIVE",
       "title": "Take over Q_t evaluator/collection fixes and remaining quality defects; reconcile against current main."
     },
     {
