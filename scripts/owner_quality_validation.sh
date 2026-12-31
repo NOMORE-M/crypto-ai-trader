@@ -127,11 +127,11 @@ else
             in_branch && /^EXPECTED=/ { sub(/^EXPECTED=/, ""); print; exit }
         ' "$VM_RAW_LOG")"
         if [[ "$MAIN_TEST_SHA" != "$REMOTE_MAIN_SHA" ]]; then
-            printf 'VM_MAIN_REF_MOVED=expected_%s-tested_%s\\n' "$REMOTE_MAIN_SHA" "${MAIN_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
+            printf 'VM_MAIN_REF_MOVED=expected_%s-tested_%s\n' "$REMOTE_MAIN_SHA" "${MAIN_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
             VM_TEST_EXIT=1
         fi
         if [[ "$BRANCH_TEST_SHA" != "$EXPECTED_SHA" ]]; then
-            printf 'VM_WORKER_REF_MOVED=expected_%s-tested_%s\\n' "$EXPECTED_SHA" "${BRANCH_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
+            printf 'VM_WORKER_REF_MOVED=expected_%s-tested_%s\n' "$EXPECTED_SHA" "${BRANCH_TEST_SHA:-unknown}" >> "$VM_RAW_LOG"
             VM_TEST_EXIT=1
         fi
         {
