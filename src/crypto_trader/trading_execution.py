@@ -551,6 +551,16 @@ class PaperExecutionConfig:
         else:
             source = environ
 
+        require_venue_filter_text = source.get(
+            "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
+            "false",
+        ).strip().lower()
+        if require_venue_filter_text not in {"true", "false"}:
+            raise ValueError(
+                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
+            )
+        require_venue_filter_fidelity = require_venue_filter_text == "true"
+
         try:
             fill_text = source.get("PAPER_TRADING_MAX_FILL_QUANTITY_PER_TICK", "").strip()
             starting_cash = Decimal(
@@ -568,15 +578,6 @@ class PaperExecutionConfig:
             maximum_open_positions = int(
                 source.get("PAPER_TRADING_MAX_OPEN_POSITIONS", "5")
             )
-            require_venue_filter_text = source.get(
-                "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY",
-                "false",
-            ).strip().lower()
-            if require_venue_filter_text not in {"true", "false"}:
-                raise ValueError(
-                    "PAPER_TRADING_REQUIRE_VENUE_FILTER_FIDELITY must be true or false."
-                )
-            require_venue_filter_fidelity = require_venue_filter_text == "true"
             maximum_order_notional = Decimal(
                 source.get("PAPER_TRADING_MAX_ORDER_NOTIONAL", "1000")
             )
@@ -2254,7 +2255,12 @@ class SQLitePaperTradingStore:
                     """,
                     snapshot_values,
                 )
-                snapshot_id = int(snapshot_cursor.lastrowid)
+                snapshot_lastrowid = snapshot_cursor.lastrowid
+                if snapshot_lastrowid is None:
+                    raise TradingExecutionError(
+                        "Venue filter snapshot insert did not return a row ID."
+                    )
+                snapshot_id = snapshot_lastrowid
             evaluation_cursor = connection.execute(
                 """
                 INSERT INTO paper_order_filter_evaluations (
@@ -2280,7 +2286,12 @@ class SQLitePaperTradingStore:
                     market_json,
                 ),
             )
-            evaluation_id = int(evaluation_cursor.lastrowid)
+            evaluation_lastrowid = evaluation_cursor.lastrowid
+            if evaluation_lastrowid is None:
+                raise TradingExecutionError(
+                    "Venue filter evaluation insert did not return a row ID."
+                )
+            evaluation_id = evaluation_lastrowid
         return evaluation_id, fidelity_state, symbol_result, reason_codes
 
     def list_orders(self, limit: int = 100) -> tuple[PaperOrderDetails, ...]:
@@ -3372,9 +3383,21 @@ class SQLitePaperTradingStore:
             or bool(persisted_order["reduce_only"]) != order.reduce_only
         ):
             raise PaperPortfolioError("Fill request does not match the persisted paper order.")
+        is_protective_exit = bool(persisted_order["is_protective_exit"])
+        if is_protective_exit and not (
+            order.side is OrderSide.SELL
+            and order.order_type is OrderType.MARKET
+            and order.reduce_only
+        ):
+            raise PaperPortfolioError(
+                "Persisted protective-exit provenance is invalid."
+            )
         if (
             persisted_submitted_at is None
-            or observed_at < persisted_submitted_at
+            or (
+                observed_at < persisted_submitted_at
+                and not is_protective_exit
+            )
             or observed_at > now
         ):
             raise PaperPortfolioError(
@@ -4189,7 +4212,7 @@ class SQLitePaperTradingStore:
                 raw_filters = str(snapshot["raw_filters_json"])
                 expected_hash = hashlib.sha256(raw_filters.encode("utf-8")).hexdigest()
                 observed = _parse_timestamp(str(snapshot["observed_at"]))
-                instrument_key = "|".join(
+                instrument_key = "\x1f".join(
                     (
                         str(snapshot["exchange_id"]),
                         str(snapshot["market_type"]),
@@ -4349,7 +4372,7 @@ class SQLitePaperTradingStore:
             if snapshot_value is not None and snapshot is None:
                 reasons.append("snapshot_missing")
             if snapshot is not None and order is not None:
-                snapshot_key = "|".join(
+                snapshot_key = "\x1f".join(
                     (
                         str(snapshot["exchange_id"]),
                         str(snapshot["market_type"]),
@@ -4895,6 +4918,7 @@ class TradingExecutionModule(OrderExecutor):
             market_slippage_basis_points=self.config.slippage_basis_points,
         )
         self._order_lock = asyncio.Lock()
+        self._risk_ticker_override: MarketTicker | None = None
         self._closed = False
 
     async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
@@ -4911,6 +4935,15 @@ class TradingExecutionModule(OrderExecutor):
         self.store.ensure_daily_equity_baseline(self.config.quote_asset, now)
         positions = self.store.list_positions(self.config.quote_asset)
         for position in positions:
+            override = self._risk_ticker_override
+            if (
+                override is not None
+                and position.instrument == instrument
+                and position.mark_price == override.last_price
+                and position.mark_observed_at == override.observed_at
+            ):
+                # Reuse the mark only when it already reflects this exact quote.
+                continue
             ticker = await self._get_valid_ticker(position.instrument)
             self.store.update_mark(position.instrument, ticker.last_price, ticker.observed_at)
         snapshot = self.store.build_risk_snapshot(instrument, now)
@@ -5175,10 +5208,14 @@ class TradingExecutionModule(OrderExecutor):
             self.store.update_mark(
                 order.instrument, ticker.last_price, ticker.observed_at
             )
-            risk = await self.risk_manager.evaluate(
-                order,
-                ticker_override=ticker,
-            )
+            self._risk_ticker_override = ticker
+            try:
+                risk = await self.risk_manager.evaluate(
+                    order,
+                    ticker_override=ticker,
+                )
+            finally:
+                self._risk_ticker_override = None
             if risk.status is RiskDecisionStatus.REJECTED:
                 self.store.set_order_state(
                     order.client_order_id,
@@ -5725,9 +5762,8 @@ class TradingExecutionModule(OrderExecutor):
                     )
                     results.append(self._require_result(order.client_order_id))
                     continue
-                self.store.update_mark(
-                    order.instrument, ticker.last_price, ticker.observed_at
-                )
+                # Let the risk snapshot refresh the position mark. It can
+                # reuse an identical persisted mark or fetch a distinct snapshot.
                 risk_order = OrderRequest(
                     instrument=order.instrument,
                     side=order.side,
@@ -5739,10 +5775,14 @@ class TradingExecutionModule(OrderExecutor):
                     reduce_only=order.reduce_only,
                     maximum_entry_unit_cost=order.maximum_entry_unit_cost,
                 )
-                risk = await self.risk_manager.evaluate(
-                    risk_order,
-                    ticker_override=ticker,
-                )
+                self._risk_ticker_override = ticker
+                try:
+                    risk = await self.risk_manager.evaluate(
+                        risk_order,
+                        ticker_override=ticker,
+                    )
+                finally:
+                    self._risk_ticker_override = None
                 if risk.status is RiskDecisionStatus.REJECTED:
                     self.store.set_order_state(
                         order.client_order_id,

@@ -46,20 +46,37 @@ def make_episode(
     tau_id: str = "fixed_15m",
     deadline: datetime = DEADLINE,
 ) -> QTOnsetEpisode:
-    lower = TARGET_OPEN
+    offset = start - BASE
+    lower = TARGET_OPEN + offset
     upper = (
         lower
         if onset is QTTargetOnsetType.OPEN_THROUGH_TARGET
-        else TARGET_CLOSE
+        else TARGET_CLOSE + offset
     )
     if state is QTOutcomeState.NO_EVENT:
         lower = None
         upper = None
+    first_feature = (
+        first_feature + offset
+        if first_feature == BASE + timedelta(minutes=5)
+        else first_feature
+    )
+    first_forecast = (
+        first_forecast + offset
+        if first_forecast == BASE + timedelta(minutes=6)
+        else first_forecast
+    )
+    warning = (
+        warning + offset
+        if warning == BASE + timedelta(minutes=7)
+        else warning
+    )
+    deadline = deadline + offset if deadline == DEADLINE else deadline
     if execution is QTOnsetExecutionStatus.COMPLETE_FILLED:
         if eq is None:
             eq = Decimal("0.20")
         if fill_at is None:
-            fill_at = BASE + timedelta(minutes=8)
+            fill_at = start + timedelta(minutes=8)
     return QTOnsetEpisode(
         q_episode_id=episode_id,
         horizon_name=horizon,
@@ -141,6 +158,25 @@ def full_support_events(
                 entry_order_side="BUY",
                 entry_fill_complete=True,
                 entry_fee_complete=True,
+            )
+        )
+    return tuple(rows)
+
+
+def full_support_unfilled_events() -> tuple[QTOnsetEpisode, ...]:
+    """Supply the frozen support floor without adding complete-fill EQ samples."""
+    rows: list[QTOnsetEpisode] = []
+    for index in range(20):
+        week = index // 4
+        day_offset = week * 7 + index % 4
+        start = datetime.combine(
+            complete_days()[day_offset], datetime.min.time(), tzinfo=UTC
+        )
+        rows.append(
+            make_episode(
+                f"support-unfilled-{index:02d}",
+                execution=QTOnsetExecutionStatus.UNFILLED,
+                start=start,
             )
         )
     return tuple(rows)
@@ -389,19 +425,21 @@ def test_complete_fill_with_eq_at_or_above_one_third_is_not_actionable() -> None
         eq=Decimal("0.34"),
     )
     report = summarize_qt_onset_observability(
-        (episode,), complete_eligible_utc_days=(BASE.date(),)
+        (episode, *full_support_unfilled_events()),
+        complete_eligible_utc_days=complete_days(),
     )
     metrics = get_stratum(report)
 
     assert metrics.complete_fill_count == 1
     assert metrics.actionable_entry_count == 0
     assert metrics.filled_not_actionable_warning_count == 1
-    # EQ distributions remain suppressed until the frozen support floor passes.
-    assert metrics.complete_fill_eq_values == ()
-    assert metrics.complete_fill_eq_p50 is None
+    assert metrics.unfilled_warning_count == 20
+    assert metrics.complete_fill_eq_values == (Decimal("0.34"),)
+    # One high-EQ complete fill plus twenty unfilled support episodes share
+    # the same mutually exclusive disposition.
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
-    ] == 1
+    ] == 21
 
 
 def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
@@ -417,16 +455,18 @@ def test_complete_fill_after_target_or_over_cap_is_not_actionable() -> None:
         max_unit_cost=Decimal("101"),
     )
     report = summarize_qt_onset_observability(
-        (late_fill, over_cap), complete_eligible_utc_days=(BASE.date(),)
+        (late_fill, over_cap, *full_support_unfilled_events()),
+        complete_eligible_utc_days=complete_days(),
     )
     metrics = get_stratum(report)
 
     assert metrics.complete_fill_count == 2
     assert metrics.actionable_entry_count == 0
     assert metrics.filled_not_actionable_warning_count == 2
-    # The one-day fixture is below the support floor; do not expose EQ samples.
-    assert metrics.complete_fill_eq_values == ()
-    assert metrics.complete_fill_eq_p50 is None
+    assert metrics.complete_fill_eq_values == (
+        Decimal("0.20"),
+        Decimal("0.20"),
+    )
 
 
 def test_all_early_event_categories_reconcile_without_merging_unknowns() -> None:

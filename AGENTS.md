@@ -9,17 +9,31 @@ This file replaces every earlier version and every conflicting statement
 in the README or docs. Sections 1 to 7 are the operating rules. Sections 8
 onward are the work.
 
-## 0. PERSISTENT CONTINUATION — NO REPEATED PROMPTS
+## 0. AI TEAM IDENTITY AND PERSISTENT RESUME
 
-`docs/coordination/CONTINUE.md` is the canonical cross-worker resume point and current W1/W2 queue. Read it at the start of every task and every continuation. It records active issues/branches, exact known refs, task order, dependencies, acceptance gates and the latest VMware evidence. Keep it updated whenever work changes state.
+The Git-native AI team control plane is the current source of role identity, task assignment, per-member queue and handoff state. It lives on branch `ai/team`; each member's personal record lives on `ai/member/<member-id>`. `vm-results` remains validation evidence only.
 
-When the owner says “continue”, “continue working” or equivalent, resume from current Git state. Do not ask the owner to restate the objective, paste an earlier task prompt, repeat a completed task, or manually forward instructions to either worker. Read the relevant issue body and latest research-lead comments, then continue the next unblocked item already recorded in Git.
+**At the start of every task and continuation, run this one command from the repository checkout:**
 
-All new task requests, research decisions, scope changes and acceptance clarifications must be recorded in the relevant GitHub issue/PR and reflected in `docs/coordination/CONTINUE.md`. Do not make workers depend on chat-only instructions. The issue body holds the full technical task; the newest research-lead comment resolves task-specific changes; `CONTINUE.md` controls cross-worker sequencing. Historical snapshots in `docs/coordination/W1.md` and `W2.md` do not override newer GitHub evidence or the current ledger. The mission, safety and live-trading restrictions in this file always remain in force.
+```bash
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
+```
 
-The owner is not the task-prompt courier. The only recurring owner-side action is to run the VMware validation command when an exact code head is ready and local VM validation is required. The publisher records that run on the `vm-results` branch; each worker fetches and reads only its own report. Never ask the owner to paste the same VMware output into both worker chats. If publication fails, use the publisher's retained log/report and request only the missing evidence needed to restore publication.
+The command auto-identifies the member from its current identity or assigned work branch, fetches the latest team/member state and prints role, authority, active task, exact assigned branch/live head, queue and latest handoff. Do not infer identity or task from chat history, an old README, an archived queue or a stale local file. If the checkout is `main` or otherwise cannot identify a member, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`.
 
-The research lead must refresh main, the ledger, active issues/PRs, branch comparisons, latest comments and `vm-results` reports before acting. Do not reuse stale SHAs or mark a task complete from a merged PR alone. Keep one active implementation branch per worker and move to the next queued task only when the current task's full acceptance gate is satisfied.
+Source ownership:
+- This `AGENTS.md` on current main is permanent engineering, product-contract and safety authority.
+- `ai/team:TEAM.md` and `ai/team:POLICY.md` define shared team workflow.
+- `ai/team:QUEUE.md` provides the global sequence; each `ai/member/*:MEMBER.md`, `STATE.json` and `HANDOFF.md` defines that member's identity, current task, queue and resume state.
+- The active GitHub issue/PR holds the task's technical requirements and acceptance criteria.
+- `vm-results` holds validation evidence. A worker reads only its own report.
+- `docs/coordination/CONTINUE.md` and `WORKER_READ_FIRST.md` are compatibility pointers to this control plane, not parallel task queues. Historical worker notes are context only.
+
+When an assignment, branch, task status or handoff changes, the member updates its own identity branch; the research lead updates `ai/team` only for shared roster/policy/global ordering changes. Do not copy the same task details into multiple documents. Keep PR comments to material decisions, findings and final evidence—not repetitive progress narration.
+
+When the owner says "continue" or equivalent, run the identity command and resume the next unblocked task in that member's Git state. Do not ask the owner to restate known objectives or forward worker prompts. Workers use the connected VM over SSH directly; ask the owner for one exact bounded command only when direct access/permission is unavailable.
+
+The research lead refreshes current main, task PR state, branch heads and the relevant worker's own `vm-results` report before a merge/disposition. A changed head invalidates prior exact-head evidence. Keep one active implementation branch per worker and do not start a queued task until its predecessor has a final disposition.
 
 ## 1. MISSION AND SCOPE
 
@@ -76,231 +90,47 @@ OUT OF SCOPE (do not build, extend, test, document or research)
 Out-of-scope code that already exists is removed by the cleanup program.
 Until its stage lands, leave it alone and do not extend it.
 
-## 2. WHO DOES WHAT
+## 2. ROLES AND OWNERSHIP
 
-THE OWNER'S ONLY RECURRING LOCAL ACTION: run the exact VMware test
-command (section 5) when a new code head is ready for owner-VM validation.
-The publisher records the results on `origin/vm-results`; workers fetch
-their own reports. Do not ask the owner to paste results into worker chats
-or to repeat task instructions already recorded in Git.
+The human owner, research lead, Worker 1, Worker 2 and on-demand reviewer have separate identity branches under `ai/member/<id>`. Their role, authority and current task live there. The shared roster and collaboration policy live on `ai/team`. Run the Section 0 identity command; do not duplicate role/task definitions here.
 
-THE WORKERS DO EVERYTHING ELSE: code, tests, docs, PRs, labels, rebases,
-merges, branch deletion, issue comments, cleanup. The owner has confirmed
-that the workers can merge on their own. The owner never runs a merge or
-cleanup command. Never ask the owner to merge, click, change a GitHub
-setting, tag, approve, review, run a diagnostic, run a script other than
-the exact VMware test command when needed, or make a decision you can make
-yourself. Where an owner decision is genuinely required, choose the option
-most consistent with this file, record it under "Owner notes" in your
-coordination file, and keep going. Only the owner's words "enable live
-trading" can unlock live trading, and nothing here asks for them.
+Workers own their assigned implementation lane and their own PR lifecycle, including commits, tests, branch sync, PR state, comments, conflict repair, merge and post-merge source-branch cleanup. Merge only under Section 6. A merged PR record is permanent history; never reopen/delete it. Preserve `main`, `vm-results` and another worker's active branch.
 
-Hosted GitHub Actions are unusable (free-plan quota). They prove nothing.
-Tests run in the owner's VMware VM through `scripts/vm_test.sh`.
+The owner is not a prompt courier. Workers use the connected VMware host over SSH directly. If owner action is unavoidable, ask for one exact, bounded, SHA-pinned command with expected output and a stop condition; never request broad shell access, credentials or unrelated cleanup. Only the owner's exact words "enable live trading" unlock live trading.
 
-## 3. THE TWO LANES (no waiting by construction)
+Hosted GitHub Actions are not the validation authority. Run required repository tests on the VMware host using the documented runner and exact-ref workflow.
 
-Worker 1 and Worker 2 run at the same time as separate tasks. Each task
-starts from main as it was when the task began. The lanes are built so
-that neither worker ever needs the other's unmerged work.
+## 3. WORKER LANES AND COLLABORATION
 
-| | WORKER 1 (builder) | WORKER 2 (analyst) |
-|---|---|---|
-| Source | `exchanges/**`, `trading_execution.py` | `ai_prediction_decision.py`, `learning_application.py`, `market_intelligence.py`, `binance_public_data.py`, `corporate_actions.py`, `sqlite_maintenance.py`, `foundation.py`, `dashboard.html`, `cross_venue_*.py`, `asset_identity.py` |
-| Tests | `test_trading_execution.py`, `test_binance_spot_adapter.py`, `test_exchange_*.py`, `test_spot_accumulation.py`, `test_cleanup_branches.py` | every other test file |
-| Other | `scripts/**` | `docs/research/**`, `docs/contracts/model_signal.md`, `docs/contracts/backtest_api.md`, new research and evaluation code |
-| Coordination | `docs/coordination/W1.md` | `docs/coordination/W2.md` |
-| README | only the block between `<!-- W1-STATUS -->` markers | only the block between `<!-- W2-STATUS -->` markers |
+The authoritative path-level lane lists and current assigned branches live in the Worker 1 and Worker 2 member profiles on `ai/member/worker-1` and `ai/member/worker-2`. Do not copy those lists into another queue or prompt. Each worker uses one active implementation branch at a time; see `ai/team:QUEUE.md` for sequencing.
 
-Shared files are edited by entry or section, never by rewrite:
-`dashboard_settings.py` (Worker 2 edits only `APP_MODEL_*` entries,
-Worker 1 only execution and exchange entries), `pyproject.toml`, README
-outside the status blocks (Worker 2 only, task D1). Keep hunks small. If a
-merge conflict appears, you rebase your own branch. You never edit the
-other worker's lane to resolve it.
+- A worker may inspect whole-project diagnostics but edits only its own lane.
+- Do not implement, copy, mock or patch the other worker's module/tests. Report cross-lane findings with file:line, exact command, diagnostic/traceback, impact and minimal reproduction; continue independent work.
+- Shared files are edited only within explicitly owned entries/sections. Keep hunks small, coordinate a single owner before touching shared configuration, and resolve conflicts on your own branch by normal rebase/merge; never force-push.
+- Information crosses lanes through code merged to main, concise handoffs on the member branch/PR, and each worker's own append-only `vm-results` report. Do not read, copy or infer from another worker's private report.
+- A worker should not wait for another worker when independent work remains. Escalate only a real dependency or ownership/contract conflict.
 
-Rules that keep the lanes independent:
-1. Nothing in your queue depends on the other worker's unmerged work. You
-   may import their code that is already on main.
-2. No cross-worker approval gates a merge. Review is non-blocking (section
-   9).
-3. Information crosses lanes through code on main, handoff files
-   (fire and forget), and the append-only `vm-results` Git branch. The
-   owner-pasted VM log is a fallback only when report publication is
-   unavailable; it is not the normal worker handoff.
-4. If you need something from the other lane, write a handoff
-   (`docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md` with
-   file:line, cause, impact, repro) and CONTINUE. Do not implement their
-   module, a copy of it or a mock of it. Do not wait. Do not write that
-   you are waiting.
-5. Task-board status is one of ACTIVE, DONE, BLOCKED (name the exact
-   technical blocker). "Waiting for Worker N" is not a valid status. If you
-   want to write it, take the next item in your own queue instead.
-6. Your queue in section 14 is long enough to fill every task. When you
-   finish an item, start the next one in the same task. When the queue is
-   truly empty, end the task with the report. Never take items from the
-   other worker's queue.
+## 4. STANDARD TASK LOOP
 
-## 4. THE TASK LOOP (every task, in this order)
+1. Run the Section 0 identity command. Use the selected member branch as the durable source for your role, active task, queue and handoff.
+2. Refresh current `origin/main`, your assigned branch and PR; compare exact SHAs and base. Read the active issue/PR and its latest material lead decision. Read only your own VMware report.
+3. Reproduce one root cause with a focused test or command. Trace the cause before patching.
+4. Make the smallest complete fix and add/retain regression coverage. Run targeted tests/static checks for fast feedback, then the applicable full VMware checks before acceptance.
+5. Inspect your own diff and update your own member `STATE.json` / `HANDOFF.md` at meaningful task, blocker, validation and completion milestones—not per commit.
+6. Publish only your own validation report to `vm-results`; preserve the independent test and publication exit codes. Missing/stale/wrong-SHA evidence is not PASS.
+7. Merge your own PR only when Section 6 and the relevant quality-repair acceptance rules pass. Verify main contains the merge and remove only your completed source branch/worktree.
+8. When the current task reaches DONE or a documented retirement, continue to the next task in your member queue without requiring another prompt.
 
-S0 SYNC. `git fetch`, then fetch `origin/vm-results`. Read this file,
-   `docs/coordination/CONTINUE.md` (the current cross-worker queue and
-   resume point), the README status blocks, your coordination file, the
-   other worker's coordination file, and handoffs addressed to you. Read
-   only your own VM report: Worker 1 reads
-   `origin/vm-results:"VM Results W1.txt"`; Worker 2 reads
-   `origin/vm-results:"VM Results W2.txt"`. Never inspect,
-   consume, copy or depend on the other worker's report. If the report
-   branch/file cannot be fetched, evidence is UNAVAILABLE; do not invent or
-   infer a PASS. Accept a branch result only when its exact branch name
-   matches your active branch, EXPECTED_SHA equals ACTUAL_SHA and the
-   current remote branch head, FINAL_BRANCH_RESULT=PASS,
-   ALL_STAGES=PASS and the relevant run's precheck/VM command succeeded.
-   Reject missing, stale, wrong-branch or wrong-SHA records. A local
-   owner-supplied VM log/report may be used only when the owner explicitly
-   provides it in the current task. Run the branch audit (section 8).
-S1 MERGE PHASE. If the task prompt contains a VM RESULTS block, handle YOUR
-   branches only (section 6): merge each branch that has
-   `PASS: <branch> at <sha>` when the PR head still equals `<sha>`. For a
-   `FAIL`, fixing it is your first work item. Ignore the other worker's
-   branches in the block.
-S2 WORK. Take items from your queue in order. Small, complete units. One
-   branch and one PR per item. Push early.
-S3 CLOSE. Update your coordination file and your README status block, run
-   the branch audit, write the final report (section 17), and finish with
-   the owner's test command (section 5) listing every branch of yours that
-   is ready for testing.
-A task never ends by asking the owner for anything except running that
-command.
+Shared workflow details live in `ai/team:POLICY.md`; project-wide quality checks live in `docs/coordination/QUALITY_REPAIR.md`; owner-run VM publication instructions live in `docs/coordination/VM_VALIDATION.md`.
 
-## 5. THE OWNER'S TEST COMMAND
+## 5. VM VALIDATION
 
-Give the owner exactly one fenced block. Its first line is `clear`. Run it
-at the existing interactive prompt inside the owner's current tmux pane.
-Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
-pipeline. Capture test and publication exit codes separately; a successful
-publisher must never relabel failed tests as green.
-
-PR #518 has merged the report publisher onto `main`; do not extract it from
-the retired `w1/vm-results-publisher-20261228` branch. Use the publisher and
-its regression harness directly from the freshly pulled `main`. Validate
-`main` plus the current W1 #487 and W2 #514/#519 implementation branches
-only when their exact remote refs exist. Always use `--no-merge`.
-
-```
-clear
-VM_LOG="/tmp/vm_test.log"
-VM_RAW_LOG="/tmp/vm_test.raw.log"
-PRECHECK_LOG="/tmp/vm_publisher_precheck.log"
-SHELL_CHECK_STATUS="PASS"
-PUBLISH_EXIT="NOT_RUN"
-VM_TEST_EXIT="NOT_RUN"
-MAIN_SHA=""
-VM_BRANCHES=()
-if git switch main && git pull --ff-only origin main && git fetch origin; then
-  MAIN_SHA="$(git rev-parse HEAD)"
-  VM_BRANCHES=(main)
-  for TASK_BRANCH in "w1/early-warning-actionability-scorecard-20261228" "w2/qt-evaluator-post-collection-fixes-20261228"; do
-    TASK_REF_OUTPUT="$(git ls-remote --exit-code --heads origin "refs/heads/$TASK_BRANCH" 2>/dev/null)"
-    TASK_REF_EXIT=$?
-    TASK_ID="${TASK_BRANCH//[^A-Za-z0-9]/_}"
-    if [[ "$TASK_REF_EXIT" -eq 0 && -n "$TASK_REF_OUTPUT" ]]; then
-      VM_BRANCHES+=("$TASK_BRANCH")
-      printf 'VM_BRANCH_REF_%s=PASS\n' "$TASK_ID"
-    elif [[ "$TASK_REF_EXIT" -eq 2 ]]; then
-      printf 'VM_BRANCH_REF_%s=SKIP:remote_branch_absent\n' "$TASK_ID"
-    else
-      printf 'VM_BRANCH_REF_%s=FAIL:ls_remote_exit_code:%s\n' "$TASK_ID" "$TASK_REF_EXIT"
-      SHELL_CHECK_STATUS="FAIL"
-    fi
-  done
-  : > "$PRECHECK_LOG"
-  printf 'PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS\n' >> "$PRECHECK_LOG"
-  run_precheck() {
-    local stage="$1"
-    shift
-    if "$@"; then
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=PASS\n' "$stage" >> "$PRECHECK_LOG"
-    else
-      CHECK_EXIT=$?
-      printf 'PUBLISHER_PRECHECK_STAGE_%s=FAIL:exit_code:%s\n' "$stage" "$CHECK_EXIT" >> "$PRECHECK_LOG"
-      SHELL_CHECK_STATUS="FAIL"
-    fi
-  }
-  run_precheck BASH_N_RUN_TESTS bash -n scripts/run_tests.sh
-  run_precheck BASH_N_VM_TEST bash -n scripts/vm_test.sh
-  run_precheck BASH_N_FAIL_CLOSED_HARNESS bash -n scripts/test_run_tests_fail_closed.sh
-  run_precheck BASH_N_PUBLISHER bash -n scripts/publish_vm_results.sh
-  run_precheck BASH_N_PUBLISHER_HARNESS bash -n scripts/test_publish_vm_results.sh
-  run_precheck FAIL_CLOSED_HARNESS bash scripts/test_run_tests_fail_closed.sh
-  run_precheck PUBLISHER_HARNESS bash scripts/test_publish_vm_results.sh
-  printf -v VM_COMMAND '%q ' bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}"
-  VM_COMMAND="${VM_COMMAND% }"
-
-  if [[ "$SHELL_CHECK_STATUS" == "PASS" ]]; then
-    if bash scripts/vm_test.sh --no-merge "${VM_BRANCHES[@]}" > "$VM_RAW_LOG" 2>&1; then
-      VM_TEST_EXIT=0
-    else VM_TEST_EXIT=$?
-    fi
-    cat "$PRECHECK_LOG" "$VM_RAW_LOG" > "$VM_LOG"
-  else
-    VM_TEST_EXIT=126
-    {
-      cat "$PRECHECK_LOG"
-      printf 'SHELL_CHECKS=FAIL\n'
-      printf 'VM_TEST_NOT_STARTED=precheck_failure\n'
-      printf 'VM_COMMAND=%s\n' "$VM_COMMAND"
-    } > "$VM_LOG"
-  fi
-
-  if bash scripts/publish_vm_results.sh --log "$VM_LOG" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND" --precheck-status "$SHELL_CHECK_STATUS"; then
-    PUBLISH_EXIT=0
-  else PUBLISH_EXIT=$?
-  fi
-  grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' "$VM_LOG" || true
-  printf 'VM_TEST_EXIT=%s\n' "$VM_TEST_EXIT"
-  printf 'RESULTS_PUBLISH_EXIT=%s\n' "$PUBLISH_EXIT"
-  printf 'SHELL_CHECK_STATUS=%s\n' "$SHELL_CHECK_STATUS"
-  printf 'Full VM log retained at %s\n' "$VM_LOG"
-  printf 'Publisher prechecks retained at %s\n' "$PRECHECK_LOG"
-else
-  printf 'GIT_SYNC_FAILED=1; VMware and publication were not started.\n'
-fi
-```
-
-The publisher appends shared `main` evidence to both reports, W1 branches
-only to `VM Results W1.txt`, and W2 branches only to `VM Results W2.txt`.
-The `vm-results` branch is an orphaned report-only branch whose entire tree
-contains exactly those two files. Each new publisher commit stages and changes
-only those two paths; the full VM log remains under `/tmp` and is never pushed.
-The publisher fetches only the `vm-results` ref, safely accepts its one-time
-root rewrite, and uses a normal non-force push with bounded retry on a race.
-Test status and publication status remain independent:
-- `ALL_BRANCHES=FAIL` with `RESULTS_PUBLISH=PASS` means the failure was
-  successfully recorded; it is not a test PASS.
-- `RESULTS_PUBLISH=FAIL_LOCAL_REPORT_RETAINED` means publication failed.
-  The publisher prints the local report directory and full log path.
-- A moved report ref is handled by bounded fetch/rebuild retry. Prior records
-  are preserved; no report is overwritten.
-- `/tmp/vm_test.log` and `/tmp/vm_test.raw.log` are retained, and the
-  publisher copies local report outputs into a unique
-  `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
-
-Workers fetch `origin/vm-results` and consume only their own named report.
-Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
-record only when EXPECTED_SHA equals ACTUAL_SHA and the current remote branch
-head, FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS.
-
-A fully green test run still requires exact `PASS:` lines and
-`ALL_BRANCHES=PASS`. This transport cleanup does not authorize data capture,
-training, promotion, testnet, live activity or weakening the fail-closed test
-gates.
-
+The VMware host is authoritative. Workers should use its existing SSH connection directly. The full owner-run test/publication procedure and exact command are maintained in [`docs/coordination/VM_VALIDATION.md`](docs/coordination/VM_VALIDATION.md); read it only when an owner-run command is required. Never report publisher success as test success.
 
 ## 6. MERGING (worker-owned)
 
 Merge your own PR when ALL are true:
-1. The VM results show `PASS: <your branch> at <sha>`.
+1. The VM results show `PASS: <your branch> at <sha>`, or the exact staged-repair record `REPAIR_NO_REGRESSION: <your branch> at <sha>` permitted only under Section 13 while the other lane is still repairing documented baseline failures. A staged record is not a repository-green claim.
 2. The PR head is still exactly `<sha>`. If you pushed since, do not merge;
    put the branch in the next test command.
 3. The PR targets main, is not a draft, and GitHub reports it mergeable.
@@ -466,55 +296,9 @@ adapters, local exchange state, live config, `scripts/vm_test.sh`,
    the real output. Only the VM result allows a merge.
 9. Give the exact command, date and output for every number you report.
 
-## 11. VERIFIED SNAPSHOT (23 Dec 2026; re-verify before relying on it)
+## 11. HISTORICAL SNAPSHOTS
 
-- Independent check on main: Python 3.12.3, ruff clean, mypy strict clean
-  (21 files), pytest 652 passed / 1 skipped, 82% coverage. Main is green.
-- Paper trading only. Money code uses `Decimal`.
-- Zero promoted models; every decision is `NO_TRADE`. The blocker is issue
-  #94 (quote/spread coverage and corporate-action coverage for the
-  evaluation window, owner-local data). Do not ask the owner for
-  diagnostics. Work the items that do not need owner data.
-- The production target is "+5% before a -6% stop" over 15m to 24h. It
-  tolerates a 6% drop after entry and does not measure where in the move the
-  entry sat, so it cannot show "bought low". The early-surge classifier
-  (first third of the horizon) exists but is research-only. For the mission,
-  entry-low quality (EQ) and capture ratio (CR) from section 1 are the
-  primary measures.
-- No event-driven simulator replays surge signals through entry and exit with
-  costs. `backtest_api.md` documents the model evaluator only.
-- No exchange-side protective orders: stops are software-polled and do not
-  exist while the process is down. No hard max-quantity limit. The adapter
-  is not wired into the runtime. PR #298 unifies two incompatible
-  local-state protocols.
-- Direction code to remove: `DecisionPolicy.signal_mode` defaults to
-  `"directional"` and still has a SHORT branch; `ModelForecast` carries
-  `probability_up`, `probability_down`, `direction_calibrated`; about 1,620
-  lines of directional research in `learning_application.py`
-  (`DirectionalBarrierOutcome`, `label_*directional_barriers*`,
-  `split_directional_barrier_walk_forward_folds`,
-  `train_directional_barrier_research`,
-  `evaluate_directional_barrier_walk_forward_research`,
-  `_evaluate_terminal_direction_lower_first_baseline`,
-  `run_directional_barrier_walk_forward_study`), the
-  `APP_MODEL_DIRECTIONAL_BARRIER_*` settings, about 460 "direction" mentions
-  there and about 200 in its tests. `cross_venue_*.py` and
-  `asset_identity.py` (about 1,560 lines plus tests) are not used by
-  production and have no recorded result. Binance Spot instruments are
-  `supports_short=False`, so SHORT is unreachable dead weight.
-- Risks found, each needs a failing test first: (1) the protective monitor
-  skips an armed stop when no fresh quote exists (`except Exception:
-  continue` in the exit-plan loop of `trading_execution.py`), with no counter,
-  alert or halt; (2) `assert` guards money-path invariants and vanishes
-  under `python -O`; (3) `BinanceSpotAdapter.journal_path` defaults to a
-  relative path while idempotency depends on that journal; (4) coverage is
-  lowest where money moves: `paper.py` 60%, `binance/spot.py` 73%;
-  (5) `learning_application.py` is 12.5k lines and 44 functions exceed 150
-  lines; (6) docs are about 1.2 MB and 500 of 1,095 commits are docs,
-  many only recording another PR's SHA; (7) `vulture` flags 67 candidates
-  at 60% confidence, for example `RiskGate` in `foundation.py` and
-  `_surge_reached_before_stop` in `learning_application.py` (some are false
-  positives: protocol methods, HTTP handler methods).
+Historical tool versions, test totals, architecture audits and branch snapshots are not current evidence. Refresh exact main/branch SHAs and rerun the required VMware checks before relying on any prior number or status. Older snapshot detail remains available in Git history.
 
 ## 12. SURGE MODEL, STRATEGY, EXCHANGE AND LIVE RULES
 
@@ -552,37 +336,15 @@ LIVE READINESS (build now, enable only on the owner's word)
   reconciled by hand. Account and region permission is confirmed by the
   owner only at the live gate, not before.
 
-## 13. BOUNDED EXISTING-PR CLOSEOUT — NO NEW WORKSTREAMS
+## 13. PROJECT-WIDE QUALITY REPAIR
 
-**Owner release, effective 30 December 2026.** The owner has delegated lead decisions and authorised a narrow closeout of work already represented by existing PRs. This is not a general research or implementation restart. This section overrides the previous cleanup freeze only for the explicit work below.
+The active shared repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It defines the VMware baseline, repository-wide Ruff, strict mypy, full pytest, shell regression, lane ownership, no-regression evidence and final-GREEN criteria. Member branches contain each worker's detailed task and queue.
 
-- **W1 may work only on existing PR #521 / issue #487 / branch `w1/early-warning-actionability-scorecard-20261228`.** Finish its present scorecard and validation-runner work; fix only reproducible W1-owned defects and complete exact-head validation. No further #486/#454 research progression or new features.
-- **W2 may work only on existing PR #519 / issue #514 / branch `w2/qt-evaluator-post-collection-fixes-20261228`.** Finish the present Q_t evaluator and test closeout; run the Q_t label module as a separately reported gate; fix only reproducible W2-owned defects and complete exact-head validation. Do not start #495, #484 or other queued research.
-- W1 and W2 may make commits only on their named existing branches and may incorporate current `origin/main` by a normal merge or rebase. Never force-push. Preserve current main's canonical `AGENTS.md`, `docs/coordination/CONTINUE.md` and mission-board status; do not restore superseded queues from branch-local historical copies.
-- **PR #510 remains OPEN / DRAFT / PARKED and untouched** until #519 has a final accepted/closed disposition and the research lead explicitly assigns its closeout. No commit, rebase or validation claim for #510 during this phase.
-- No new PRs, branches, issues, worktrees, handoffs, features, indicators, labels, horizons, model heads, market experiments or research queues. Do not take the next item from any historical worker queue.
-- Preserve the frozen Q_t schema, event labels, episode identity, strict availability rules, interval-censoring, warning/no-warning/unknown distinctions, fixed H/tau support and B=0.1 alert budget. Synthetic tests are correctness evidence only; do not claim market lift or economic benefit.
-- Each worker should use the existing PR thread for its single closeout instruction and then report only material head changes and the final evidence. No repetitive READ-FIRST/status comments or per-commit progress narration.
-- **Workers own their PR merges.** W1 may merge #521 and W2 may merge #519 themselves as soon as all section 6 conditions are met on the exact current PR head: the applicable owner VMware report contains `PASS: <branch> at <sha>`, expected/actual/head SHAs match, required stages are PASS, PR targets main, is not draft, GitHub reports mergeable, and the diff stays within lane. Squash merge pinned to that tested SHA and confirm main contains it and the branch is removed.
-- If any test fails, the SHA changes after validation, the PR remains draft/non-mergeable, a conflict occurs, evidence is incomplete, or scope is unclear, the worker must not merge. Record the exact blocker and ask the research lead to decide the next action. Do not require lead approval for a fully passing, exact-head merge.
-- A changed head invalidates prior exact-head evidence. Never merge an untested or failing head, and never relax a required gate merely to merge.
-- Do not delete any branch or close unrelated issues during this bounded closeout. Repository cleanup starts after #521/#519 receive final dispositions and #510 is explicitly resolved.
+Permanent requirements: no suppressed diagnostics or weakened tests; no new/unexplained failures; do not label a baseline-red no-regression result GREEN; final main must pass every required check. Preserve the mission, model/Q_t contracts and operational safety boundaries in this file.
 
-The mission remains: identify genuine sudden upward LONG Spot surges earlier, at better entry prices, with fewer false alerts and better prediction quality. #347 remains zero admitted exact historical ordinary-crypto Q_t rows; market lift, EQ, recall, calibration and profitability remain NOT_EVALUABLE. #94 remains OPEN / NOT ACCEPTED; training/live remain disabled; TOWNS stays locked.
+## 14. CURRENT TASK STATE
 
-## 14. CURRENT QUEUE — BOUNDED EXISTING-PR CLOSEOUT
-
-**Worker 1: ACTIVE CLOSEOUT — #521 only.** Existing branch `w1/early-warning-actionability-scorecard-20261228`. Sync current main safely, preserve canonical docs, finish the current W1 scorecard defects and branch-local validation-runner/harness work, run exact-head owner Result 1, and report the final PR disposition. No new research or follow-on queue.
-
-**Worker 2: ACTIVE CLOSEOUT — #519 only.** Existing branch `w2/qt-evaluator-post-collection-fixes-20261228`. Sync current main safely, preserve canonical docs, run all existing focused Q_t modules including `tests/test_q_t_labels.py` as an explicit gate, resolve only W2-owned defects, run exact-head owner Result 2 and report the final PR disposition. No #495/#484 or follow-on queue.
-
-**#510: PARKED / NO TOUCH.** Revisit only after #519 has a final disposition and the research lead explicitly issues a closeout instruction. It is not a second active W2 branch.
-
-**Research: PAUSED.** No market data, backfill, training, calibration fitting, candidate selection, threshold tuning, model promotion, testnet or live activity.
-
-**Lead sequence:** (1) receive final #521 and #519 branch heads and evidence; (2) accept/merge only branches satisfying section 6 exactly; (3) close/park any PR that cannot meet the gate, preserving its branch; (4) resolve #510; (5) only then conduct the final issue/branch cleanup audit. No auto-advance beyond these items.
-
-This bounded release supersedes the previous complete freeze only for #521 and #519. All other queues remain paused. Any additional task requires a new explicit owner release recorded here.
+Do not duplicate role/task queues here. Use the Git-native control plane specified in Section 0: `ai/team:QUEUE.md` and the selected member's `ai/member/<id>` branch.
 
 ## 15. AUDIT CHECKLIST
 

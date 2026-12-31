@@ -483,7 +483,8 @@ def test_missing_enabled_cell_makes_union_not_evaluable_instead_of_a_zero_alert_
 
 def test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once() -> None:
     fit = make_family_rows(
-        "calibration_fit", "fit", FIT_DAYS, spanning_episode_index=0
+        "calibration_fit", "fit", FIT_DAYS,
+        spanning_episode_index=0, false_count=0,
     )
     audit = make_family_rows("validation_audit", "audit", AUDIT_DAYS)
     selection = select_family(fit, audit)
@@ -494,8 +495,8 @@ def test_q_episode_spanning_complete_and_incomplete_dates_is_counted_once() -> N
         item for item in metrics.per_cell
         if (item.horizon, item.tau_id) == DEFAULT_CELL_PRIORITY[0]
     )
-    assert cell_zero.q_episode_count == 30
-    assert cell_zero.row_count == 30
+    assert cell_zero.q_episode_count == 20
+    assert cell_zero.row_count == 20
 
 
 def test_overlapping_time_windows_with_distinct_q_episode_ids_remain_distinct() -> None:

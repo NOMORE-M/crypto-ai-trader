@@ -14,7 +14,8 @@ Usage:
     [--precheck-status PASS|FAIL|NOT_RUN]
 
 The script never modifies the current checkout. It appends in a detached
-worktree of the report-only vm-results branch and pushes only the two report files.
+worktree of the report-only vm-results branch and pushes only
+`VM Results W1.txt`; the other legacy report file is left unchanged.
 USAGE
 }
 
@@ -269,12 +270,12 @@ if [[ "${#BRANCHES[@]}" -eq 0 ]]; then
     DIAGNOSTICS["RUN_NOT_STARTED"]="No branch section was found in the retained VM log."$'\n'
 fi
 
-# Prepare records in memory. Main is shared; worker branches are strictly
-# routed by prefix and never copied to the other worker's report.
+# There is one implementation worker. Preserve both legacy report files on
+# vm-results, but append every branch in this run to the worker's single
+# canonical report file only. W2.txt remains untouched historical evidence.
 W1_RECORDS="$LOCAL_DIR/new-w1-records.txt"
-W2_RECORDS="$LOCAL_DIR/new-w2-records.txt"
+REPORT_FILE="VM Results W1.txt"
 : > "$W1_RECORDS"
-: > "$W2_RECORDS"
 
 write_record() {
     local file="$1"
@@ -339,31 +340,18 @@ write_record() {
 
 for branch in "${BRANCHES[@]}"; do
     case "$branch" in
-        main)
-            write_record "$W1_RECORDS" W1 "$branch"
-            write_record "$W2_RECORDS" W2 "$branch"
-            ;;
-        w1/*)
-            write_record "$W1_RECORDS" W1 "$branch"
-            ;;
-        w2/*)
-            write_record "$W2_RECORDS" W2 "$branch"
-            ;;
-        RUN_NOT_STARTED)
-            write_record "$W1_RECORDS" W1 "$branch"
-            write_record "$W2_RECORDS" W2 "$branch"
+        main|w1/*|w2/*|RUN_NOT_STARTED)
+            write_record "$W1_RECORDS" worker-1 "$branch"
             ;;
         *)
-            # Other branch namespaces are deliberately excluded from both
-            # worker reports; they cannot be misattributed by the publisher.
+            # Unknown namespaces are excluded and never copied into a report.
             ;;
     esac
 done
 
 # Keep a local fallback before the first network operation. If remote fetch,
-# commit or push fails, these two files and the full log remain available.
-cp -- "$W1_RECORDS" "$LOCAL_DIR/VM Results W1.txt"
-cp -- "$W2_RECORDS" "$LOCAL_DIR/VM Results W2.txt"
+# commit or push fails, retain only the selected report and full log locally.
+cp -- "$W1_RECORDS" "$LOCAL_DIR/$REPORT_FILE"
 printf 'LOCAL_REPORT_DIR=%s\n' "$LOCAL_DIR"
 printf 'LOCAL_VM_LOG=%s/vm_test.log\n' "$LOCAL_DIR"
 
@@ -418,21 +406,19 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
         break
     fi
 
-    # Append in the fetched worktree. Re-fetch/rebuild on a non-fast-forward
-    # retry so concurrent reports are preserved and our run is appended once.
-    cat -- "$W1_RECORDS" >> "$WORKTREE_DIR/VM Results W1.txt"
-    cat -- "$W2_RECORDS" >> "$WORKTREE_DIR/VM Results W2.txt"
-    cp -- "$WORKTREE_DIR/VM Results W1.txt" "$LOCAL_DIR/VM Results W1.txt"
-    cp -- "$WORKTREE_DIR/VM Results W2.txt" "$LOCAL_DIR/VM Results W2.txt"
+    # Append exactly one worker results text file. The counterpart report blob
+    # remains untouched; full logs are retained locally and never pushed.
+    cat -- "$W1_RECORDS" >> "$WORKTREE_DIR/$REPORT_FILE"
+    cp -- "$WORKTREE_DIR/$REPORT_FILE" "$LOCAL_DIR/$REPORT_FILE"
 
-    if ! git -C "$WORKTREE_DIR" add -- 'VM Results W1.txt' 'VM Results W2.txt'; then
-        PUBLISH_DETAIL="git_add_failed_for_report_files"
+    if ! git -C "$WORKTREE_DIR" add -- "$REPORT_FILE"; then
+        PUBLISH_DETAIL="git_add_failed_for_single_worker_report"
         git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
         break
     fi
     STAGED_FILES="$(git -C "$WORKTREE_DIR" diff --cached --name-only | LC_ALL=C sort)"
-    if [[ "$STAGED_FILES" != "$EXPECTED_REPORT_TREE_FILES" ]]; then
-        PUBLISH_DETAIL="staged_paths_are_not_exactly_the_two_worker_reports"
+    if [[ "$STAGED_FILES" != "$REPORT_FILE" ]]; then
+        PUBLISH_DETAIL="staged_paths_are_not_exactly_the_worker_report"
         git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
         break
     fi
@@ -449,7 +435,7 @@ while [[ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]]; do
     PUSH_EXIT=$?
     if [[ "$PUSH_EXIT" -eq 0 ]]; then
         PUBLISH_STATUS="PASS"
-        PUBLISH_DETAIL="published_both_worker_reports_in_one_commit"
+        PUBLISH_DETAIL="published_single_report_file:$REPORT_FILE"
         PUBLISH_COMMIT="$CANDIDATE_COMMIT"
         if ! git -C "$REPO_ROOT" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1; then
             printf 'RESULTS_PUBLISH_CLEANUP=FAIL_TEMP_WORKTREE_REMAINS:%s\n' "$WORKTREE_DIR"

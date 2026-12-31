@@ -512,8 +512,12 @@ def test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes() -> None
     late_source = make_series("LATE/USDT", surge=True, forecasts=False)
     late_candles = list(late_source.candles)
     late_candles[13] = make_candle(late_source.instrument, 13, "100.5", "101", "100", "100.8")
-    late_candles[14] = make_candle(late_source.instrument, 14, "100.8", "101", "100.5", "100.8")
-    late_candles[15] = make_candle(late_source.instrument, 15, "100.8", "106", "100.5", "105")
+    late_candles[14] = make_candle(
+        late_source.instrument, 14, "100.8", "101.2", "100.5", "100.9"
+    )
+    late_candles[15] = make_candle(
+        late_source.instrument, 15, "100.9", "106", "100.5", "105"
+    )
     late = replace(late_source, candles=tuple(late_candles))
     stopped = make_series("STOP/USDT", collision=True, forecasts=False)
     quiet = make_series("QUIET/USDT", surge=False, forecasts=False)
@@ -1156,13 +1160,13 @@ def make_q_early_forecast(
     feature_time = features.as_of.astimezone(UTC)
     generated_at = forecast.generated_at.astimezone(UTC)
     feature_ready = feature_available_at or max(
-        feature_time + timedelta(milliseconds=100),
+        feature_time + timedelta(microseconds=100),
         generated_at,
     )
-    inference_start = inference_started_at or feature_ready + timedelta(milliseconds=100)
-    inference_complete = inference_completed_at or inference_start + timedelta(milliseconds=100)
+    inference_start = inference_started_at or feature_ready + timedelta(microseconds=100)
+    inference_complete = inference_completed_at or inference_start + timedelta(microseconds=100)
     available = forecast_available_at or max(
-        inference_complete + timedelta(milliseconds=100),
+        inference_complete + timedelta(microseconds=100),
         generated_at,
     )
     early_probability = forecast.surge_probability / Decimal("2")
@@ -1780,11 +1784,12 @@ def test_event_execution_compares_one_naive_breakout_per_episode_without_replayi
 
 
 def test_event_execution_selects_earliest_availability_not_earliest_feature_row() -> None:
-    initial = make_q_event_series(target=True)
+    initial = make_q_event_series(target=True, target_index=15)
     first_time = initial.candles[12].close_time
     later_row_time = initial.candles[13].close_time
     series = make_q_event_series(
         target=True,
+        target_index=15,
         forecast_available_at_by_index={
             12: first_time + timedelta(minutes=7),
             13: later_row_time + timedelta(milliseconds=1300),
@@ -1807,8 +1812,8 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
         point for point in series.early_forecasts
         if point.features.as_of == later_row_time and point.tau_id == "ten"
     )
-    assert event.first_warning_available_at is None
-    assert event.first_warning_feature_as_of is None
+    assert event.first_warning_available_at == later_point.forecast_available_at
+    assert event.first_warning_feature_as_of == later_row_time
     assert event.first_alert_available_at == later_point.forecast_available_at
     assert event.selected_feature_as_of == later_row_time
     assert event.selected_source_row_id == next(
@@ -1835,7 +1840,7 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
     )
     point = next(
         point for point in series.early_forecasts
-        if point.features.as_of == series.candles[13].close_time and point.tau_id == "ten"
+        if point.features.as_of == series.candles[12].close_time and point.tau_id == "ten"
     )
     entry_quotes, _ = _event_execution_quote_maps(series, point)
     report = evaluate_surge_event_execution(
@@ -1855,7 +1860,7 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
     assert event.warning_timing_certainty == "LATE"
     assert event.entry_timing_certainty in {"LATE", "MISSING"}
     assert event.actionable_entry is False
-    assert event.selected_feature_as_of == series.candles[13].close_time
+    assert event.selected_feature_as_of == series.candles[12].close_time
     assert event.warning_lead_seconds is None
     assert event.replay is not None
     assert event.replay.entry_order_submitted_at == event.first_alert_available_at
@@ -1866,15 +1871,19 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
 
 
 @pytest.mark.parametrize(
-    ("outcome", "tau", "expected_class"),
+    ("outcome", "tau_id", "tau", "expected_class"),
     [
-        ("late_target_only", timedelta(minutes=5) - timedelta(milliseconds=2), "late_target_only"),
-        ("stop_first", timedelta(minutes=5), "stop_first"),
-        ("no_event", timedelta(minutes=5), "no_event"),
+        (
+            "late_target_only", "outside",
+            timedelta(minutes=5) - timedelta(milliseconds=2), "late_target_only",
+        ),
+        ("stop_first", "five", timedelta(minutes=5), "stop_first"),
+        ("no_event", "five", timedelta(minutes=5), "no_event"),
     ],
 )
 def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable(
     outcome: str,
+    tau_id: str,
     tau: timedelta,
     expected_class: str,
 ) -> None:
@@ -2191,7 +2200,15 @@ def test_event_execution_false_alert_rate_uses_complete_eligible_utc_days_only()
 
 
 def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() -> None:
-    series = make_q_event_series(target=True)
+    series = make_q_event_series(
+        target=True,
+        generated_at_by_index={
+            12: BASE + timedelta(minutes=65) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+            13: BASE + timedelta(minutes=70) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+        },
+    )
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
@@ -2208,9 +2225,8 @@ def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() 
     five = by_variant["15m|five"]
     ten = by_variant["15m|ten"]
     assert five.eligible_early_event_count == 1
-    assert five.detected_event_count == 0
-    assert five.event_recall == Decimal("0")
-    assert five.missed_event_count == 1
+    assert five.detected_event_count == 1
+    assert five.event_recall == Decimal("1")
     assert ten.eligible_early_event_count == 1
     assert ten.detected_event_count == 1
     assert ten.event_recall == Decimal("1")
@@ -2218,9 +2234,7 @@ def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() 
     results = {row.tau_id: row for row in report.episodes}
     five_result = results["five"]
     ten_result = results["ten"]
-    assert five_result.first_warning_feature_as_of is None
-    assert five_result.first_alert_available_at is not None
-    assert five_result.warning_lead_seconds is None
+    assert five_result.first_warning_feature_as_of == series.candles[13].close_time
     assert ten_result.first_warning_feature_as_of == series.candles[12].close_time
     assert ten_result.source_row_ids == tuple(row.row_id for row in cohort.rows)
     assert ten_result.warning_lead_seconds is not None

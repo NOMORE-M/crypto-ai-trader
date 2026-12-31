@@ -24,6 +24,7 @@ run_stage() {
     shift 2
 
     if ! command -v "$executable" >/dev/null 2>&1; then
+        printf 'RUN_STAGE_EXIT=%s EXIT_CODE=127\n' "$stage"
         record_stage "$stage" "FAIL" "missing_required_executable:$executable"
         return 0
     fi
@@ -33,6 +34,7 @@ run_stage() {
     printf '\n'
     "$@"
     local stage_exit=$?
+    printf 'RUN_STAGE_EXIT=%s EXIT_CODE=%s\n' "$stage" "$stage_exit"
     if [[ "$stage_exit" -eq 0 ]]; then
         record_stage "$stage" "PASS"
     else
@@ -56,7 +58,10 @@ if ! cd -- "$REPO_ROOT"; then
     for stage in REPOSITORY_RUFF MYPY FULL_PYTEST RUNNER_FAIL_CLOSED_REGRESSION; do
         record_stage "$stage" "FAIL" "repository_root_unavailable"
     done
+    record_stage "THRESHOLD_RUFF" "SKIP" "repository_root_unavailable"
+    record_stage "THRESHOLD_PYTEST" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_RUFF" "SKIP" "repository_root_unavailable"
+    record_stage "SCORECARD_MYPY" "SKIP" "repository_root_unavailable"
     record_stage "SCORECARD_PYTEST" "SKIP" "repository_root_unavailable"
     record_stage "QUOTE_PILOT_RUFF" "SKIP" "repository_root_unavailable"
     record_stage "QUOTE_PILOT_PYTEST" "SKIP" "repository_root_unavailable"
@@ -111,32 +116,53 @@ else
     record_stage "ENV_PREFLIGHT" "FAIL" "missing_or_unusable_tooling:${MISSING_COMMANDS[*]:-environment}"
 fi
 
-# Required stages are independent: none is skipped because another failed.
-run_stage "REPOSITORY_RUFF" "ruff" ruff check src tests
+# W1 focused gates run first so their independent diagnostics are preserved
+# before repository-wide lint/type/test output. Main also runs threshold tests.
+if [[ -f "$REPO_ROOT/src/crypto_trader/early_warning_threshold.py" && -f "$REPO_ROOT/tests/test_early_warning_threshold.py" ]]; then
+    run_stage "THRESHOLD_RUFF" "ruff" \
+        ruff check src/crypto_trader/early_warning_threshold.py \
+        tests/test_early_warning_threshold.py
+    run_stage "THRESHOLD_PYTEST" "pytest" pytest tests/test_early_warning_threshold.py
+elif [[ ! -e "$REPO_ROOT/src/crypto_trader/early_warning_threshold.py" && ! -e "$REPO_ROOT/tests/test_early_warning_threshold.py" ]]; then
+    record_stage "THRESHOLD_RUFF" "SKIP" "threshold_files_not_present_on_this_ref"
+    record_stage "THRESHOLD_PYTEST" "SKIP" "threshold_files_not_present_on_this_ref"
+else
+    record_stage "THRESHOLD_RUFF" "FAIL" "threshold_source_and_test_must_be_present_together"
+    record_stage "THRESHOLD_PYTEST" "FAIL" "threshold_source_and_test_must_be_present_together"
+fi
+
+if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
+    run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
+    run_stage "SCORECARD_MYPY" "mypy" mypy scripts/qt_actionability_scorecard.py
+    run_stage "SCORECARD_PYTEST" "pytest" env "PYTHONPATH=$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}" pytest scripts/test_qt_actionability_scorecard.py
+elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
+    record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
+    record_stage "SCORECARD_MYPY" "SKIP" "scorecard_files_not_present_on_this_ref"
+    record_stage "SCORECARD_PYTEST" "SKIP" "scorecard_files_not_present_on_this_ref"
+else
+    record_stage "SCORECARD_RUFF" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "SCORECARD_MYPY" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "SCORECARD_PYTEST" "FAIL" "scorecard_source_and_test_must_be_present_together"
+fi
+
+# Required repository-wide stages remain independent of the focused W1 gates.
+run_stage "REPOSITORY_RUFF" "ruff" ruff check .
 run_stage "MYPY" "mypy" mypy
 run_stage "FULL_PYTEST" "pytest" pytest --cov=crypto_trader --cov-report=term-missing
 
 # The P0 regression harness itself runs stubbed copies of this runner. Its
 # fixture sets RUNNER_STUB_TEST_MODE=1 to prevent recursive self-invocation.
-if [[ -f "$REPO_ROOT/scripts/test_run_tests_fail_closed.sh" ]]; then
+FAIL_CLOSED_HARNESS="$SCRIPT_DIR/test_run_tests_fail_closed.sh"
+if [[ -f "$FAIL_CLOSED_HARNESS" ]]; then
     if [[ "${RUNNER_STUB_TEST_MODE:-0}" == "1" ]]; then
         record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "disabled_inside_stub_fixture"
     else
-        run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash scripts/test_run_tests_fail_closed.sh
+        # The harness belongs to this exact runner, even when VMware applies
+        # the candidate runner to a different source worktree for baseline parity.
+        run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash "$FAIL_CLOSED_HARNESS"
     fi
 else
-    record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_on_this_ref"
-fi
-
-if [[ -f "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && -f "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
-    run_stage "SCORECARD_RUFF" "ruff" ruff check scripts/qt_actionability_scorecard.py scripts/test_qt_actionability_scorecard.py
-    run_stage "SCORECARD_PYTEST" "pytest" pytest scripts/test_qt_actionability_scorecard.py
-elif [[ ! -e "$REPO_ROOT/scripts/qt_actionability_scorecard.py" && ! -e "$REPO_ROOT/scripts/test_qt_actionability_scorecard.py" ]]; then
-    record_stage "SCORECARD_RUFF" "SKIP" "scorecard_files_not_present_on_this_ref"
-    record_stage "SCORECARD_PYTEST" "SKIP" "scorecard_files_not_present_on_this_ref"
-else
-    record_stage "SCORECARD_RUFF" "FAIL" "scorecard_source_and_test_must_be_present_together"
-    record_stage "SCORECARD_PYTEST" "FAIL" "scorecard_source_and_test_must_be_present_together"
+    record_stage "RUNNER_FAIL_CLOSED_REGRESSION" "SKIP" "regression_harness_not_present_beside_runner"
 fi
 
 if [[ -f "$REPO_ROOT/scripts/quote_pilot_report.py" && -f "$REPO_ROOT/scripts/test_quote_pilot_report.py" ]]; then

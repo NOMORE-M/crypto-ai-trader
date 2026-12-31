@@ -67,17 +67,19 @@ Open the dashboard locally at [http://127.0.0.1:8765](http://127.0.0.1:8765). It
 
 ## Quality checks
 
-Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Follow [AGENTS.md](AGENTS.md) for the worker lanes, exact-head merge gate and owner command.
+Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions.
 
-The standard local quality stages are:
+The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+
+## AI team identity
+
+Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
-ruff check src tests
-mypy
-pytest --cov=crypto_trader --cov-report=term-missing
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command supplied for the current task. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; task work remains on the existing PR branches. `vm-results` stays dedicated to append-only validation reports.
 
 ## Project documentation
 
@@ -93,16 +95,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Programme status — cleanup freeze
+## Programme status — project-wide quality repair
 
 <!-- PROGRAMME-STATUS -->
-- **Owner directive:** bounded closeout only for existing PRs #521 (W1) and #519 (W2), followed by repository cleanup. No new PRs, branches, issues, handoffs, indicators, features or research queues. PR #510 stays parked until #519 is decided.
-- **W1 #487 / PR #521:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `4c01e8121a238043e698bdc23310b196b291907a` (base `3de94755...`, compare to audit-baseline main `f7454ab...`: 318 ahead / 18 behind). Latest owner Result 1 `20261229T170143Z-1808961` tested `8e4b471...`, not the later implementation/test head. Threshold 42/42 and quote-pilot 19/19 passed; scorecard Ruff and mypy failed; scorecard tests 86/87. Repository Ruff/mypy/full pytest remain FAIL.
-- **W2 #514 / PR #519:** OPEN / DRAFT / NOT ACCEPTED / bounded closeout active; worker may self-merge only after exact-head section 6 PASS. Current PR head at last register: `5bb512482f8bb248858e8bba11a7c82076308d7a` (documentation-only merge of prior ledger; compare to audit-baseline main `f7454ab...`: 172 ahead / 17 behind; no new test evidence). Latest owner Result 2 `20261229T170213Z-1823028` tested `fc35aa7...`. W2 scoped Ruff and four focused modules 170/170 passed; baseline 21 existing / 0 new passed; normal scoped mypy failed with four OTHER_WORKER diagnostics. The three Q_t label properties did not have a separately reported focused stage. Repository-wide checks remain FAIL.
-- **Other PRs:** #510 remains OPEN / DRAFT / parked with its branch preserved. #359, #335 and #327 are CLOSED as deferred/parked/superseded; their unmerged branches remain preserved and were not deleted.
-- **Cleanup inventory:** 3 open draft PRs (#521, #519, #510); W1 and W2 are limited to closing out #521/#519; #510 is parked. 30 open non-PR issue records are preserved outside the active queue; 17 remote refs (1 W1, 12 W2, 2 legacy docs, `main`, `vm-results`). Full branch heads and dispositions are recorded in [CONTINUE.md](docs/coordination/CONTINUE.md). No branch deletion is authorised during closeout.
-- **Mapping correction:** merged PR #502 used `w2/false-alert-bound-stress-20261227`, not the distinct unmerged `w2/family-false-alert-bound-stress-20261227` branch.
+- **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
+- **Active task:** PR #521 / issue #487 — synthetic early-warning/actionability scorecard and whole-repository quality repair. PR #519 / issue #514 is next in the serial queue; #495 follows on that workstream. #510 remains parked pending #495 disposition and explicit lead release.
+- **Queued/deferred work:** #484 follows the ordered execution-safety tasks; #327 follows PR #523 disposition; #335 and #359 remain deferred. The three-directory documentation/reorganisation milestone is post-queue only.
+- **Open PR count:** 7 (#521, #523, #519, #327, #335, #359, #510). OPEN or reopened is not merge approval. Preserve existing branch history.
+- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
-- **Canonical coordination:** [AGENTS.md](AGENTS.md), [CONTINUE.md](docs/coordination/CONTINUE.md), [Worker read-first protocol](docs/coordination/WORKER_READ_FIRST.md), [Mission board #334](https://github.com/NOMORE-M/crypto-ai-trader/issues/334).
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for its current task and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
 <!-- /PROGRAMME-STATUS -->

@@ -46,6 +46,15 @@ make_case() {
         : > "$CASE_REPO/scripts/quote_pilot_report.py"
         : > "$CASE_REPO/scripts/test_quote_pilot_report.py"
     fi
+    if [[ "${3:-absent}" == "present" ]]; then
+        : > "$CASE_REPO/scripts/qt_actionability_scorecard.py"
+        : > "$CASE_REPO/scripts/test_qt_actionability_scorecard.py"
+    fi
+    if [[ "${4:-absent}" == "present" ]]; then
+        mkdir -p "$CASE_REPO/src/crypto_trader" "$CASE_REPO/tests"
+        : > "$CASE_REPO/src/crypto_trader/early_warning_threshold.py"
+        : > "$CASE_REPO/tests/test_early_warning_threshold.py"
+    fi
 
     STUB="$CASE_BIN/stub-command"
     cat > "$STUB" <<'STUB'
@@ -61,11 +70,14 @@ case "$name" in
         ;;
     ruff)
         case "$*" in
-            "check src tests")
+            "check .")
                 exit_code="${STUB_REPO_RUFF_EXIT:-0}"
                 ;;
             *"qt_actionability_scorecard.py"*)
                 exit_code="${STUB_SCORECARD_RUFF_EXIT:-0}"
+                ;;
+            *"early_warning_threshold.py"*)
+                exit_code="${STUB_THRESHOLD_RUFF_EXIT:-0}"
                 ;;
             *"quote_pilot_report.py"*)
                 exit_code="${STUB_QUOTE_RUFF_EXIT:-0}"
@@ -73,12 +85,22 @@ case "$name" in
         esac
         ;;
     mypy)
-        exit_code="${STUB_MYPY_EXIT:-0}"
+        case "$*" in
+            *"qt_actionability_scorecard.py"*)
+                exit_code="${STUB_SCORECARD_MYPY_EXIT:-0}"
+                ;;
+            *)
+                exit_code="${STUB_MYPY_EXIT:-0}"
+                ;;
+        esac
         ;;
     pytest)
         case "$*" in
             *"--cov=crypto_trader"*)
                 exit_code="${STUB_FULL_PYTEST_EXIT:-0}"
+                ;;
+            *"test_early_warning_threshold.py"*)
+                exit_code="${STUB_THRESHOLD_PYTEST_EXIT:-0}"
                 ;;
             *"test_qt_actionability_scorecard.py"*)
                 exit_code="${STUB_SCORECARD_PYTEST_EXIT:-0}"
@@ -96,8 +118,9 @@ STUB
     for command_name in python ruff mypy pytest; do
         ln -s "$STUB" "$CASE_BIN/$command_name"
     done
-    rm -f "$CASE_BIN/dirname"
+    rm -f "$CASE_BIN/dirname" "$CASE_BIN/env"
     ln -s "$(command -v dirname)" "$CASE_BIN/dirname"
+    ln -s "$(command -v env)" "$CASE_BIN/env"
 }
 
 run_case() {
@@ -117,6 +140,10 @@ run_case() {
         STUB_LOG="$CASE_LOG" \
         STUB_REPO_RUFF_EXIT="$repo_ruff" \
         STUB_MYPY_EXIT="$mypy_status" \
+        STUB_SCORECARD_MYPY_EXIT="${7:-0}" \
+        STUB_SCORECARD_PYTEST_EXIT="${8:-0}" \
+        STUB_THRESHOLD_RUFF_EXIT="${9:-0}" \
+        STUB_THRESHOLD_PYTEST_EXIT="${10:-0}" \
         STUB_FULL_PYTEST_EXIT="$full_pytest" \
         STUB_QUOTE_RUFF_EXIT="$quote_ruff" \
         STUB_QUOTE_PYTEST_EXIT="$quote_pytest" \
@@ -135,11 +162,14 @@ make_case "ruff-fails" "present"
 run_case 7 0 0 0 0 no
 [[ "$CASE_EXIT" -ne 0 ]] || fail "ruff_failure_was_masked"
 assert_contains "$CASE_OUTPUT" "STAGE_REPOSITORY_RUFF=FAIL"
+assert_contains "$CASE_OUTPUT" "RUN_STAGE_EXIT=REPOSITORY_RUFF EXIT_CODE=7"
+assert_contains "$CASE_OUTPUT" "RUN_STAGE_EXIT=MYPY EXIT_CODE=0"
 assert_contains "$CASE_OUTPUT" "STAGE_MYPY=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_FULL_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_RUFF=PASS"
 assert_contains "$CASE_OUTPUT" "STAGE_QUOTE_PILOT_PYTEST=PASS"
 assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "ruff check ."
 assert_log_contains "$CASE_LOG" "mypy "
 assert_log_contains "$CASE_LOG" "pytest --cov=crypto_trader"
 assert_log_contains "$CASE_LOG" "pytest scripts/test_quote_pilot_report.py"
@@ -181,6 +211,7 @@ make_case "mypy-missing" "absent"
 run_case 0 0 0 0 0 yes
 [[ "$CASE_EXIT" -ne 0 ]] || fail "missing_required_tool_was_not_failure"
 assert_contains "$CASE_OUTPUT" "PREFLIGHT_COMMAND_mypy=MISSING"
+assert_contains "$CASE_OUTPUT" "RUN_STAGE_EXIT=MYPY EXIT_CODE=127"
 assert_contains "$CASE_OUTPUT" "STAGE_ENV_PREFLIGHT=FAIL"
 assert_contains "$CASE_OUTPUT" "STAGE_MYPY=FAIL"
 assert_contains "$CASE_OUTPUT" "missing_required_executable:mypy"
@@ -223,8 +254,76 @@ assert_contains "$VM_TEST_SOURCE" 'branch_runner="$worktree_path/scripts/run_tes
 assert_contains "$VM_TEST_SOURCE" 'test_exit="${PIPESTATUS[0]}"'
 assert_contains "$VM_TEST_SOURCE" 'grep -Fxq "ALL_STAGES=PASS" "$log_file"'
 assert_contains "$VM_TEST_SOURCE" 'git worktree add --detach "$worktree_path" "$remote_head"'
+assert_contains "$RUNNER_SOURCE" 'FAIL_CLOSED_HARNESS="$SCRIPT_DIR/test_run_tests_fail_closed.sh"'
+assert_contains "$RUNNER_SOURCE" 'run_stage "RUNNER_FAIL_CLOSED_REGRESSION" "bash" bash "$FAIL_CLOSED_HARNESS"'
+if grep -Fq 'bash scripts/test_run_tests_fail_closed.sh' "$RUNNER_SOURCE"; then
+    fail "runner_uses_source_worktree_fail_closed_harness_instead_of_its_paired_harness"
+fi
 if grep -Fq 'cp "$REPO_ROOT/scripts/run_tests.sh"' "$VM_TEST_SOURCE"; then
     fail "vm_test_wrapper_still_copies_invocation_runner"
 fi
 
-printf 'PASS: run_tests.sh fail-closed regression harness (7 status scenarios + branch-runner wrapper contract)\n'
+# The #521 validation wrapper must apply the candidate's full-repository
+# fail-closed runner to main as well as testing the candidate's own runner.
+OWNER_QUALITY_SOURCE="$SCRIPT_DIR/owner_quality_validation.sh"
+if [[ ! -f "$OWNER_QUALITY_SOURCE" ]]; then
+    fail "owner_quality_validation_wrapper_missing"
+fi
+assert_contains "$OWNER_QUALITY_SOURCE" "VM_COMMAND='VM_MAIN_RUNNER_OVERRIDE=scripts/run_tests.sh bash scripts/vm_test.sh --no-merge main w1/early-warning-actionability-scorecard-20261228'"
+assert_contains "$OWNER_QUALITY_SOURCE" 'if VM_MAIN_RUNNER_OVERRIDE="scripts/run_tests.sh" bash scripts/vm_test.sh --no-merge main "$BRANCH"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'run_precheck BASH_N_OWNER_QUALITY_VALIDATION bash -n scripts/owner_quality_validation.sh'
+assert_contains "$OWNER_QUALITY_SOURCE" 'git fetch --no-tags origin main "$BRANCH"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'git merge-base --is-ancestor "$REMOTE_MAIN_SHA" "$EXPECTED_SHA"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'record_precheck "WORKER_CONTAINS_CURRENT_MAIN" "PASS:$REMOTE_MAIN_SHA"'
+assert_contains "$OWNER_QUALITY_SOURCE" 'VM_MAIN_REF_MOVED=expected_%s-tested_%s'
+assert_contains "$OWNER_QUALITY_SOURCE" 'VM_WORKER_REF_MOVED=expected_%s-tested_%s'
+
+
+# 8. The scorecard source has a separate mypy stage because the repository's
+#    default mypy file list covers src/crypto_trader only.
+make_case "scorecard-mypy-fails" "absent" "present"
+run_case 0 0 0 0 0 no 9
+[[ "$CASE_EXIT" -ne 0 ]] || fail "scorecard_mypy_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "mypy scripts/qt_actionability_scorecard.py"
+assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.py"
+
+
+# 9. The threshold source and its synthetic fixtures receive a dedicated
+#    changed-file Ruff gate independent of unrelated repository lint debt.
+make_case "threshold-ruff-fails" "absent" "present" "present"
+run_case 0 0 0 0 0 no 0 0 9 0
+[[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_ruff_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "ruff check src/crypto_trader/early_warning_threshold.py tests/test_early_warning_threshold.py"
+
+# 10. The focused threshold pytest suite has its own independent failure gate.
+make_case "threshold-pytest-fails" "absent" "present" "present"
+run_case 0 0 0 0 0 no 0 0 0 9
+[[ "$CASE_EXIT" -ne 0 ]] || fail "threshold_pytest_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_THRESHOLD_PYTEST=FAIL"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=PASS"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "pytest tests/test_early_warning_threshold.py"
+
+# 11. The focused scorecard pytest stage has an independent fatal exit gate.
+make_case "scorecard-pytest-fails" "absent" "present"
+run_case 0 0 0 0 0 no 0 9 0 0
+[[ "$CASE_EXIT" -ne 0 ]] || fail "scorecard_pytest_failure_was_masked"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_RUFF=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_MYPY=PASS"
+assert_contains "$CASE_OUTPUT" "STAGE_SCORECARD_PYTEST=FAIL"
+assert_contains "$CASE_OUTPUT" "ALL_STAGES=FAIL"
+assert_log_contains "$CASE_LOG" "pytest scripts/test_qt_actionability_scorecard.py"
+printf 'PASS: run_tests.sh fail-closed regression harness (11 status scenarios + branch-runner wrapper contract)\n'

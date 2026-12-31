@@ -2104,7 +2104,11 @@ def _collect_q_episodes_for_series(
                     censored_reason = reason or "incomplete_forward_horizon"
                     break
                 (
-                    _state, _target_lower, _target_upper, finalised_at, _exclusion
+                    _state,
+                    _target_lower,
+                    _target_upper,
+                    finalised_at,
+                    _exclusion,
                 ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, config
                 )
@@ -2249,8 +2253,11 @@ def build_surge_conditional_cohort(
                     exclusions[reason or "incomplete_forward_horizon"] += 1
                     continue
                 (
-                    outcome_state, target_lower, target_upper,
-                    finalised_at, outcome_exclusion,
+                    outcome_state,
+                    target_lower,
+                    target_upper,
+                    finalised_at,
+                    outcome_exclusion,
                 ) = _conditional_outcome_details(
                     future, future[0].open, horizon_duration, selected_config
                 )
@@ -2615,13 +2622,17 @@ def _score_surge_event_episode(
         available_at = _aware_utc(point.forecast_available_at)
         candidate_alert = (available_at, row.feature_as_of)
         within_tau = available_at <= row.outcome_start_at + tau
-        if threshold is not None and (
-            point.probabilities.early_probability >= threshold and within_tau
+        if (
+            threshold is not None
+            and point.probabilities.early_probability >= threshold
+            and available_at <= row.outcome_end_at
+            and (within_tau or has_target_rows)
         ):
             if first_alert is None or candidate_alert < first_alert:
                 first_alert = candidate_alert
             if (
-                is_early_event
+                within_tau
+                and is_early_event
                 and target_lower is not None
                 and target_upper is not None
                 and available_at < target_lower
@@ -2881,7 +2892,8 @@ def _evaluate_surge_event_variant(
             and result.first_alert_available_at is not None
             and result.first_alert_available_at.date().isoformat() in complete_day_set
         ):
-            false_by_instrument[result.instrument_key] += 1
+            if result.false_alert_class == "no_event":
+                false_by_instrument[result.instrument_key] += 1
             false_by_class[result.false_alert_class] += 1
 
     event_results.sort(
@@ -3040,10 +3052,7 @@ def _select_surge_event_alert(
         ):
             continue
         available_at = _aware_utc(point.forecast_available_at)
-        if (
-            available_at == selected_time
-            and available_at <= row.outcome_start_at + event.tau
-        ):
+        if available_at == selected_time and available_at <= row.outcome_end_at:
             candidates.append((available_at, row.feature_as_of, row, point))
     if not candidates:
         return None
@@ -3283,17 +3292,12 @@ def _build_surge_event_execution_result(
     if point is not None:
         if event.first_warning_available_at is not None:
             alert_kind = "early_warning"
+        elif event.warning_timing_certainty == "AMBIGUOUS":
+            alert_kind = "ambiguous_timing"
+        elif event.warning_timing_certainty == "LATE":
+            alert_kind = "late_timing"
         else:
-            alert_kind_by_certainty: dict[
-                Literal["EARLY", "AMBIGUOUS", "LATE", "MISSING"],
-                Literal["alert_only", "ambiguous_timing", "late_timing"],
-            ] = {
-                "EARLY": "alert_only",
-                "AMBIGUOUS": "ambiguous_timing",
-                "LATE": "late_timing",
-                "MISSING": "alert_only",
-            }
-            alert_kind = alert_kind_by_certainty[event.warning_timing_certainty]
+            alert_kind = "alert_only"
 
     replay_id: str | None = None
     replay: SurgeExecutionReplay | None = None
