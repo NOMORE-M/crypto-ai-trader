@@ -46,20 +46,37 @@ def make_episode(
     tau_id: str = "fixed_15m",
     deadline: datetime = DEADLINE,
 ) -> QTOnsetEpisode:
-    lower = TARGET_OPEN
+    offset = start - BASE
+    lower = TARGET_OPEN + offset
     upper = (
         lower
         if onset is QTTargetOnsetType.OPEN_THROUGH_TARGET
-        else TARGET_CLOSE
+        else TARGET_CLOSE + offset
     )
     if state is QTOutcomeState.NO_EVENT:
         lower = None
         upper = None
+    first_feature = (
+        first_feature + offset
+        if first_feature == BASE + timedelta(minutes=5)
+        else first_feature
+    )
+    first_forecast = (
+        first_forecast + offset
+        if first_forecast == BASE + timedelta(minutes=6)
+        else first_forecast
+    )
+    warning = (
+        warning + offset
+        if warning == BASE + timedelta(minutes=7)
+        else warning
+    )
+    deadline = deadline + offset if deadline == DEADLINE else deadline
     if execution is QTOnsetExecutionStatus.COMPLETE_FILLED:
         if eq is None:
             eq = Decimal("0.20")
         if fill_at is None:
-            fill_at = BASE + timedelta(minutes=8)
+            fill_at = start + timedelta(minutes=8)
     return QTOnsetEpisode(
         q_episode_id=episode_id,
         horizon_name=horizon,
@@ -377,7 +394,7 @@ def test_execution_unknown_and_unfilled_remain_distinct_from_false_alerts() -> N
     assert metrics.decomposition[
         QTOnsetDisposition.EARLY_WARNING_NOT_ACTIONABLE
     ] == 1
-    assert metrics.non_target_or_censored_episode_count_by_variant.get(
+    assert report.non_target_or_censored_episode_count_by_variant.get(
         ("1h", "fixed_15m"), 0
     ) == 0
 
