@@ -10,8 +10,8 @@ from crypto_trader.early_warning_threshold import (
     FALSE_ALERT_BUDGET,
     EarlyWarningScoreRow,
     EntryQualityEvidence,
-    _WeekCluster,
     _poisson_upper_rate,
+    _WeekCluster,
     audit_early_warning_threshold,
     select_early_warning_threshold,
 )
