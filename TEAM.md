@@ -24,13 +24,13 @@ This branch is the shared index for member roles, collaboration policy, one seri
 | `w1/*`, `w2/*` | Existing legacy task branches; both belong to the sole worker | Sole implementation worker |
 | `vm-results` | Append-only validation evidence; legacy W1/W2 files remain | Sole implementation worker / report publisher |
 
-There is exactly one implementation worker. The permanent identity remains `worker-1` for compatibility, but its role is now the combined W1+W2 implementation role. Both old `w1/*` and `w2/*` task branches resolve to this same identity. The old `ai/member/worker-2` branch is RETIRED and is not in the active roster.
+There is exactly one implementation worker identity branch: `ai/member/worker-1`. Its role is the combined W1+W2 implementation role. Both old `w1/*` and `w2/*` task branches resolve to this same identity. Former `worker-2` is retired, removed from the active roster, and its historical identity details are preserved in [`archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`](archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md). The retired `ai/member/worker-2` remote ref is slated for deletion; it must not be recreated or used.
 
 The worker has one active task, one active implementation branch and one interactive worktree. It completes the current task before switching to the next queued branch. Do not run W1 and W2 implementation tasks in parallel, and do not wait for another worker to fix a neighbouring code lane.
 
 **The reviewer is not an implementation worker.** It is optional, read-only and only engaged for high-risk independent review. It cannot own a coding queue or block normal implementation.
 
-Identity branches are permanent role records. Never merge them into main or use them for implementation code. Implementation branches are task-scoped and removed only after verified merge. Each concurrent writer (currently one) uses a separate Git worktree.
+Active identity branches represent current roles; a retired identity branch is deleted after its audit record is preserved. Never merge identity branches into main or use them for implementation code. Implementation branches are task-scoped and removed only after verified merge. The sole worker uses one interactive worktree.
 
 **Ownership is a workflow convention, not an access-control boundary.** Branch matching does not authenticate an AI model/session or prevent writes to another branch. Actual access isolation requires GitHub permissions/rulesets and distinct identities.
 
@@ -79,4 +79,4 @@ The resolver is read-only. It requires Git, Bash 4+, Python 3 and access to the 
 
 ## State update rules
 
-The research lead updates this branch only for roster, common policy, resolver or global ordering. The sole worker updates only `ai/member/worker-1` at task start, meaningful milestone, blocker and completion. The retired worker-2 record is historical only. PRs carry technical discussion; VM reports carry evidence; the one active worker handoff carries the resume note.
+The research lead updates this branch only for roster, common policy, resolver or global ordering. The sole worker updates only `ai/member/worker-1` at task start, meaningful milestone, blocker and completion. Former worker-2 audit details live in `archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`; no second worker identity branch or member state is part of the active control plane. PRs carry technical discussion; VM reports carry evidence; the one active worker handoff carries the resume note.
