@@ -19,7 +19,6 @@ from crypto_trader.q_t_alert_family import (
 )
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
-
 PARTITION_MANIFEST_ID = "synthetic-family-partitions-v1"
 SCAN_LEDGER_MANIFEST_ID = "synthetic-family-complete-scan-ledger-v1"
 CALIBRATION_ATTESTATION_ID = "synthetic-family-calibration-v1"
