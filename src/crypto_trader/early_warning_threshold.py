@@ -19,7 +19,6 @@ from typing import Literal
 
 from crypto_trader.surge_evaluation import FourStateSurgeProbabilities
 
-
 FALSE_ALERT_BUDGET = Decimal("0.1")
 LEGACY_FULL_HORIZON_THRESHOLD = Decimal("0.70")
 ACTIONABLE_ENTRY_EQ_LIMIT = Decimal("1") / Decimal("3")
