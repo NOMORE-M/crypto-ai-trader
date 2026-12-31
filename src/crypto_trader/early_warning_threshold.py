@@ -1047,7 +1047,11 @@ def _threshold_metrics(
         ),
         actionable_entry_count=len(actionable_events),
         actionable_entry_recall=(
-            Decimal(len(actionable_events)) / Decimal(eligible_count) if eligible_count else None
+            Decimal(len(actionable_events)) / Decimal(eligible_count)
+            if eligible_count and all(
+                event.entry_low_quality is not None for event in detected_events
+            )
+            else None
         ),
         median_actionable_entry_low_quality=(
             Decimal(str(median(complete_actionable_eq))) if complete_actionable_eq else None
