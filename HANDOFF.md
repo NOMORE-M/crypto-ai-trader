@@ -33,3 +33,21 @@ I posted this evidence gap on issue #495 in comment 8257423815. **Do not rerun**
 - #510 remains PARKED until #495 disposition and explicit research-lead release. #484 remains queued behind #495/#507 prerequisites; #327 depends on #523 disposition.
 - Preserve all 37 under-covered scenarios and the adverse cluster case. Do not tune the estimator, alter support floors, relax B=0.1/day, or treat pooled coverage as a guarantee.
 - No market data, owner data/runtime, model training, calibration fitting, threshold/candidate selection, promotion, testnet or live activity.
+
+
+## 2027-01-01 static-design and artifact-recovery checkpoint
+
+The immutable source was re-read from main and still has blob `8a0984d1ad0d9ce93ba7f0a61d944c1a94b17550`. Its deterministic grid constructor reconciles to 220 entries:
+- Poisson base: 6 week counts × 5 rates = 30.
+- Gamma-Poisson: 6 weeks × 2 rates × 4 Fano values × 2 multipliers (gamma/lognormal) = 96.
+- Negative-binomial: 6 weeks × 2 rates × 4 Fano values = 48.
+- Burst/Markov and base symbol-cluster: 12 each.
+- Balanced/extreme Poisson weekly allocations: 12.
+- Four 28-cell overlap modes and six 20-week symbol/shared-shock variants: 10.
+Total: 220. This composition matches the note's per-week grouping and five DGP families; the implementation uses `seed + 10,000 × scenario_index` for grid rows.
+
+The six predeclared draw sensitivities are Poisson, Gamma-Poisson, negative-binomial, burst/Markov, symbol-cluster and extreme-week allocation. Each 2,000/10,000 pair uses the same outer seed within its pair, as required for a paired Monte Carlo-stability comparison. The static code confirms design/seed wiring only; it does not independently validate generated metrics or any of the 37 scenario-level undercoverage intervals.
+
+Recovery search was extended to the connected file library. No title match for a 495 full-grid JSON surfaced. The late-December library listing (JSON/TXT/CSV) returned 12 files; the largest was 339,198 bytes, not the expected 822,245-byte original. The two archived VM captures do not contain the full-grid marker, digest or raw scenario output. The source/test identity and aggregate note remain consistent, but the original report is still unavailable.
+
+**Disposition unchanged:** #495 OPEN / NOT ACCEPTED; no replay or new branch; request the original output or await separate research-lead authorization. EWT/Fano PROVISIONAL, arbitrary dependence/unsupported cohorts NOT_EVALUABLE, B=0.1/day unchanged.
