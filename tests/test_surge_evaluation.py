@@ -1814,6 +1814,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
     )
     assert event.first_warning_available_at == later_point.forecast_available_at
     assert event.first_warning_feature_as_of == later_row_time
+    assert event.first_alert_available_at == later_point.forecast_available_at
     assert event.selected_feature_as_of == later_row_time
     assert event.selected_source_row_id == next(
         row.row_id for row in cohort.rows if row.feature_as_of == later_row_time
@@ -1888,12 +1889,14 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
 ) -> None:
     series = make_q_event_series(
         target=outcome == "late_target_only",
-        target_index=16 if outcome == "late_target_only" else 14,
+        target_index=18 if outcome == "late_target_only" else 14,
     )
     if outcome == "late_target_only":
         candles = list(series.candles)
-        candles[16] = make_candle(
-            series.instrument, 16, "106", "106", "100", "105"
+        # End the quiet episode before the target; otherwise the target candle
+        # itself becomes a later Q row whose own tau window contains the touch.
+        candles[17] = make_candle(
+            series.instrument, 17, "100.5", "102.4", "100", "102"
         )
         series = replace(series, candles=tuple(candles))
     if outcome == "stop_first":
@@ -1905,6 +1908,7 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
+    tau_id = "five" if tau == timedelta(minutes=5) else "outside"
     report = evaluate_surge_event_execution(
         (series,),
         cohort,

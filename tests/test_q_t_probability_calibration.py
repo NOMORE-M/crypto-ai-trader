@@ -278,7 +278,7 @@ def test_duplicate_row_ids_across_blocks_are_rejected() -> None:
             duplicate,
             row=replace(
                 duplicate.row,
-                row_id=mutated["validation_audit"][0].row.row_id,
+                row_id=first.row.row_id,
                 partition="validation_audit",
                 partition_manifest_id=manifest.partition_manifest_ids["validation_audit"],
             ),
@@ -402,7 +402,7 @@ def test_partition_manifest_and_raw_model_attestation_are_enforced() -> None:
         item,
         row=replace(item.row, calibration_attestation_id="unrecognized-model-output"),
     )
-    with pytest.raises(ValueError, match="raw logits do not match"):
+    with pytest.raises(ValueError, match="(?i)raw logits do not match"):
         prepare_qt_probability_calibration(
             {name: tuple(rows) for name, rows in changed.items()}, days, manifest
         )
