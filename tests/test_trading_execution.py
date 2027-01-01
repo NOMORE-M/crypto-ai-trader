@@ -130,7 +130,7 @@ class FakeMarketDataSource:
         instrument: Instrument,
         *,
         last: str = "100",
-        bid: str = "99",
+        bid: str | None = "99",
         ask: str | None = "101",
         observed_at: datetime | None = None,
     ) -> None:
@@ -138,7 +138,7 @@ class FakeMarketDataSource:
             instrument=instrument,
             observed_at=observed_at or self.clock.now_utc(),
             last_price=Decimal(last),
-            bid_price=Decimal(bid),
+            bid_price=Decimal(bid) if bid is not None else None,
             ask_price=Decimal(ask) if ask is not None else None,
         )
 
@@ -6000,6 +6000,7 @@ async def test_legacy_fill_without_venue_filter_evaluation_remains_reconcilable(
         "UPDATE paper_fills SET venue_filter_evaluation_id = NULL WHERE client_order_id = ?",
         (order.client_order_id,),
     )
+    module.store._connection.commit()
     legacy_details = await module.get_order_details(order.client_order_id)
     assert legacy_details is not None
     assert legacy_details.fills[0].venue_filter_evaluation_id is None
@@ -6146,7 +6147,9 @@ async def test_completed_paper_fill_replay_is_rejected_and_reconcile_is_read_onl
     first_report = module.reconciliation_report()
     second_report = module.reconciliation_report()
     assert first_report.consistent
-    assert first_report == second_report
+    assert second_report.consistent
+    assert second_report.audited_at >= first_report.audited_at
+    assert replace(second_report, audited_at=first_report.audited_at) == first_report
     assert module.store._connection.total_changes == changes_before_audit
     assert _paper_money_snapshot(module) == before_replay
     await module.close()
@@ -6564,8 +6567,10 @@ async def test_protective_exit_diagnostics_preserve_pre_submission_quote() -> No
     exits = await module.process_protective_exits(advance_open_orders=False)
 
     assert len(exits) == 1
-    assert exits[0].status is OrderStatus.FILLED
     details = await module.get_order_details(exits[0].client_order_id)
+    assert exits[0].status is OrderStatus.FILLED, (
+        details.rejection_reasons if details is not None else "protective exit details missing"
+    )
     assert details is not None
     assert details.is_protective_exit is True
     assert details.persisted_submitted_at == clock.now_utc()

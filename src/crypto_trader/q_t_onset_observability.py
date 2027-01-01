@@ -8,17 +8,17 @@ model, set thresholds or alter the shared false-alert budget.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, ROUND_CEILING
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Mapping
 
 from .q_t_labels import QTOutcomeState
 
 _ZERO = Decimal("0")
+_ONE = Decimal("1")
 _ACTIONABLE_EQ_LIMIT = Decimal(1) / Decimal(3)
 _FIVE_MINUTES = timedelta(minutes=5)
 _INTRABAR_WIDTH = _FIVE_MINUTES - timedelta(milliseconds=1)

@@ -1563,7 +1563,8 @@ async def test_binance_market_buy_without_ask_fails_closed_and_limit_buy_uses_li
     adapter = make_adapter(
         httpx.MockTransport(
             lambda request: pytest.fail(
-                f"Unexpected HTTP request during synthetic preflight: {request.method} {request.url}"
+                "Unexpected HTTP request during synthetic preflight: "
+                f"{request.method} {request.url}"
             )
         ),
         clock,

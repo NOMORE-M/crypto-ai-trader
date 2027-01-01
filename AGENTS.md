@@ -9,6 +9,32 @@ This file replaces every earlier version and every conflicting statement
 in the README or docs. Sections 1 to 7 are the operating rules. Sections 8
 onward are the work.
 
+## 0. AI TEAM IDENTITY AND PERSISTENT RESUME
+
+The Git-native AI team control plane is the current source of role identity, task assignment, per-member queue and handoff state. It lives on branch `ai/team`; each member's personal record lives on `ai/member/<member-id>`. `vm-results` remains validation evidence only.
+
+**At the start of every task and continuation, run this one command from the repository checkout:**
+
+```bash
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
+```
+
+The command auto-identifies the member from its current identity or assigned work branch, fetches the latest team/member state and prints role, authority, active task, exact assigned branch/live head, queue and latest handoff. Do not infer identity or task from chat history, an old README, an archived queue or a stale local file. If the checkout is `main` or otherwise cannot identify a member, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`.
+
+Source ownership:
+- This `AGENTS.md` on current main is permanent engineering, product-contract and safety authority.
+- `ai/team:TEAM.md` and `ai/team:POLICY.md` define shared team workflow.
+- `ai/team:QUEUE.md` provides the global sequence; each `ai/member/*:MEMBER.md`, `STATE.json` and `HANDOFF.md` defines that member's identity, current task, queue and resume state.
+- The active GitHub issue/PR holds the task's technical requirements and acceptance criteria.
+- `vm-results` holds validation evidence. A worker reads only its own report.
+- `docs/coordination/CONTINUE.md` and `WORKER_READ_FIRST.md` are compatibility pointers to this control plane, not parallel task queues. Historical worker notes are context only.
+
+When an assignment, branch, task status or handoff changes, the member updates its own identity branch; the research lead updates `ai/team` only for shared roster/policy/global ordering changes. Do not copy the same task details into multiple documents. Keep PR comments to material decisions, findings and final evidence—not repetitive progress narration.
+
+When the owner says "continue" or equivalent, run the identity command and resume the next unblocked task in that member's Git state. Do not ask the owner to restate known objectives or forward worker prompts. Workers use the connected VM over SSH directly; ask the owner for one exact bounded command only when direct access/permission is unavailable.
+
+The research lead refreshes current main, task PR state, branch heads and the relevant worker's own `vm-results` report before a merge/disposition. A changed head invalidates prior exact-head evidence. Keep one active implementation branch per worker and do not start a queued task until its predecessor has a final disposition.
+
 ## 1. MISSION AND SCOPE
 
 MISSION: predict, while price is still LOW, that a sudden upward surge is
@@ -64,132 +90,47 @@ OUT OF SCOPE (do not build, extend, test, document or research)
 Out-of-scope code that already exists is removed by the cleanup program.
 Until its stage lands, leave it alone and do not extend it.
 
-## 2. WHO DOES WHAT
+## 2. ROLES AND OWNERSHIP
 
-THE OWNER DOES ONE THING: run the test command you give them (section 5)
-and paste the output into both worker chats. That is all.
+The human owner, research lead, Worker 1, Worker 2 and on-demand reviewer have separate identity branches under `ai/member/<id>`. Their role, authority and current task live there. The shared roster and collaboration policy live on `ai/team`. Run the Section 0 identity command; do not duplicate role/task definitions here.
 
-THE WORKERS DO EVERYTHING ELSE: code, tests, docs, PRs, labels, rebases,
-merges, branch deletion, issue comments, cleanup. The owner has confirmed
-that the workers can merge on their own. The owner never runs a merge or
-cleanup command. Never ask the owner to
-merge, click, change a GitHub setting, tag, approve, review, run a
-diagnostic, run a script other than the test command, or make a decision
-you can make yourself. Where you need an owner decision, choose the
-option most consistent with this file, record it under "Owner notes" in
-your coordination file, and keep going. Only the owner's words
-"enable live trading" can unlock live trading, and nothing here asks for
-them.
+Workers own their assigned implementation lane and their own PR lifecycle, including commits, tests, branch sync, PR state, comments, conflict repair, merge and post-merge source-branch cleanup. Merge only under Section 6. A merged PR record is permanent history; never reopen/delete it. Preserve `main`, `vm-results` and another worker's active branch.
 
-Hosted GitHub Actions are unusable (free-plan quota). They prove nothing.
-Tests run in the owner's VMware VM through `scripts/vm_test.sh`.
+The owner is not a prompt courier. Workers use the connected VMware host over SSH directly. If owner action is unavoidable, ask for one exact, bounded, SHA-pinned command with expected output and a stop condition; never request broad shell access, credentials or unrelated cleanup. Only the owner's exact words "enable live trading" unlock live trading.
 
-## 3. THE TWO LANES (no waiting by construction)
+Hosted GitHub Actions are not the validation authority. Run required repository tests on the VMware host using the documented runner and exact-ref workflow.
 
-Worker 1 and Worker 2 run at the same time as separate tasks. Each task
-starts from main as it was when the task began. The lanes are built so
-that neither worker ever needs the other's unmerged work.
+## 3. WORKER LANES AND COLLABORATION
 
-| | WORKER 1 (builder) | WORKER 2 (analyst) |
-|---|---|---|
-| Source | `exchanges/**`, `trading_execution.py` | `ai_prediction_decision.py`, `learning_application.py`, `market_intelligence.py`, `binance_public_data.py`, `corporate_actions.py`, `sqlite_maintenance.py`, `foundation.py`, `dashboard.html`, `cross_venue_*.py`, `asset_identity.py` |
-| Tests | `test_trading_execution.py`, `test_binance_spot_adapter.py`, `test_exchange_*.py`, `test_spot_accumulation.py`, `test_cleanup_branches.py` | every other test file |
-| Other | `scripts/**` | `docs/research/**`, `docs/contracts/model_signal.md`, `docs/contracts/backtest_api.md`, new research and evaluation code |
-| Coordination | `docs/coordination/W1.md` | `docs/coordination/W2.md` |
-| README | only the block between `<!-- W1-STATUS -->` markers | only the block between `<!-- W2-STATUS -->` markers |
+The authoritative path-level lane lists and current assigned branches live in the Worker 1 and Worker 2 member profiles on `ai/member/worker-1` and `ai/member/worker-2`. Do not copy those lists into another queue or prompt. Each worker uses one active implementation branch at a time; see `ai/team:QUEUE.md` for sequencing.
 
-Shared files are edited by entry or section, never by rewrite:
-`dashboard_settings.py` (Worker 2 edits only `APP_MODEL_*` entries,
-Worker 1 only execution and exchange entries), `pyproject.toml`, README
-outside the status blocks (Worker 2 only, task D1). Keep hunks small. If a
-merge conflict appears, you rebase your own branch. You never edit the
-other worker's lane to resolve it.
+- A worker may inspect whole-project diagnostics but edits only its own lane.
+- Do not implement, copy, mock or patch the other worker's module/tests. Report cross-lane findings with file:line, exact command, diagnostic/traceback, impact and minimal reproduction; continue independent work.
+- Shared files are edited only within explicitly owned entries/sections. Keep hunks small, coordinate a single owner before touching shared configuration, and resolve conflicts on your own branch by normal rebase/merge; never force-push.
+- Information crosses lanes through code merged to main, concise handoffs on the member branch/PR, and each worker's own append-only `vm-results` report. Do not read, copy or infer from another worker's private report.
+- A worker should not wait for another worker when independent work remains. Escalate only a real dependency or ownership/contract conflict.
 
-Rules that keep the lanes independent:
-1. Nothing in your queue depends on the other worker's unmerged work. You
-   may import their code that is already on main.
-2. No cross-worker approval gates a merge. Review is non-blocking (section
-   9).
-3. Information crosses lanes through exactly three channels: code on main,
-   handoff files (fire and forget), and the VM results paste.
-4. If you need something from the other lane, write a handoff
-   (`docs/coordination/handoffs/H-<from>-to-<to>-<NNN>-<slug>.md` with
-   file:line, cause, impact, repro) and CONTINUE. Do not implement their
-   module, a copy of it or a mock of it. Do not wait. Do not write that
-   you are waiting.
-5. Task-board status is one of ACTIVE, DONE, BLOCKED (name the exact
-   technical blocker). "Waiting for Worker N" is not a valid status. If you
-   want to write it, take the next item in your own queue instead.
-6. Your queue in section 14 is long enough to fill every task. When you
-   finish an item, start the next one in the same task. When the queue is
-   truly empty, end the task with the report. Never take items from the
-   other worker's queue.
+## 4. STANDARD TASK LOOP
 
-## 4. THE TASK LOOP (every task, in this order)
+1. Run the Section 0 identity command. Use the selected member branch as the durable source for your role, active task, queue and handoff.
+2. Refresh current `origin/main`, your assigned branch and PR; compare exact SHAs and base. Read the active issue/PR and its latest material lead decision. Read only your own VMware report.
+3. Reproduce one root cause with a focused test or command. Trace the cause before patching.
+4. Make the smallest complete fix and add/retain regression coverage. Run targeted tests/static checks for fast feedback, then the applicable full VMware checks before acceptance.
+5. Inspect your own diff and update your own member `STATE.json` / `HANDOFF.md` at meaningful task, blocker, validation and completion milestones—not per commit.
+6. Publish only your own validation report to `vm-results`; preserve the independent test and publication exit codes. Missing/stale/wrong-SHA evidence is not PASS.
+7. Merge your own PR only when Section 6 and the relevant quality-repair acceptance rules pass. Verify main contains the merge and remove only your completed source branch/worktree.
+8. When the current task reaches DONE or a documented retirement, continue to the next task in your member queue without requiring another prompt.
 
-S0 SYNC. `git fetch`. Read this file, the README status blocks, your
-   coordination file, the other worker's file, and handoffs addressed to
-   you. Run the branch audit (section 8, branch lifecycle).
-S1 MERGE PHASE. If the task prompt contains a VM RESULTS block, handle YOUR
-   branches only (section 6): merge each branch that has
-   `PASS: <branch> at <sha>` when the PR head still equals `<sha>`. For a
-   `FAIL`, fixing it is your first work item. Ignore the other worker's
-   branches in the block.
-S2 WORK. Take items from your queue in order. Small, complete units. One
-   branch and one PR per item. Push early.
-S3 CLOSE. Update your coordination file and your README status block, run
-   the branch audit, write the final report (section 17), and finish with
-   the owner's test command (section 5) listing every branch of yours that
-   is ready for testing.
-A task never ends by asking the owner for anything except running that
-command.
+Shared workflow details live in `ai/team:POLICY.md`; project-wide quality checks live in `docs/coordination/QUALITY_REPAIR.md`; owner-run VM publication instructions live in `docs/coordination/VM_VALIDATION.md`.
 
-## 5. THE OWNER'S TEST COMMAND
+## 5. VM VALIDATION
 
-Give the owner exactly one fenced block. The VERY FIRST LINE of its FIRST
-command is `clear`. `clear` appears nowhere else: not in later commands,
-not in later blocks.
-
-```
-clear
-if git switch main && git pull --ff-only origin main; then
-  if bash scripts/vm_test.sh --no-merge w1/example w2/example > /tmp/vm_test.log 2>&1; then
-    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-    printf 'VM_COMMAND=COMPLETED\n'
-  else
-    grep -E '^(PASS:|FAIL:|ALL_BRANCHES=)' /tmp/vm_test.log || true
-    grep -A32 '^FAIL:' /tmp/vm_test.log || true
-    printf 'VM_COMMAND=FAILED_OUTPUT_SAVED\n'
-  fi
-  printf 'Full output retained at /tmp/vm_test.log\n'
-else
-  printf 'GIT_SYNC_FAILED: validation was not run; tmux shell remains open.\n'
-fi
-```
-
-**tmux preservation is mandatory.** Run the block at an existing interactive shell prompt inside the user's current tmux pane; never launch it as a one-shot tmux pane command. The test runner may return non-zero internally, but its status must be captured by the `if` branch and must not propagate as the outer shell command status. Protect every optional `grep` with `|| true`. Never append `exit`, `exec`, `logout`, `&& exit`, `set -e` or a non-zero status-propagating pipeline. Do not clear/remove the log after validation. The log is authoritative even when the summary filter finds no PASS/FAIL lines.
-
-- Replace the branch names with the ready branches of BOTH workers: yours
-  plus those listed as ready in the other worker's coordination file.
-  Always `--no-merge`: it is read-only (no merge, no branch deletion).
-- Tell the owner in one line: "Paste the output into both worker chats
-  as `VM RESULTS:` at the start of the next task."
-- A fully green run prints `PASS:` lines and `ALL_BRANCHES=PASS`.
-- The script currently rejects the branch name `main`. Worker 1's first
-  item (W1-0) makes `--no-merge` accept `main`; after that lands, put
-  `main` first in the list so every run also proves main is green.
-- Evidence runs: real-data evaluation needs the VM. Only when the task
-  prompt contains `EVIDENCE: ON` may you add ONE extra line,
-  `bash scripts/evidence_run.sh <id>`, to the same block. The first evidence
-  id is `towns-case` (section 14, W2-2): the reference-case replay. That script must
-  be read-only, use its own gitignored data directory, never open the
-  owner's stores, and print a compact result. Otherwise results needing
-  owner data stay "none produced" and are not requested.
+The VMware host is authoritative. Workers should use its existing SSH connection directly. The full owner-run test/publication procedure and exact command are maintained in [`docs/coordination/VM_VALIDATION.md`](docs/coordination/VM_VALIDATION.md); read it only when an owner-run command is required. Never report publisher success as test success.
 
 ## 6. MERGING (worker-owned)
 
 Merge your own PR when ALL are true:
-1. The VM results show `PASS: <your branch> at <sha>`.
+1. The VM results show `PASS: <your branch> at <sha>`, or the exact staged-repair record `REPAIR_NO_REGRESSION: <your branch> at <sha>` permitted only under Section 13 while the other lane is still repairing documented baseline failures. A staged record is not a repository-green claim.
 2. The PR head is still exactly `<sha>`. If you pushed since, do not merge;
    put the branch in the next test command.
 3. The PR targets main, is not a draft, and GitHub reports it mergeable.
@@ -205,6 +146,46 @@ yourself if not).
   checks) is yours to fix. If it is rejected for a permission reason, record
   the exact message in your coordination file, keep working, and never ask
   the owner to merge.
+
+### Validation-infrastructure-only acceptance exception
+
+This exception applies only to PR #509 / issue #508, and only because the
+change repairs validation scripts, the shell regression harness and
+operating documentation. It must not change application, runtime, trading,
+exchange, model, feature, label, calibration or other product behaviour.
+
+A validation-infrastructure PR may be accepted as
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE` only when every condition below is
+satisfied on the exact current PR head:
+
+1. The owner VMware run prints the exact expected and actual PR head SHA
+   and they match. The wrapper executes the candidate branch-local runner
+   from the exact detached worktree; the run remains read-only with
+   `--no-merge`.
+2. `bash -n` passes for `scripts/run_tests.sh`,
+   `scripts/test_run_tests_fail_closed.sh` and `scripts/vm_test.sh`.
+3. The fail-closed regression harness passes all seven status scenarios
+   and the branch-runner wrapper contract.
+4. Environment preflight, repository Ruff, mypy and full pytest all run as
+   independent required stages. Their complete output is retained. A
+   failure remains `FAIL`, contributes to the aggregate failure count,
+   leaves `ALL_STAGES=FAIL`, and returns non-zero. No failure may be
+   skipped, masked, suppressed or relabelled as PASS.
+5. The known main baseline is recorded against main SHA
+   `a2b03830d55adaad991b62d9af828cda41c10fc0`: repository Ruff reports
+   51 findings; mypy reports 54 errors across 7 files; full pytest fails
+   during collection because `build_qt_outcome_labels` is missing from
+   `crypto_trader.q_t_labels`. The exact-head candidate run must preserve
+   these failures and introduce no additional required-stage regression
+   relative to that pinned main baseline.
+
+When, and only when, all five conditions are met, this validation-only PR
+may be merged under the status
+`INFRA_ACCEPTED_WITH_KNOWN_BASELINE`. That status is not a branch PASS,
+not `ALL_STAGES=PASS`, and not a repository-green claim. Record the
+baseline failures and the exact tested SHA in the PR/issue. This exception
+is single-purpose and must never be applied to a model, feature, label,
+calibration, execution, exchange or other product PR.
 
 ## 7. HARD BOUNDARIES
 
@@ -315,55 +296,9 @@ adapters, local exchange state, live config, `scripts/vm_test.sh`,
    the real output. Only the VM result allows a merge.
 9. Give the exact command, date and output for every number you report.
 
-## 11. VERIFIED SNAPSHOT (23 Dec 2026; re-verify before relying on it)
+## 11. HISTORICAL SNAPSHOTS
 
-- Independent check on main: Python 3.12.3, ruff clean, mypy strict clean
-  (21 files), pytest 652 passed / 1 skipped, 82% coverage. Main is green.
-- Paper trading only. Money code uses `Decimal`.
-- Zero promoted models; every decision is `NO_TRADE`. The blocker is issue
-  #94 (quote/spread coverage and corporate-action coverage for the
-  evaluation window, owner-local data). Do not ask the owner for
-  diagnostics. Work the items that do not need owner data.
-- The production target is "+5% before a -6% stop" over 15m to 24h. It
-  tolerates a 6% drop after entry and does not measure where in the move the
-  entry sat, so it cannot show "bought low". The early-surge classifier
-  (first third of the horizon) exists but is research-only. For the mission,
-  entry-low quality (EQ) and capture ratio (CR) from section 1 are the
-  primary measures.
-- No event-driven simulator replays surge signals through entry and exit with
-  costs. `backtest_api.md` documents the model evaluator only.
-- No exchange-side protective orders: stops are software-polled and do not
-  exist while the process is down. No hard max-quantity limit. The adapter
-  is not wired into the runtime. PR #298 unifies two incompatible
-  local-state protocols.
-- Direction code to remove: `DecisionPolicy.signal_mode` defaults to
-  `"directional"` and still has a SHORT branch; `ModelForecast` carries
-  `probability_up`, `probability_down`, `direction_calibrated`; about 1,620
-  lines of directional research in `learning_application.py`
-  (`DirectionalBarrierOutcome`, `label_*directional_barriers*`,
-  `split_directional_barrier_walk_forward_folds`,
-  `train_directional_barrier_research`,
-  `evaluate_directional_barrier_walk_forward_research`,
-  `_evaluate_terminal_direction_lower_first_baseline`,
-  `run_directional_barrier_walk_forward_study`), the
-  `APP_MODEL_DIRECTIONAL_BARRIER_*` settings, about 460 "direction" mentions
-  there and about 200 in its tests. `cross_venue_*.py` and
-  `asset_identity.py` (about 1,560 lines plus tests) are not used by
-  production and have no recorded result. Binance Spot instruments are
-  `supports_short=False`, so SHORT is unreachable dead weight.
-- Risks found, each needs a failing test first: (1) the protective monitor
-  skips an armed stop when no fresh quote exists (`except Exception:
-  continue` in the exit-plan loop of `trading_execution.py`), with no counter,
-  alert or halt; (2) `assert` guards money-path invariants and vanishes
-  under `python -O`; (3) `BinanceSpotAdapter.journal_path` defaults to a
-  relative path while idempotency depends on that journal; (4) coverage is
-  lowest where money moves: `paper.py` 60%, `binance/spot.py` 73%;
-  (5) `learning_application.py` is 12.5k lines and 44 functions exceed 150
-  lines; (6) docs are about 1.2 MB and 500 of 1,095 commits are docs,
-  many only recording another PR's SHA; (7) `vulture` flags 67 candidates
-  at 60% confidence, for example `RiskGate` in `foundation.py` and
-  `_surge_reached_before_stop` in `learning_application.py` (some are false
-  positives: protocol methods, HTTP handler methods).
+Historical tool versions, test totals, architecture audits and branch snapshots are not current evidence. Refresh exact main/branch SHAs and rerun the required VMware checks before relying on any prior number or status. Older snapshot detail remains available in Git history.
 
 ## 12. SURGE MODEL, STRATEGY, EXCHANGE AND LIVE RULES
 
@@ -401,152 +336,15 @@ LIVE READINESS (build now, enable only on the owner's word)
   reconciled by hand. Account and region permission is confirmed by the
   owner only at the live gate, not before.
 
-## 13. CLEANUP PROGRAM: BACK TO SUDDEN LONG-SURGE
+## 13. PROJECT-WIDE QUALITY REPAIR
 
-Pure removal and behaviour-preserving refactor. Each item is its own PR in
-its own lane. No item needs another item to be on main first, so nothing
-waits. `TradeDirection.SHORT` stays as a legacy READ value (old rows may
-contain it) and no production path may produce it. Add a test that proves
-this. Do not remove the enum member.
+The active shared repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It defines the VMware baseline, repository-wide Ruff, strict mypy, full pytest, shell regression, lane ownership, no-regression evidence and final-GREEN criteria. Member branches contain each worker's detailed task and queue.
 
-Rules for every cleanup PR:
-- Record the pre-change main SHA in the PR body. Git history keeps all
-  removed code; no tag is needed.
-- Before deleting a symbol, list its callers (grep and call graph) in the PR
-  and prove surge code does not use it. Keep shared helpers such as
-  first-passage labeling used by surge labels.
-- Characterization test first: freeze a fixture set and assert that surge
-  decisions, surge labels and forecasts are identical before and after.
-- Old registry rows, SQLite schemas and saved artifacts must still load and
-  list, read-only. Do not migrate or drop columns (for example
-  `supports_short`). Add a test that opens an old-format row.
-- State which tests were removed with the code and the new totals. Coverage
-  of the remaining surge path must not fall.
-- Remove the docs of removed code in the same PR.
+Permanent requirements: no suppressed diagnostics or weakened tests; no new/unexplained failures; do not label a baseline-red no-regression result GREEN; final main must pass every required check. Preserve the mission, model/Q_t contracts and operational safety boundaries in this file.
 
-Worker 2 lane
-- C1 `ai_prediction_decision.py`: `DecisionPolicy` becomes surge-only.
-  Delete the `"directional"` mode and default, the SHORT branch,
-  `minimum_directional_probability`,
-  `direction_model_not_independently_calibrated`, and the
-  `supports_short` branches in the risk manager.
-- C2 Delete the directional research in `learning_application.py` (about
-  1,620 lines), its `APP_MODEL_DIRECTIONAL_BARRIER_*` settings and dashboard
-  entries, its tests, and `docs/DIRECTION_FEATURE_RESEARCH.md`. Keep the
-  early-surge research.
-- C4 Forecast contract: remove `probability_up`, `probability_down` and
-  `direction_calibrated` from `ModelForecast` and the training heads. Bump
-  the model/forecast schema version, add a legacy reader so old registry rows
-  still list and load, and test it. No owner approval is needed; the legacy
-  reader test is the safety.
-- C6 Delete `cross_venue_*.py`, `asset_identity.py`, their tests and docs
-  after proving production does not import them. Move
-  `multi_strategy_research_specification.md` and
-  `LOCAL_FIRST_ARCHITECTURE_RESEARCH.md` to `docs/archive/`.
-- C7 Dead-code sweep for your files: run `vulture src --min-confidence 60`
-  (install in the sandbox only; do not add a dependency). Delete each
-  finding you can prove unused, for example `RiskGate`. Keep protocol,
-  handler and public-API methods.
-- C8 Split `learning_application.py` (12.5k lines) into cohesive modules
-  (labels, splits, calibration, evaluation, training, application),
-  behaviour-preserving, one extraction per PR, each behind characterization
-  tests. Then break the functions over 150 lines.
-- D1 Docs consolidation: shrink README to a landing page, fold
-  `docs/changes/*.md` into `CHANGE_HISTORY.md`, replace
-  `NEXT_SESSION_HANDOVER.md` with a short current-state file plus an
-  archive, retire `docs/COORDINATION.md`, fix the conflicting "current
-  main" statements.
+## 14. CURRENT TASK STATE
 
-Worker 1 lane
-- C3 Remove unreachable SHORT and `supports_short` logic in
-  `trading_execution.py` and `exchanges/**`, keeping schemas and old rows
-  readable. Binance Spot stays `supports_short=False` as a stored fact.
-- C9 Dead-code sweep for your files (same method as C7), and the `assert`
-  replacement in the money path.
-- C10 Split the functions over 150 lines in `trading_execution.py` and
-  `exchanges/**`, behaviour-preserving, behind characterization tests.
-
-## 14. QUEUES (take the first item in YOUR queue that is not DONE or BLOCKED)
-
-WORKER 1
-- W1-0 `scripts/vm_test.sh`: make `--no-merge` accept `main`; add a compact
-  summary block (one line per branch, exact tested SHA, final
-  `ALL_BRANCHES=` line) so the owner's paste stays short. Keep it read-only.
-- W1-1 Get PR #298 (unified local-state protocol) through the loop.
-- W1-2 Protective monitor: per-plan counter and log when no fresh quote
-  exists, a defined halt-new-entries threshold, tests for a stale quote at
-  trigger time. Replace the money-path `assert`s (C9).
-- W1-3 C3.
-- W1-4 Absolute, validated journal path required in live mode. Hard
-  max-quantity limit at the shared risk and adapter boundary.
-- W1-5 Failure-case tests and coverage for `paper.py` and `binance/spot.py`
-  (restart mid-order, duplicate fill, timeout then query, clock skew, rate
-  limit).
-- W1-6 Exchange-side protection for a LONG Spot position (OCO /
-  STOP_LOSS_LIMIT) against the mock adapter, failure modes documented, the
-  Binance behaviour verified in the official docs and cited in
-  `docs/research/`.
-- W1-7 Durable `LocalExchangeState` provider and runtime wiring in
-  paper-shadow mode only (compare, never send). Check at task start that
-  #298 is on main; if not, skip to the next item for this task.
-- W1-8 BNB-discount and multi-asset fee attribution from official docs.
-- W1-9 C9 then C10.
-- R Post-merge review of Worker 2's money-path PRs (C1, C4) when they appear
-  on main. Never blocks anything.
-
-WORKER 2
-- W2-1 C1, then C2.
-- W2-2 Sudden-surge evaluation harness, research-only, on code already on
-  main and the existing paper cost model. First write and freeze in
-  `docs/contracts/model_signal.md`, before looking at any out-of-sample
-  result: the surge event definition (move size, time window, quiet-base
-  condition), the early-detection definition, the entry rule (next-candle
-  open plus spread and slippage), the exit rule (the paper LONG protective
-  path), costs, splits and the metric list. Metrics: precision and recall at
-  the entry threshold, false alarms per symbol per day, lead time before the
-  move, entry cost versus the move, after-cost expectancy per signal,
-  drawdown, calibration, all by time window and for unseen instruments,
-  against a naive baseline (enter on any breakout) and buy-and-hold. Replay
-  signals through entry and exit with `Decimal` costs, tick/lot rounding and
-  no impossible fills. Unit-test it with hand-computed cases. Add the
-  section 1 measures (EQ, CR, GB, maximum adverse excursion, lead time, alert
-  budget) to the metric list, and evaluate the existing exit rules by CR and
-  GB. Findings about the exit logic go to Worker 1 as a handoff, which Worker
-  1 treats as a priority item.
-  REFERENCE-CASE REPLAY. Build it in two parts. (a) Unit tests with a
-  synthetic universe: one symbol with a flat base then a surge, many flat
-  symbols, assert that only the surging symbol is flagged, that the entry
-  lands in the lower part of the move (EQ below the frozen limit), and that
-  the late-entry guard refuses a signal fired near the top. (b) The
-  `scripts/evidence_run.sh towns-case` replay for the owner's TOWNS/USDT
-  observation. It fetches PUBLIC no-key Binance klines (existing client) for
-  TOWNS/USDT and a broad sample of other symbols over the surrounding
-  window, into its own gitignored directory, excludes TOWNS/USDT from any
-  fitting, replays with the frozen rules, and prints: the time and price of
-  the low, the first signal time and price, EQ, the exit, CR, GB, maximum
-  adverse excursion, and which other symbols were flagged in the window.
-  One case is an anecdote. In the same run, report the same measures for
-  every surge event in the fetched window. Until an evidence run is allowed
-  (section 5), real-data results are "none produced". If the surge cannot be
-  found in the fetched data, report that instead of adjusting the rules.
-- W2-2b Late-entry guard in `ai_prediction_decision.py` and its tests, using
-  the limit frozen in W2-2. No hard-coded symbol. Version-bump the decision
-  policy and keep old decisions readable.
-- W2-3 C6, then C4.
-- W2-4 Data sufficiency note for the mission: how many surge events exist per
-  horizon, per symbol and per time window in the available data, from code
-  and tests with synthetic and archive fixtures. Write it to
-  `docs/research/`.
-- W2-5 Audit what has not been audited (section 15): label, split and
-  calibration paths in `learning_application.py`, `sqlite_maintenance.py`,
-  and the cost naming trap (`round_trip_fee_rate` is a per-side rate that
-  is doubled).
-- W2-6 C7, then C8.
-- W2-7 D1.
-- W2-8 `docs/live_readiness.md`: the live-gate checklist with evidence slots.
-- R Post-merge review of Worker 1's money-path PRs (#298, W1-2, W1-3, W1-4,
-  W1-6, W1-7) when they appear on main. Check every Binance claim against
-  the official docs. Never blocks anything.
+Do not duplicate role/task queues here. Use the Git-native control plane specified in Section 0: `ai/team:QUEUE.md` and the selected member's `ai/member/<id>` branch.
 
 ## 15. AUDIT CHECKLIST
 

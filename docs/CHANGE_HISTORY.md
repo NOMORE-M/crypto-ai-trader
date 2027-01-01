@@ -2604,3 +2604,10 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Merge commit: [0bba8b8107db9040a72f430c6aa3b4093a09ef7d](https://github.com/NOMORE-M/crypto-ai-trader/commit/0bba8b8107db9040a72f430c6aa3b4093a09ef7d)
 - Pull request: [#502](https://github.com/NOMORE-M/crypto-ai-trader/pull/502)
 - Summary: Added deterministic synthetic EWT-1 family false-alert stress harness and 36 tests. Owner code/test-head run passed targeted Ruff, module mypy and 36 pytest cases; 220-scenario × 250-replication grid and six paired 2k/10k sensitivities completed. Full-grid EWT coverage was 95.04% pooled, but 37/220 scenario MC intervals had upper endpoints below 95%; worst symbol-cluster coverage was 50.4% with 48.8% false-pass. EWT/Fano remains PROVISIONAL and arbitrary dependence NOT_EVALUABLE. PR is ready for review; exact final-head VM branch run remains pending and #495 stays open.
+
+
+## PR #509 — fix(validation): execute branch-local VMware runners fail closed
+- Merged (UTC): 2026-12-27 23:54:40 UTC
+- Merge commit: [c5231dd9e7bdd5195d89b3cd8de6824d70a3ac74](https://github.com/NOMORE-M/crypto-ai-trader/commit/c5231dd9e7bdd5195d89b3cd8de6824d70a3ac74)
+- Pull request: [#509](https://github.com/NOMORE-M/crypto-ai-trader/pull/509)
+- Summary: Reworked VMware validation to run environment preflight, repository Ruff, mypy, full pytest and optional suites as independent stages, preserve every stage result, and return non-zero if any required stage fails. Updated the wrapper to execute each exact detached branch's own runner, support explicit candidate-runner overrides for main and non-main targets, and require `ALL_STAGES=PASS` before reporting branch success. Added seven deterministic shell status-propagation scenarios and wrapper-selection regression guards. Exact-head owner validation confirms the W1 harness passes while repository Ruff, mypy and full pytest failures remain visible; no repository-wide PASS is claimed.

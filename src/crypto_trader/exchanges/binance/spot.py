@@ -1124,8 +1124,6 @@ class BinanceSpotAdapter:
         ticker_age = (evaluated_at - ticker.observed_at).total_seconds()
         if ticker_age < 0 or ticker_age > self._max_market_data_age_seconds:
             reasons.append("filter_ticker_stale_or_future")
-        if snapshot.rules is None:
-            reasons.append("symbol_filter_rules_unavailable")
         if reasons:
             return BinanceSpotOrderFilterEvidence(
                 snapshot=snapshot,
@@ -1138,6 +1136,16 @@ class BinanceSpotAdapter:
             )
 
         rules = snapshot.rules
+        if rules is None:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=("symbol_filter_rules_unavailable",),
+            )
         account_dependent_filters = tuple(
             name
             for name, value in (
@@ -1381,7 +1389,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_positive_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> Decimal:
         value = BinanceSpotAdapter._positive_or_none(payload.get(field))
@@ -1394,7 +1402,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_nonnegative_integer_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> int:
         value = payload.get(field)
@@ -1407,7 +1415,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_positive_integer_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> int:
         value = BinanceSpotAdapter._required_nonnegative_integer_filter_value(payload, field)

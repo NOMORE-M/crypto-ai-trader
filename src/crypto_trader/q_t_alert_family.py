@@ -6,13 +6,14 @@ It is isolated from production inference and decision paths.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from statistics import median
 from types import MappingProxyType
-from typing import Literal, Mapping, Sequence
+from typing import Literal
 
 from .early_warning_threshold import (
     ACTIONABLE_ENTRY_EQ_LIMIT,
@@ -23,9 +24,9 @@ from .early_warning_threshold import (
     MIN_EARLY_EVENT_EPISODES,
     MIN_EARLY_EVENT_WEEKS,
     EarlyWarningScoreRow,
-    _WeekCluster,
     _bootstrap_intervals,
     _poisson_upper_rate,
+    _WeekCluster,
 )
 from .surge_evaluation import DEFAULT_SURGE_HORIZONS, default_surge_early_windows
 
