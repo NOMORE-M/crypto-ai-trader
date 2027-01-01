@@ -1132,6 +1132,43 @@ def test_selection_remains_locked_to_synthetic_fixture_outcomes() -> None:
             select_mission_constrained_candidate((candidate,), provenance=provenance)
 
 
+def test_selection_rejects_duplicate_registration_ids_and_duplicate_outcomes() -> None:
+    candidate = _frontier("one")
+    provenance = _provenance("one")
+    registration = provenance.ledger.registrations[0]
+    outcome = provenance.ledger.outcomes[0]
+
+    duplicate_registration_ledger = replace(
+        provenance.ledger,
+        registrations=(registration, registration),
+    )
+    with pytest.raises(SelectionBlocked, match="duplicate_registered_trial_ids"):
+        select_mission_constrained_candidate(
+            (candidate,),
+            provenance=replace(provenance, ledger=duplicate_registration_ledger),
+        )
+
+    duplicate_outcome_ledger = replace(
+        provenance.ledger,
+        outcomes=(outcome, outcome),
+    )
+    with pytest.raises(SelectionBlocked, match="duplicate_trial_outcomes"):
+        select_mission_constrained_candidate(
+            (candidate,),
+            provenance=replace(provenance, ledger=duplicate_outcome_ledger),
+        )
+
+
+def test_selection_rejects_ledger_study_id_mismatch() -> None:
+    candidate = _frontier("one")
+    provenance = _provenance("one")
+    wrong_study = replace(provenance.ledger, study_id="different-study")
+    with pytest.raises(SelectionBlocked, match="ledger_study_id_must_match"):
+        select_mission_constrained_candidate(
+            (candidate,), provenance=replace(provenance, ledger=wrong_study)
+        )
+
+
 def test_selection_rejects_missing_outcome_and_wrong_issue_or_owner() -> None:
     candidate = _frontier("one")
     missing = _provenance("one", omitted_outcomes=frozenset({"one"}))
