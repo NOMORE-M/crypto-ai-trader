@@ -1,0 +1,8 @@
+- **What:** enforce persisted paper BUY all-in entry-cost cap at the atomic fill boundary and during reconciliation.
+- **Why:** matcher-only checks left the SQLite fill boundary and persisted per-fill cap audit unenforced.
+- **Files:** `trading_execution.py`, `test_trading_execution.py`, W1 coordination.
+- **Identity:** validate fill request and quote time against the persisted parent order; never trust caller ID payload for cap.
+- **Accounting:** check fee = quantity × price × fee rate and per-fill price × (1 + fee rate) against the parent cap before writes.
+- **Evidence:** retain side-specific ask/slippage/tick/fee snapshot; require it for capped BUY fills while allowing cap-less legacy NULL provenance.
+- **Tests:** five synthetic regressions added; existing exact/over, partial, restart/idempotency and SELL-exemption cases retained.
+- **Validation:** 26 December 2026 owner VMware `bash scripts/vm_test.sh --no-merge main w1/paper-buy-all-in-cost-ceiling-20261226`: exact main `e2289a6bd5e34ba5e97f13718c07d52c220f11f4` PASS; exact branch `ce3a965c2c7a8566f8d2565b6c9f5819b25032e4` PASS; `ALL_BRANCHES=PASS`. No stage totals supplied.

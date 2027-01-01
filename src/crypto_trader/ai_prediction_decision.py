@@ -38,15 +38,17 @@ from .market_intelligence import MarketAnalysis, TrendRegime, VolatilityRegime
 MODULE_ID = "03"
 MODULE_NAME = "AI PREDICTION & DECISION-MAKING"
 
-# Version 2 adds the frozen one-third-of-target late-entry eligibility guard.
-# TradeDecision defaults to v1 so persisted/manual legacy decisions remain readable.
-DECISION_POLICY_VERSION = 2
+# Version 3 carries an absolute all-in quote-unit entry cap on eligible LONG proposals.
+# Versions 1 and 2 remain readable when their legacy payloads have no cap.
+DECISION_POLICY_VERSION = 3
 _SURGE_TARGET_RETURN = Decimal("0.05")
 _SURGE_ENTRY_LIMIT_FRACTION = _SURGE_TARGET_RETURN / Decimal("3")
 
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
 _DEFAULT_FUTURE_TOLERANCE = timedelta(seconds=5)
+# Keep aligned with ForecastEvaluator's default point-in-time inference limit.
+_DEFAULT_MAXIMUM_INFERENCE_DELAY = timedelta(seconds=5)
 
 
 class PredictionError(RuntimeError):
@@ -275,6 +277,7 @@ class PredictionConfig:
 
     minimum_data_quality_score: Decimal = Decimal("0.90")
     maximum_feature_age_seconds: float = 120.0
+    maximum_inference_delay: timedelta = _DEFAULT_MAXIMUM_INFERENCE_DELAY
 
     def __post_init__(self) -> None:
         _probability(self.minimum_data_quality_score, "minimum data quality score")
@@ -282,6 +285,10 @@ class PredictionConfig:
             raise ValueError("Maximum feature age must be finite.")
         if self.maximum_feature_age_seconds <= 0:
             raise ValueError("Maximum feature age must be positive.")
+        if not isinstance(self.maximum_inference_delay, timedelta):
+            raise ValueError("Maximum inference delay must be a timedelta.")
+        if self.maximum_inference_delay < timedelta(0):
+            raise ValueError("Maximum inference delay cannot be negative.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,6 +323,7 @@ class TradeDecision:
     reasons: tuple[str, ...]
     requires_risk_approval: bool = True
     decision_policy_version: int = 1
+    maximum_entry_unit_cost: Decimal | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "assessed_at", _aware_utc(self.assessed_at, "assessed_at"))
@@ -332,6 +340,21 @@ class TradeDecision:
             _finite_decimal(self.estimated_round_trip_cost, "estimated round-trip cost")
             if self.estimated_round_trip_cost < _ZERO:
                 raise ValueError("Estimated round-trip cost cannot be negative.")
+        if self.maximum_entry_unit_cost is not None:
+            _finite_decimal(self.maximum_entry_unit_cost, "maximum entry unit cost")
+            if self.maximum_entry_unit_cost <= _ZERO:
+                raise ValueError("Maximum entry unit cost must be positive.")
+            if self.direction is not TradeDirection.LONG:
+                raise ValueError(
+                    "Maximum entry unit cost only applies to LONG trade decisions."
+                )
+        elif (
+            self.direction is TradeDirection.LONG
+            and self.decision_policy_version >= 3
+        ):
+            raise ValueError(
+                "Version 3 LONG decisions require a maximum entry unit cost."
+            )
         if not self.reasons:
             raise ValueError("A decision must include at least one reason.")
         if self.direction is not TradeDirection.NO_TRADE and not self.requires_risk_approval:
@@ -363,6 +386,7 @@ class TradeDecisionEngine:
         direction = TradeDirection.NO_TRADE
         reasons: list[str] = []
         confidence = forecast.surge_probability
+        maximum_entry_unit_cost: Decimal | None = None
 
         if not instrument.is_active:
             reasons.append("instrument_inactive")
@@ -383,10 +407,10 @@ class TradeDecisionEngine:
                     raise PredictionInputError(
                         "Late-entry guard prices must be positive."
                     )
-                maximum_entry_close = quiet_base_low_12_bars * (
+                maximum_entry_price = quiet_base_low_12_bars * (
                     _ONE + _SURGE_ENTRY_LIMIT_FRACTION
                 )
-                if latest_close > maximum_entry_close:
+                if latest_close > maximum_entry_price:
                     reasons.append("late_entry_guard_exceeded")
                 elif not instrument.supports_long:
                     reasons.append("long_not_supported_by_instrument")
@@ -394,6 +418,7 @@ class TradeDecisionEngine:
                     reasons.append("upward_surge_expected_return_does_not_cover_costs")
                 else:
                     direction = TradeDirection.LONG
+                    maximum_entry_unit_cost = maximum_entry_price
                     reasons.append("calibrated_upward_surge_and_after_cost_edge_met")
 
         if is_surge:
@@ -412,16 +437,30 @@ class TradeDecisionEngine:
             model_version=forecast.model_version,
             reasons=tuple(reasons),
             decision_policy_version=DECISION_POLICY_VERSION,
+            maximum_entry_unit_cost=maximum_entry_unit_cost,
         )
 
 
 @dataclass(frozen=True, slots=True)
 class PredictionAssessment:
-    """Validated model forecast and its separate trading decision."""
+    """Validated forecast, runtime inference time, and separate trade decision.
+
+    inference_completed_at is runtime-only availability metadata sampled from
+    the injected clock after synchronous model inference. It is not part of
+    ModelForecast schema v2 and does not rewrite historical forecasts.
+    """
 
     features: PredictionFeatures
     forecast: ModelForecast
     decision: TradeDecision
+    inference_completed_at: datetime
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "inference_completed_at",
+            _aware_utc(self.inference_completed_at, "inference completion time"),
+        )
 
 
 class AIPredictionDecisionModule:
@@ -461,13 +500,38 @@ class AIPredictionDecisionModule:
         if features.data_quality_score < self.config.minimum_data_quality_score:
             raise PredictionInputError("Market data quality is below the configured threshold.")
 
+        # Measure the synchronous call duration, not the age of the input data.
+        # ModelForecast.generated_at remains the model's schema-v2/event-time field.
+        inference_started_at = _aware_utc(
+            self.clock.now_utc(),
+            "inference start clock time",
+        )
         forecast = self.model.predict(features, horizon)
+        inference_completed_at = _aware_utc(
+            self.clock.now_utc(),
+            "inference completion clock time",
+        )
+        inference_duration = inference_completed_at - inference_started_at
+        if inference_duration < timedelta(0):
+            raise ModelForecastError("Inference completion clock precedes inference start.")
+        forecast_checked_at = inference_completed_at
+        latest_feature_age_seconds = (forecast_checked_at - features.as_of).total_seconds()
+        if latest_feature_age_seconds < -_DEFAULT_FUTURE_TOLERANCE.total_seconds():
+            raise PredictionInputError("Market features are dated in the future.")
+        if latest_feature_age_seconds > self.config.maximum_feature_age_seconds:
+            raise PredictionInputError("Market features became too old during inference.")
         if forecast.horizon != horizon:
             raise ModelForecastError("Model forecast horizon does not match the request.")
         if forecast.generated_at < features.as_of:
             raise ModelForecastError("Forecast generation time precedes its input features.")
-        if forecast.generated_at > now + _DEFAULT_FUTURE_TOLERANCE:
-            raise ModelForecastError("Forecast generation time is in the future.")
+        if forecast.generated_at > forecast_checked_at:
+            raise ModelForecastError(
+                "Forecast generation time is later than the current clock time."
+            )
+        if inference_duration > self.config.maximum_inference_delay:
+            raise ModelForecastError(
+                "Measured inference duration exceeds the maximum inference delay."
+            )
         if forecast.training_data_cutoff >= features.as_of:
             raise ModelForecastError(
                 "Model training data must end strictly before the prediction input time."
@@ -477,7 +541,7 @@ class AIPredictionDecisionModule:
             instrument=features.instrument,
             forecast=forecast,
             estimated_round_trip_cost=estimated_round_trip_cost,
-            assessed_at=now,
+            assessed_at=forecast_checked_at,
             latest_close=features.latest_close,
             quiet_base_low_12_bars=quiet_base_low,
         )
@@ -485,6 +549,7 @@ class AIPredictionDecisionModule:
             features=features,
             forecast=forecast,
             decision=decision,
+            inference_completed_at=inference_completed_at,
         )
 
 
@@ -629,12 +694,18 @@ class IndependentRiskManager:
         if order.quantity > self.limits.maximum_order_quantity:
             return self._rejected(assessed_at, "maximum_order_quantity_exceeded")
 
-        # The Spot strategy only opens LONG exposure. Legacy instrument
-        # capability metadata remains readable but cannot authorize SELL
-        # entries through this independent risk gate.
+        # The independent gate only authorizes active crypto Spot instruments.
+        # Apply identity before portfolio or quote access for both entries and
+        # reduce-only exits; legacy capability metadata remains readable.
+        if (
+            order.instrument.market_type != "crypto"
+            or order.instrument.product_type != "spot"
+        ):
+            return self._rejected(assessed_at, "instrument_not_crypto_spot")
+        if not order.instrument.is_active:
+            return self._rejected(assessed_at, "instrument_inactive")
+
         if not order.reduce_only:
-            if not order.instrument.is_active:
-                return self._rejected(assessed_at, "instrument_inactive")
             if order.side is OrderSide.BUY and not order.instrument.supports_long:
                 return self._rejected(
                     assessed_at,

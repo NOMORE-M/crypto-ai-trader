@@ -160,6 +160,18 @@ class FixedModel:
         return self.forecast
 
 
+class AdvancingClockModel:
+    """Advance the injected wall clock while keeping generated_at on event time."""
+
+    def __init__(self, clock: FixedClock, inference_duration: timedelta) -> None:
+        self.clock = clock
+        self.inference_duration = inference_duration
+
+    def predict(self, features: PredictionFeatures, horizon: PredictionHorizon) -> ModelForecast:
+        self.clock.now += self.inference_duration
+        return make_forecast(horizon=horizon, generated_at=features.as_of)
+
+
 def make_order(
     instrument: Instrument | None = None,
     *,
@@ -224,8 +236,10 @@ def make_snapshot(
 class FixedRiskProvider:
     def __init__(self, snapshot: PortfolioRiskSnapshot | None = None) -> None:
         self.snapshot = snapshot or make_snapshot()
+        self.request_count = 0
 
     async def get_snapshot(self, instrument: Instrument) -> PortfolioRiskSnapshot:
+        self.request_count += 1
         return self.snapshot
 
 
@@ -240,11 +254,13 @@ class FixedMarketDataSource:
     ) -> None:
         self.ticker = ticker
         self.error = error
+        self.request_count = 0
 
     async def list_instruments(self, market_type: str | None = None) -> tuple[Instrument, ...]:
         return ()
 
     async def get_ticker(self, instrument: Instrument) -> MarketTicker:
+        self.request_count += 1
         if self.error is not None:
             raise self.error
         if self.ticker is None:
@@ -434,7 +450,93 @@ def test_surge_policy_allows_exact_lower_third_boundary_and_versions_decision() 
     )
 
     assert result.decision.direction is TradeDirection.LONG
-    assert result.decision.decision_policy_version == 2
+    assert result.decision.decision_policy_version == 3
+    assert result.decision.maximum_entry_unit_cost == limit
+
+
+def test_surge_policy_rejects_decimal_just_above_the_entry_unit_cap() -> None:
+    low = Decimal("100")
+    cap = low * (Decimal("1") + Decimal("0.05") / Decimal("3"))
+    just_above = cap + Decimal("0.000000000000000000000001")
+    module = AIPredictionDecisionModule(FixedModel(make_forecast()), clock=FixedClock())
+    result = module.predict(
+        make_analysis(
+            timeframe="5m",
+            latest_close=just_above,
+            quiet_base_low_12_bars=low,
+        ),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.005"),
+    )
+
+    assert result.decision.direction is TradeDirection.NO_TRADE
+    assert result.decision.maximum_entry_unit_cost is None
+    assert "late_entry_guard_exceeded" in result.decision.reasons
+
+
+def test_v3_long_trade_decisions_require_a_positive_entry_unit_cost() -> None:
+    decision = TradeDecision(
+        instrument=make_instrument(),
+        horizon=HORIZON,
+        direction=TradeDirection.LONG,
+        confidence=Decimal("0.8"),
+        expected_return=Decimal("0.03"),
+        surge_probability=Decimal("0.8"),
+        is_surge=True,
+        estimated_round_trip_cost=Decimal("0.005"),
+        assessed_at=NOW,
+        model_id="test-model",
+        model_version="1",
+        reasons=("eligible_surge",),
+        decision_policy_version=3,
+        maximum_entry_unit_cost=Decimal("101.6666666666666666666666667"),
+    )
+
+    assert decision.maximum_entry_unit_cost == Decimal(
+        "101.6666666666666666666666667"
+    )
+    legacy_decision = replace(
+        decision,
+        decision_policy_version=1,
+        maximum_entry_unit_cost=None,
+    )
+    assert legacy_decision.decision_policy_version == 1
+    assert legacy_decision.maximum_entry_unit_cost is None
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=None)
+    with pytest.raises(ValueError, match="(?i)maximum entry unit cost"):
+        replace(decision, maximum_entry_unit_cost=Decimal("0"))
+
+
+def test_legacy_manual_order_request_without_entry_cost_remains_readable() -> None:
+    order = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-manual-buy",
+        created_at=NOW,
+    )
+
+    assert order.maximum_entry_unit_cost is None
+
+    reduce_only_sell = OrderRequest(
+        instrument=make_instrument(),
+        side=OrderSide.SELL,
+        order_type=OrderType.MARKET,
+        quantity=Decimal("1"),
+        client_order_id="legacy-reduce-only-sell",
+        created_at=NOW,
+        reduce_only=True,
+    )
+    assert reduce_only_sell.maximum_entry_unit_cost is None
+
+    capped_order = replace(order, maximum_entry_unit_cost=Decimal("100.5"))
+    assert capped_order.maximum_entry_unit_cost == Decimal("100.5")
+    with pytest.raises(ValueError, match="maximum_entry_unit_cost"):
+        replace(capped_order, maximum_entry_unit_cost=Decimal("0"))
+    with pytest.raises(ValueError, match="only applies to non-reduce-only BUY"):
+        replace(capped_order, side=OrderSide.SELL)
 
 
 def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> None:
@@ -445,7 +547,21 @@ def test_prediction_features_keep_quiet_base_context_out_of_model_features() -> 
     features = PredictionFeatures.from_analysis(analysis)
 
     assert not hasattr(features, "quiet_base_low_12_bars")
+    assert not hasattr(features, "maximum_entry_unit_cost")
     assert "surge.quiet_base_low_12_bars" not in features.additional_features
+
+
+def test_prediction_features_reject_quiet_base_context_for_unsupported_timeframe() -> None:
+    analysis = make_analysis(
+        timeframe="1m",
+        quiet_base_low_12_bars=Decimal("99"),
+    )
+
+    with pytest.raises(
+        PredictionInputError,
+        match="(?i)quiet base low decision context requires a 5m feature timeframe",
+    ):
+        PredictionFeatures.from_analysis(analysis)
 
 
 def test_prediction_features_reject_non_positive_quiet_base_low() -> None:
@@ -559,6 +675,116 @@ def test_mismatched_analysis_instrument_is_rejected() -> None:
         )
 
 
+def test_forecast_generated_after_current_clock_is_rejected() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW + timedelta(seconds=4))),
+        clock=FixedClock(NOW),
+    )
+
+    with pytest.raises(ModelForecastError, match="later than the current clock"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_forecast_generated_at_current_clock_is_allowed() -> None:
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=NOW)),
+        clock=FixedClock(NOW),
+    )
+
+    assessment = module.predict(
+        make_analysis(as_of=NOW),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert assessment.forecast.generated_at == NOW
+    assert assessment.decision.assessed_at == NOW
+    assert assessment.inference_completed_at == NOW
+
+
+def test_inference_completion_at_configured_delay_boundary_is_allowed() -> None:
+    clock = FixedClock(NOW)
+    delay = timedelta(seconds=5)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, delay),
+        config=PredictionConfig(maximum_inference_delay=delay),
+        clock=clock,
+    )
+
+    assessment = module.predict(
+        make_analysis(as_of=NOW),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert assessment.forecast.generated_at == NOW
+    assert assessment.forecast.forecast_schema_version == 2
+    assert assessment.inference_completed_at == NOW + delay
+    assert assessment.decision.assessed_at == assessment.inference_completed_at
+
+
+def test_inference_completion_beyond_configured_delay_is_rejected() -> None:
+    clock = FixedClock(NOW)
+    delay = timedelta(seconds=5, milliseconds=1)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, delay),
+        config=PredictionConfig(maximum_inference_delay=timedelta(seconds=5)),
+        clock=clock,
+    )
+
+    with pytest.raises(ModelForecastError, match="maximum inference delay"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_prediction_config_rejects_negative_inference_delay() -> None:
+    with pytest.raises(ValueError, match="cannot be negative"):
+        PredictionConfig(maximum_inference_delay=timedelta(seconds=-1))
+
+
+def test_inference_with_clock_moving_backwards_is_rejected() -> None:
+    clock = FixedClock(NOW)
+    module = AIPredictionDecisionModule(
+        AdvancingClockModel(clock, timedelta(seconds=-1)),
+        clock=clock,
+    )
+
+    with pytest.raises(ModelForecastError, match="precedes inference start"):
+        module.predict(
+            make_analysis(as_of=NOW),
+            HORIZON,
+            estimated_round_trip_cost=Decimal("0.001"),
+        )
+
+
+def test_event_time_offset_can_exceed_inference_delay_when_call_is_fast() -> None:
+    features_as_of = NOW - timedelta(seconds=10)
+    generated_at = NOW - timedelta(seconds=4)
+    module = AIPredictionDecisionModule(
+        FixedModel(make_forecast(generated_at=generated_at)),
+        clock=FixedClock(NOW),
+    )
+
+    assessment = module.predict(
+        make_analysis(as_of=features_as_of),
+        HORIZON,
+        estimated_round_trip_cost=Decimal("0.001"),
+    )
+
+    assert generated_at - features_as_of > module.config.maximum_inference_delay
+    assert (NOW - features_as_of).total_seconds() <= module.config.maximum_feature_age_seconds
+    assert assessment.forecast.generated_at == generated_at
+    assert assessment.inference_completed_at == NOW
+    assert assessment.decision.assessed_at == NOW
+
+
 def test_forecast_horizon_must_match_request() -> None:
     other_horizon = PredictionHorizon("4h", timedelta(hours=4))
     module = AIPredictionDecisionModule(
@@ -652,6 +878,91 @@ async def test_independent_risk_manager_rejects_inactive_instrument_orders() -> 
 
     assert decision.status is RiskDecisionStatus.REJECTED
     assert decision.reasons == ("instrument_inactive",)
+
+
+@pytest.mark.parametrize(
+    ("market_type", "product_type"),
+    (("crypto", "perpetual"), ("equity", "spot")),
+)
+@pytest.mark.parametrize(
+    ("side", "reduce_only"),
+    ((OrderSide.BUY, False), (OrderSide.SELL, True)),
+)
+@pytest.mark.asyncio
+async def test_independent_risk_manager_rejects_non_spot_before_snapshot_or_quote_access(
+    market_type: str,
+    product_type: str,
+    side: OrderSide,
+    reduce_only: bool,
+) -> None:
+    selected = replace(
+        make_instrument(product_type=product_type),
+        market_type=market_type,
+    )
+    snapshot = make_snapshot(
+        instrument_exposure=Decimal("250"),
+        instrument_position_quantity=Decimal("2.5"),
+    )
+    provider = FixedRiskProvider(snapshot)
+    market_data = FixedMarketDataSource(
+        make_ticker(
+            instrument=selected,
+            observed_at=NOW,
+            last_price=Decimal("100"),
+            bid_price=Decimal("99"),
+            ask_price=Decimal("101"),
+        )
+    )
+    manager = IndependentRiskManager(
+        limits=make_limits(),
+        portfolio_provider=provider,
+        market_data_source=market_data,
+        clock=FixedClock(),
+    )
+
+    result = await manager.evaluate(
+        make_order(
+            instrument=selected,
+            side=side,
+            reduce_only=reduce_only,
+        )
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("instrument_not_crypto_spot",)
+    assert provider.request_count == 0
+    assert market_data.request_count == 0
+
+
+@pytest.mark.asyncio
+async def test_inactive_reduce_only_rejected_before_snapshot_access() -> None:
+    selected = replace(make_instrument(), is_active=False)
+    provider = FixedRiskProvider(
+        make_snapshot(
+            instrument_exposure=Decimal("250"),
+            instrument_position_quantity=Decimal("2.5"),
+        )
+    )
+    market_data = FixedMarketDataSource(make_ticker(instrument=selected))
+    manager = IndependentRiskManager(
+        limits=make_limits(),
+        portfolio_provider=provider,
+        market_data_source=market_data,
+        clock=FixedClock(),
+    )
+
+    result = await manager.evaluate(
+        make_order(
+            instrument=selected,
+            side=OrderSide.SELL,
+            reduce_only=True,
+        )
+    )
+
+    assert result.status is RiskDecisionStatus.REJECTED
+    assert result.reasons == ("instrument_inactive",)
+    assert provider.request_count == 0
+    assert market_data.request_count == 0
 
 
 async def test_independent_risk_manager_approves_order_within_limits() -> None:
@@ -952,7 +1263,7 @@ async def test_short_reduce_only_buy_is_rejected_even_when_instrument_supports_s
 
 @pytest.mark.asyncio
 async def test_legacy_short_position_is_rejected_regardless_of_metadata() -> None:
-    selected = make_instrument(product_type="margin", supports_short=True)
+    selected = make_instrument(supports_short=True)
     snapshot = make_snapshot(
         instrument_exposure=Decimal("250"),
         instrument_position_quantity=Decimal("-2.5"),

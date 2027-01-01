@@ -118,13 +118,32 @@ class BinanceAssetCommission:
 
 @dataclass(frozen=True, slots=True)
 class BinanceOrderFeeAttribution:
-    """Actual order commissions grouped by asset, never added across currencies."""
+    """Actual order commissions grouped by asset, never added across currencies.
+
+    The quote-equivalent amount is available only when every positive fee is
+    already denominated in the instrument's quote asset. No conversion is
+    inferred for base-asset or third-asset commissions.
+    """
 
     instrument: Instrument
     exchange_order_id: str
     commissions: tuple[BinanceAssetCommission, ...]
     trade_count: int
     observed_at: datetime
+
+    @property
+    def quote_equivalent_amount(self) -> Decimal | None:
+        """Return a proven quote-asset total, or None when evidence is incomplete.
+
+        A non-quote commission requires a separate, same-time conversion basis;
+        aggregated order attribution does not carry that evidence. An empty
+        trade result is unknown, while an observed all-zero fee history is zero.
+        """
+        if self.trade_count == 0 or any(
+            item.asset != self.instrument.quote_asset for item in self.commissions
+        ):
+            return None
+        return sum((item.amount for item in self.commissions), start=_ZERO)
 
     def __post_init__(self) -> None:
         if (
@@ -145,6 +164,111 @@ class BinanceOrderFeeAttribution:
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("Commission attribution timestamp must be timezone-aware.")
         object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceSpotFilterSnapshot:
+    """Immutable public Binance Spot symbol-filter payload and parsed projection."""
+
+    instrument: Instrument
+    venue_symbol: str
+    source: str
+    observed_at: datetime
+    parser_schema_version: str
+    raw_filters_json: str
+    raw_filter_sha256: str
+    filter_types: tuple[str, ...]
+    unknown_filter_types: tuple[str, ...]
+    duplicate_filter_types: tuple[str, ...]
+    completeness_state: str
+    completeness_reasons: tuple[str, ...]
+    rules: SymbolRules | None
+
+    def __post_init__(self) -> None:
+        if self.instrument.exchange_id != "binance" or (
+            self.instrument.market_type,
+            self.instrument.product_type,
+        ) != ("crypto", "spot"):
+            raise ValueError("Binance filter snapshot requires a Binance crypto Spot instrument.")
+        if not self.venue_symbol or not self.source or not self.parser_schema_version:
+            raise ValueError("Binance filter snapshot identity and source must be populated.")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("Binance filter snapshot observed_at must be timezone-aware.")
+        if len(self.raw_filter_sha256) != 64 or any(
+            character not in "0123456789abcdef" for character in self.raw_filter_sha256
+        ):
+            raise ValueError("Binance filter snapshot hash must be lowercase SHA-256 hex.")
+        actual_hash = hashlib.sha256(self.raw_filters_json.encode("utf-8")).hexdigest()
+        if actual_hash != self.raw_filter_sha256:
+            raise ValueError("Binance filter snapshot payload hash does not match its content.")
+        if self.completeness_state not in {"complete", "unknown"}:
+            raise ValueError("Binance filter snapshot completeness state is invalid.")
+        if self.completeness_state == "complete" and (
+            self.unknown_filter_types or self.duplicate_filter_types or self.completeness_reasons
+        ):
+            raise ValueError("A complete Binance filter snapshot cannot contain unknown metadata.")
+        if self.rules is not None and self.rules.instrument != self.instrument:
+            raise ValueError("Binance filter snapshot rules have a different instrument.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceSpotReferencePriceEvidence:
+    """One point-in-time Binance filter reference, separate from simulated fill price."""
+
+    price: Decimal
+    basis: str
+    source: str
+    observed_at: datetime
+    source_as_of: datetime | None = None
+    avg_price_minutes: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.price, Decimal) or not self.price.is_finite() or self.price <= _ZERO:
+            raise ValueError("Binance reference evidence price must be a positive finite Decimal.")
+        if self.basis not in {"symbol_reference", "last_trade", "vwap"}:
+            raise ValueError("Binance reference evidence basis is invalid.")
+        if not self.source:
+            raise ValueError("Binance reference evidence source is required.")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("Binance reference evidence observed_at must be timezone-aware.")
+        if self.source_as_of is not None and (
+            self.source_as_of.tzinfo is None or self.source_as_of.utcoffset() is None
+        ):
+            raise ValueError("Binance reference source_as_of must be timezone-aware.")
+        if self.avg_price_minutes is not None and (
+            isinstance(self.avg_price_minutes, bool)
+            or not isinstance(self.avg_price_minutes, int)
+            or self.avg_price_minutes < 0
+        ):
+            raise ValueError("Binance reference avg_price_minutes must be non-negative.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
+        if self.source_as_of is not None:
+            object.__setattr__(self, "source_as_of", self.source_as_of.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class BinanceSpotOrderFilterEvidence:
+    """Separate symbol-filter feasibility result for one ordinary Spot order evaluation."""
+
+    snapshot: BinanceSpotFilterSnapshot
+    evaluated_at: datetime
+    percent_price_reference: BinanceSpotReferencePriceEvidence | None
+    market_notional_reference: BinanceSpotReferencePriceEvidence | None
+    fidelity_state: str
+    symbol_filter_result: str
+    reason_codes: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if self.evaluated_at.tzinfo is None or self.evaluated_at.utcoffset() is None:
+            raise ValueError("Binance filter evaluation time must be timezone-aware.")
+        if self.fidelity_state not in {"complete", "unknown"}:
+            raise ValueError("Binance filter fidelity state is invalid.")
+        if self.symbol_filter_result not in {"pass", "fail", "unknown"}:
+            raise ValueError("Binance symbol-filter result is invalid.")
+        if self.fidelity_state == "unknown" and self.symbol_filter_result != "unknown":
+            raise ValueError("Unknown filter fidelity cannot claim a pass or fail.")
+        object.__setattr__(self, "evaluated_at", self.evaluated_at.astimezone(UTC))
 
 
 class BinanceSpotAdapter:
@@ -448,6 +572,13 @@ class BinanceSpotAdapter:
             raw_filters,
             account_symbol_filters,
         )
+        return self._symbol_rules_from_filter_map(instrument, filters)
+
+    def _symbol_rules_from_filter_map(
+        self,
+        instrument: Instrument,
+        filters: Mapping[str, Mapping[str, Any]],
+    ) -> SymbolRules:
         price = filters.get("PRICE_FILTER", {})
         lot = filters.get("LOT_SIZE", {})
         market_lot = filters.get("MARKET_LOT_SIZE", {})
@@ -559,15 +690,207 @@ class BinanceSpotAdapter:
             ),
         )
 
-    async def _get_percent_price_reference(
+    @staticmethod
+    def _filter_payload_completeness(
+        raw_filters: object,
+    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+        """Inventory recognised, duplicate and unknown filter metadata without guessing."""
+        if not isinstance(raw_filters, list):
+            return (), (), (), ("filters_field_missing_or_malformed",)
+        required_types = {"PRICE_FILTER", "LOT_SIZE"}
+        required_fields: dict[str, tuple[str, ...]] = {
+            "PRICE_FILTER": ("minPrice", "maxPrice", "tickSize"),
+            "LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MARKET_LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MIN_NOTIONAL": ("minNotional", "applyToMarket", "avgPriceMins"),
+            "NOTIONAL": (
+                "minNotional", "maxNotional", "applyMinToMarket",
+                "applyMaxToMarket", "avgPriceMins",
+            ),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown", "avgPriceMins"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown", "avgPriceMins",
+            ),
+            "MAX_NUM_ORDERS": ("maxNumOrders",),
+            "EXCHANGE_MAX_NUM_ORDERS": ("maxNumOrders",),
+            "MAX_POSITION": ("maxPosition",),
+        }
+        boolean_fields = {
+            "MIN_NOTIONAL": ("applyToMarket",),
+            "NOTIONAL": ("applyMinToMarket", "applyMaxToMarket"),
+        }
+        decimal_fields = {
+            "PRICE_FILTER": ("minPrice", "maxPrice", "tickSize"),
+            "LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MARKET_LOT_SIZE": ("minQty", "maxQty", "stepSize"),
+            "MIN_NOTIONAL": ("minNotional",),
+            "NOTIONAL": ("minNotional", "maxNotional"),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown",
+            ),
+            "MAX_POSITION": ("maxPosition",),
+        }
+        strictly_positive_fields = {
+            "LOT_SIZE": ("stepSize",),
+            "MARKET_LOT_SIZE": ("stepSize",),
+            "MIN_NOTIONAL": ("minNotional",),
+            "NOTIONAL": ("minNotional", "maxNotional"),
+            "PERCENT_PRICE": ("multiplierUp", "multiplierDown"),
+            "PERCENT_PRICE_BY_SIDE": (
+                "bidMultiplierUp", "bidMultiplierDown", "askMultiplierUp",
+                "askMultiplierDown",
+            ),
+            "MAX_POSITION": ("maxPosition",),
+        }
+        known_non_applicable = {
+            "ICEBERG_PARTS",
+            "MAX_NUM_ALGO_ORDERS",
+            "MAX_NUM_ICEBERG_ORDERS",
+            "TRAILING_DELTA",
+        }
+        filter_types: list[str] = []
+        unknown: set[str] = set()
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        reasons: list[str] = []
+        for index, item in enumerate(raw_filters):
+            if not isinstance(item, dict):
+                reasons.append(f"filter_row_malformed:{index}")
+                continue
+            filter_type = item.get("filterType")
+            if not isinstance(filter_type, str) or not filter_type.strip():
+                reasons.append(f"filter_type_missing:{index}")
+                continue
+            filter_type = filter_type.strip()
+            filter_types.append(filter_type)
+            if filter_type in seen:
+                duplicates.add(filter_type)
+            seen.add(filter_type)
+            if filter_type in required_fields:
+                missing = tuple(
+                    name for name in required_fields[filter_type] if name not in item
+                )
+                if missing:
+                    reasons.append(
+                        f"filter_fields_missing:{filter_type}:{','.join(missing)}"
+                    )
+                for field in boolean_fields.get(filter_type, ()):
+                    if field in item and type(item[field]) is not bool:
+                        reasons.append(f"filter_field_invalid:{filter_type}:{field}")
+                for field in decimal_fields.get(filter_type, ()):
+                    if field in item:
+                        try:
+                            parsed = Decimal(str(item[field]))
+                        except (InvalidOperation, TypeError, ValueError):
+                            reasons.append(f"filter_field_invalid:{filter_type}:{field}")
+                        else:
+                            if (
+                                not parsed.is_finite()
+                                or parsed < _ZERO
+                                or (
+                                    field in strictly_positive_fields.get(filter_type, ())
+                                    and parsed <= _ZERO
+                                )
+                            ):
+                                reasons.append(f"filter_field_invalid:{filter_type}:{field}")
+            elif filter_type not in known_non_applicable:
+                unknown.add(filter_type)
+        for required_type in sorted(required_types - seen):
+            reasons.append(f"required_filter_missing:{required_type}")
+        if duplicates:
+            reasons.append("duplicate_filter_types")
+        if {"MIN_NOTIONAL", "NOTIONAL"}.issubset(seen):
+            reasons.append("conflicting_notional_filter_definitions")
+        if unknown:
+            reasons.append("unrecognised_filter_types")
+        return (
+            tuple(sorted(seen)),
+            tuple(sorted(unknown)),
+            tuple(sorted(duplicates)),
+            tuple(reasons),
+        )
+
+    async def get_symbol_filter_snapshot(
         self,
         instrument: Instrument,
+    ) -> BinanceSpotFilterSnapshot:
+        """Capture the public exchangeInfo filter set without account-filter merging."""
+        self._validate_instrument(instrument)
+        payload = await self._public_signed_host_get(
+            "/api/v3/exchangeInfo",
+            {"symbol": self._symbol(instrument)},
+        )
+        observed_at = self._clock.now_utc()
+        symbols = payload.get("symbols", []) if isinstance(payload, dict) else []
+        if len(symbols) != 1 or not isinstance(symbols[0], dict):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol metadata was not found.",
+            )
+        symbol = symbols[0]
+        raw_filters = symbol.get("filters") if "filters" in symbol else None
+        try:
+            canonical_filters = json.dumps(
+                raw_filters,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_SYMBOL,
+                "Binance symbol filter payload could not be canonicalised.",
+            ) from exc
+        payload_hash = hashlib.sha256(canonical_filters.encode("utf-8")).hexdigest()
+        filter_types, unknown_types, duplicate_types, completeness_reasons = (
+            self._filter_payload_completeness(raw_filters)
+        )
+        reasons = list(completeness_reasons)
+        venue_symbol = symbol.get("symbol")
+        expected_symbol = self._symbol(instrument)
+        if not isinstance(venue_symbol, str) or venue_symbol != expected_symbol:
+            reasons.append("symbol_identity_mismatch")
+            venue_symbol = str(venue_symbol) if venue_symbol is not None else ""
+        if symbol.get("status") != "TRADING":
+            reasons.append("symbol_not_trading")
+        spot_allowed = symbol.get("isSpotTradingAllowed")
+        if type(spot_allowed) is not bool:
+            reasons.append("spot_trading_status_missing_or_invalid")
+        elif not spot_allowed:
+            reasons.append("spot_trading_not_allowed")
+        rules: SymbolRules | None = None
+        if isinstance(raw_filters, list):
+            try:
+                public_filters = self._build_symbol_filter_map(raw_filters, None)
+                rules = self._symbol_rules_from_filter_map(instrument, public_filters)
+            except (ExchangeAdapterError, InvalidOperation, ValueError, TypeError):
+                reasons.append("recognised_filter_parse_failed")
+        return BinanceSpotFilterSnapshot(
+            instrument=instrument,
+            venue_symbol=venue_symbol,
+            source="binance_spot_rest:/api/v3/exchangeInfo",
+            observed_at=observed_at,
+            parser_schema_version="binance-spot-symbol-filters-v1",
+            raw_filters_json=canonical_filters,
+            raw_filter_sha256=payload_hash,
+            filter_types=filter_types,
+            unknown_filter_types=unknown_types,
+            duplicate_filter_types=duplicate_types,
+            completeness_state="complete" if not reasons else "unknown",
+            completeness_reasons=tuple(dict.fromkeys(reasons)),
+            rules=rules,
+        )
+
+    @staticmethod
+    def _filter_reference_windows(
         rules: SymbolRules,
-        ticker: MarketTicker,
         *,
-        for_market_notional: bool = False,
-        for_limit_price: bool = True,
-    ) -> Decimal | None:
+        for_market_notional: bool,
+        for_limit_price: bool,
+    ) -> tuple[int, ...]:
         windows = {
             value
             for value in (
@@ -590,82 +913,101 @@ class BinanceSpotAdapter:
             )
             if value is not None
         }
-        if not windows:
-            return None
+        return tuple(sorted(windows))
 
-        # Binance applies a non-null symbol reference price before using the
-        # filter's VWAP fallback. A last-price/avgPrice approximation would be
-        # wrong for symbols that currently have a separate reference price.
-        reference_payload: Any | None
+    def _validate_filter_reference_ticker(
+        self,
+        instrument: Instrument,
+        ticker: MarketTicker,
+    ) -> datetime:
+        if ticker.instrument != instrument:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance filter reference ticker belongs to a different instrument.",
+            )
+        now = self._clock.now_utc()
+        ticker_age = (now - ticker.observed_at).total_seconds()
+        if ticker_age < 0 or ticker_age > self._max_market_data_age_seconds:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance filter fallback ticker is stale or future-dated.",
+            )
+        return now
+
+    async def _get_symbol_reference_evidence(
+        self,
+        instrument: Instrument,
+    ) -> BinanceSpotReferencePriceEvidence | None:
         try:
-            reference_payload = await self._public_signed_host_get(
+            payload = await self._public_signed_host_get(
                 "/api/v3/referencePrice",
                 {"symbol": self._symbol(instrument)},
             )
         except ExchangeAdapterError as exc:
-            if exc.venue_code != "-2043":
-                raise
-            reference_payload = None
-
-        if reference_payload is not None:
-            if not isinstance(reference_payload, dict):
-                raise ExchangeAdapterError(
-                    ExchangeErrorCode.UNAVAILABLE,
-                    "Binance reference-price response was malformed.",
-                )
-            raw_reference = reference_payload.get("referencePrice")
-            if raw_reference is not None:
-                reference = self._positive_or_none(raw_reference)
-                timestamp = reference_payload.get("timestamp")
-                if (
-                    reference is None
-                    or isinstance(timestamp, bool)
-                    or not isinstance(timestamp, int)
-                    or timestamp <= 0
-                ):
-                    raise ExchangeAdapterError(
-                        ExchangeErrorCode.UNAVAILABLE,
-                        "Binance reference-price response was incomplete.",
-                    )
-                observed_at = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
-                age = (self._clock.now_utc() - observed_at).total_seconds()
-                if age < -2.0 or age > self._max_market_data_age_seconds:
-                    raise ExchangeAdapterError(
-                        ExchangeErrorCode.UNAVAILABLE,
-                        (
-                            "Binance reference price is stale or future-dated; "
-                            "dynamic price filter gate is closed."
-                        ),
-                    )
-                return reference
-
-        # No reference price is currently set (or Binance returned -2043):
-        # fall back to last trade when avgPriceMins is zero, otherwise to the
-        # documented five-minute average endpoint.
-        if len(windows) != 1:
+            if exc.venue_code == "-2043":
+                return None
+            raise
+        received_at = self._clock.now_utc()
+        if not isinstance(payload, dict):
             raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                (
-                    "Binance price-band filters require different fallback windows; "
-                    "local validation is unavailable."
-                ),
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price response was malformed.",
             )
-        minutes = next(iter(windows))
-        if minutes == 0:
-            return ticker.last_price
-        if minutes != 5:
+        if payload.get("symbol") != self._symbol(instrument):
             raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance average-price window is unsupported by the public avgPrice endpoint.",
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price symbol did not match the requested instrument.",
             )
+        raw_reference = payload.get("referencePrice")
+        if raw_reference is None:
+            return None
+        reference = self._positive_or_none(raw_reference)
+        timestamp = payload.get("timestamp")
+        if (
+            reference is None
+            or isinstance(timestamp, bool)
+            or not isinstance(timestamp, int)
+            or timestamp <= 0
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference-price response was incomplete.",
+            )
+        source_as_of = datetime.fromtimestamp(timestamp / 1000, tz=UTC)
+        age = (received_at - source_as_of).total_seconds()
+        if age < 0 or age > self._max_market_data_age_seconds:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance reference price is stale or future-dated.",
+            )
+        return BinanceSpotReferencePriceEvidence(
+            price=reference,
+            basis="symbol_reference",
+            source="binance_spot_rest:/api/v3/referencePrice",
+            observed_at=received_at,
+            source_as_of=source_as_of,
+        )
+
+    async def _get_five_minute_vwap_evidence(
+        self,
+        instrument: Instrument,
+    ) -> BinanceSpotReferencePriceEvidence:
         payload = await self._public_signed_host_get(
             "/api/v3/avgPrice",
             {"symbol": self._symbol(instrument)},
         )
-        if not isinstance(payload, dict) or payload.get("mins") != minutes:
+        received_at = self._clock.now_utc()
+        if (
+            not isinstance(payload, dict)
+            or (
+                payload.get("symbol") is not None
+                and payload.get("symbol") != self._symbol(instrument)
+            )
+            or payload.get("mins") != 5
+        ):
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,
-                "Binance average-price response does not match the symbol filter window.",
+                "Binance average-price response does not match symbol and filter window.",
             )
         average = self._positive_or_none(payload.get("price"))
         close_time = payload.get("closeTime")
@@ -679,17 +1021,242 @@ class BinanceSpotAdapter:
                 ExchangeErrorCode.UNAVAILABLE,
                 "Binance average-price response was incomplete.",
             )
-        observed_at = datetime.fromtimestamp(close_time / 1000, tz=UTC)
-        age = (self._clock.now_utc() - observed_at).total_seconds()
-        if age < -2.0 or age > self._max_market_data_age_seconds:
+        source_as_of = datetime.fromtimestamp(close_time / 1000, tz=UTC)
+        age = (received_at - source_as_of).total_seconds()
+        if age < 0 or age > self._max_market_data_age_seconds:
             raise ExchangeAdapterError(
                 ExchangeErrorCode.UNAVAILABLE,
-                (
-                    "Binance average price is stale or future-dated; "
-                    "dynamic price filter gate is closed."
+                "Binance average price is stale or future-dated.",
+            )
+        return BinanceSpotReferencePriceEvidence(
+            price=average,
+            basis="vwap",
+            source="binance_spot_rest:/api/v3/avgPrice",
+            observed_at=received_at,
+            source_as_of=source_as_of,
+            avg_price_minutes=5,
+        )
+
+    async def _get_percent_price_reference_evidence(
+        self,
+        instrument: Instrument,
+        rules: SymbolRules,
+        ticker: MarketTicker,
+        *,
+        for_market_notional: bool = False,
+        for_limit_price: bool = True,
+    ) -> BinanceSpotReferencePriceEvidence | None:
+        """Return a time-stamped venue reference, never a simulated fill price."""
+        windows = self._filter_reference_windows(
+            rules,
+            for_market_notional=for_market_notional,
+            for_limit_price=for_limit_price,
+        )
+        if not windows:
+            return None
+        self._validate_filter_reference_ticker(instrument, ticker)
+        symbol_reference = await self._get_symbol_reference_evidence(instrument)
+        if symbol_reference is not None:
+            return symbol_reference
+        if len(windows) != 1:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance filters require incompatible fallback reference windows.",
+            )
+        minutes = windows[0]
+        if minutes == 0:
+            observed_at = self._validate_filter_reference_ticker(instrument, ticker)
+            return BinanceSpotReferencePriceEvidence(
+                price=ticker.last_price,
+                basis="last_trade",
+                source="binance_public_ticker:last_price",
+                observed_at=observed_at,
+                source_as_of=ticker.observed_at,
+                avg_price_minutes=0,
+            )
+        if minutes != 5:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance average-price window is unsupported by the public avgPrice endpoint.",
+            )
+        return await self._get_five_minute_vwap_evidence(instrument)
+
+    async def _get_percent_price_reference(
+        self,
+        instrument: Instrument,
+        rules: SymbolRules,
+        ticker: MarketTicker,
+        *,
+        for_market_notional: bool = False,
+        for_limit_price: bool = True,
+    ) -> Decimal | None:
+        """Compatibility accessor for callers that need only the Decimal value."""
+        evidence = await self._get_percent_price_reference_evidence(
+            instrument,
+            rules,
+            ticker,
+            for_market_notional=for_market_notional,
+            for_limit_price=for_limit_price,
+        )
+        return None if evidence is None else evidence.price
+
+    async def get_order_filter_evidence(
+        self,
+        order: OrderRequest,
+        ticker: MarketTicker,
+    ) -> BinanceSpotOrderFilterEvidence:
+        """Evaluate symbol filters separately from paper fill economics."""
+        snapshot = await self.get_symbol_filter_snapshot(order.instrument)
+        evaluated_at = self._clock.now_utc()
+        reasons = list(snapshot.completeness_reasons)
+        if snapshot.completeness_state != "complete" and not reasons:
+            reasons.append("symbol_filter_snapshot_incomplete")
+        snapshot_age = (evaluated_at - snapshot.observed_at).total_seconds()
+        if (
+            snapshot.instrument != order.instrument
+            or snapshot.venue_symbol != self._symbol(order.instrument)
+        ):
+            reasons.append("symbol_filter_identity_mismatch")
+        if snapshot_age < 0 or snapshot_age > self._max_market_data_age_seconds:
+            reasons.append("symbol_filter_snapshot_stale_or_future")
+        if ticker.instrument != order.instrument:
+            reasons.append("filter_ticker_instrument_mismatch")
+        ticker_age = (evaluated_at - ticker.observed_at).total_seconds()
+        if ticker_age < 0 or ticker_age > self._max_market_data_age_seconds:
+            reasons.append("filter_ticker_stale_or_future")
+        if reasons:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=tuple(dict.fromkeys(reasons)),
+            )
+
+        rules = snapshot.rules
+        if rules is None:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=("symbol_filter_rules_unavailable",),
+            )
+        account_dependent_filters = tuple(
+            name
+            for name, value in (
+                ("MAX_NUM_ORDERS", rules.maximum_open_orders),
+                ("EXCHANGE_MAX_NUM_ORDERS", rules.maximum_exchange_open_orders),
+                ("MAX_POSITION", rules.maximum_position),
+            )
+            if value is not None
+        )
+        if account_dependent_filters:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=None,
+                market_notional_reference=None,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=(
+                    "account_state_required_for:" + ",".join(account_dependent_filters),
                 ),
             )
-        return average
+        percent_reference: BinanceSpotReferencePriceEvidence | None = None
+        market_reference: BinanceSpotReferencePriceEvidence | None = None
+        has_percent_filters = (
+            rules.percent_price_multiplier_up is not None
+            or rules.percent_price_bid_multiplier_up is not None
+        )
+        has_market_notional = (
+            rules.minimum_notional is not None
+            and rules.minimum_notional_applies_to_market
+        ) or (
+            rules.maximum_notional is not None
+            and rules.maximum_notional_applies_to_market
+        )
+        try:
+            if order.order_type is OrderType.LIMIT and has_percent_filters:
+                percent_reference = await self._get_percent_price_reference_evidence(
+                    order.instrument,
+                    rules,
+                    ticker,
+                    for_market_notional=False,
+                    for_limit_price=True,
+                )
+            if order.order_type is OrderType.MARKET and has_market_notional:
+                market_reference = await self._get_percent_price_reference_evidence(
+                    order.instrument,
+                    rules,
+                    ticker,
+                    for_market_notional=True,
+                    for_limit_price=False,
+                )
+        except ExchangeAdapterError as exc:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=self._clock.now_utc(),
+                percent_price_reference=percent_reference,
+                market_notional_reference=market_reference,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=(f"dynamic_reference_unavailable:{exc.code.value}",),
+            )
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=self._clock.now_utc(),
+                percent_price_reference=percent_reference,
+                market_notional_reference=market_reference,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=(f"dynamic_reference_invalid:{type(exc).__name__}",),
+            )
+
+        evaluated_at = self._clock.now_utc()
+        final_snapshot_age = (evaluated_at - snapshot.observed_at).total_seconds()
+        final_ticker_age = (evaluated_at - ticker.observed_at).total_seconds()
+        late_reasons = []
+        if final_snapshot_age < 0 or final_snapshot_age > self._max_market_data_age_seconds:
+            late_reasons.append("symbol_filter_snapshot_stale_after_reference_fetch")
+        if final_ticker_age < 0 or final_ticker_age > self._max_market_data_age_seconds:
+            late_reasons.append("filter_ticker_stale_after_reference_fetch")
+        if late_reasons:
+            return BinanceSpotOrderFilterEvidence(
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                percent_price_reference=percent_reference,
+                market_notional_reference=market_reference,
+                fidelity_state="unknown",
+                symbol_filter_result="unknown",
+                reason_codes=tuple(late_reasons),
+            )
+
+        violations = rules.validate_order(
+            order,
+            reference_price=(
+                market_reference.price
+                if order.order_type is OrderType.MARKET and market_reference is not None
+                else None
+            ),
+            percent_price_reference=(
+                percent_reference.price if percent_reference is not None else None
+            ),
+        )
+        return BinanceSpotOrderFilterEvidence(
+            snapshot=snapshot,
+            evaluated_at=evaluated_at,
+            percent_price_reference=percent_reference,
+            market_notional_reference=market_reference,
+            fidelity_state="complete",
+            symbol_filter_result="fail" if violations else "pass",
+            reason_codes=violations,
+        )
 
     async def _get_open_spot_algo_orders(
         self,
@@ -822,7 +1389,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_positive_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> Decimal:
         value = BinanceSpotAdapter._positive_or_none(payload.get(field))
@@ -835,7 +1402,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_nonnegative_integer_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> int:
         value = payload.get(field)
@@ -848,7 +1415,7 @@ class BinanceSpotAdapter:
 
     @staticmethod
     def _required_positive_integer_filter_value(
-        payload: dict[str, Any],
+        payload: Mapping[str, Any],
         field: str,
     ) -> int:
         value = BinanceSpotAdapter._required_nonnegative_integer_filter_value(payload, field)
@@ -996,8 +1563,13 @@ class BinanceSpotAdapter:
         unique_trades = self._unique_trade_rows(collected_trades)
         totals: dict[str, Decimal] = {}
         for trade in unique_trades:
+            if "commission" not in trade or trade["commission"] is None:
+                raise ExchangeAdapterError(
+                    ExchangeErrorCode.UNKNOWN,
+                    "Binance trade is missing its commission amount.",
+                )
             try:
-                amount = Decimal(str(trade.get("commission", "0")))
+                amount = Decimal(str(trade["commission"]))
             except (InvalidOperation, ValueError, TypeError) as exc:
                 raise ExchangeAdapterError(
                     ExchangeErrorCode.UNKNOWN,
@@ -1344,53 +1916,18 @@ class BinanceSpotAdapter:
                 )
 
 
-    async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
-        self._ensure_open()
-        self._ensure_credentials()
-        if not self._allow_trading:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.PERMISSION,
-                "Binance order placement is locked.",
-            )
-        if self._halted or self._read_halt_state():
-            self._halted = True
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.EXCHANGE_HALTED,
-                "Binance adapter kill switch is active.",
-            )
-        self._validate_instrument(order.instrument)
-        if order.quantity > self._maximum_order_quantity:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot order quantity exceeds the configured hard maximum.",
-            )
-        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Client order ID must be 1-36 safe ASCII characters.",
-            )
-        # Spot has no venue-level reduceOnly parameter. Preserve the shared
-        # order contract by validating local long inventory and free base balance,
-        # then submit a normal SELL with no unsupported Binance parameter.
-        if order.side is OrderSide.SELL and not order.reduce_only:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot sells must be marked reduce_only.",
-            )
-        if order.reduce_only and order.side is not OrderSide.SELL:
-            raise ExchangeAdapterError(
-                ExchangeErrorCode.INVALID_ORDER,
-                "Binance Spot reduce_only orders must sell an existing long position.",
-            )
-        symbol = self._symbol(order.instrument)
-        fingerprint = self._fingerprint(order)
-        recovered = await self._recover_existing_order(order, symbol, fingerprint)
-        if recovered is not None:
-            return recovered
-
-        await self._validate_account_order_eligibility(order)
-
+    async def _validate_order_submission_preflight(self, order: OrderRequest) -> None:
+        """Validate live market constraints and available funds before journaling."""
         ticker = await self.get_ticker(order.instrument)
+        if (
+            order.side is OrderSide.BUY
+            and order.order_type is OrderType.MARKET
+            and ticker.ask_price is None
+        ):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot MARKET BUY preflight requires an executable ask quote.",
+            )
         price = order.limit_price or (
             ticker.ask_price or ticker.last_price
             if order.side is OrderSide.BUY
@@ -1491,6 +2028,66 @@ class BinanceSpotAdapter:
             raise ExchangeAdapterError(ExchangeErrorCode.INVALID_ORDER, ",".join(violations))
         fees = await self.get_fee_schedule(order.instrument)
         self._validate_available_balance(order, balances, price, fees)
+
+        # Order preflight can make several read requests after the ticker fetch.
+        # Do not submit using a quote that became stale during those reads/retries.
+        ticker_age = (self._clock.now_utc() - ticker.observed_at).total_seconds()
+        if ticker_age < -2.0 or ticker_age > self._max_market_data_age_seconds:
+            self._record_failure()
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.UNAVAILABLE,
+                "Binance Spot ticker became stale or future-dated during order preflight.",
+                retryable=True,
+            )
+
+
+    async def _submit_order_locked(self, order: OrderRequest) -> OrderResult:
+        self._ensure_open()
+        self._ensure_credentials()
+        if not self._allow_trading:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.PERMISSION,
+                "Binance order placement is locked.",
+            )
+        if self._halted or self._read_halt_state():
+            self._halted = True
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.EXCHANGE_HALTED,
+                "Binance adapter kill switch is active.",
+            )
+        self._validate_instrument(order.instrument)
+        if order.quantity > self._maximum_order_quantity:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot order quantity exceeds the configured hard maximum.",
+            )
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,36}", order.client_order_id):
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Client order ID must be 1-36 safe ASCII characters.",
+            )
+        # Spot has no venue-level reduceOnly parameter. Preserve the shared
+        # order contract by validating local long inventory and free base balance,
+        # then submit a normal SELL with no unsupported Binance parameter.
+        if order.side is OrderSide.SELL and not order.reduce_only:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot sells must be marked reduce_only.",
+            )
+        if order.reduce_only and order.side is not OrderSide.SELL:
+            raise ExchangeAdapterError(
+                ExchangeErrorCode.INVALID_ORDER,
+                "Binance Spot reduce_only orders must sell an existing long position.",
+            )
+        symbol = self._symbol(order.instrument)
+        fingerprint = self._fingerprint(order)
+        recovered = await self._recover_existing_order(order, symbol, fingerprint)
+        if recovered is not None:
+            return recovered
+
+        await self._validate_account_order_eligibility(order)
+
+        await self._validate_order_submission_preflight(order)
 
         self._journal_put(order, symbol, fingerprint, "SUBMITTING", None)
         params: dict[str, str | int] = {
@@ -1729,10 +2326,20 @@ class BinanceSpotAdapter:
             result.exchange_order_id,
         )
         if not attribution.commissions:
-            return result
+            if attribution.trade_count == 0:
+                # Missing trade rows do not prove zero cost; clear any partial
+                # order-response summary rather than retaining stale fee data.
+                return replace(result, fee_amount=None, fee_currency=None)
+            # Trade rows were observed and every validated commission was zero.
+            return replace(
+                result,
+                fee_amount=_ZERO,
+                fee_currency=instrument.quote_asset,
+            )
         if len(attribution.commissions) != 1:
             # OrderResult has one fee amount/currency pair. Never collapse or
-            # misrepresent fees paid in more than one asset.
+            # misrepresent fees paid in more than one asset: None means the
+            # complete fee is not representable here, never a zero fee.
             return replace(result, fee_amount=None, fee_currency=None)
         commission = attribution.commissions[0]
         return replace(
@@ -2155,6 +2762,33 @@ class BinanceSpotAdapter:
             unique_rows.append(row)
         return tuple(unique_rows)
 
+    @staticmethod
+    def _single_asset_commission_summary(
+        fills: Sequence[Mapping[str, Any]],
+    ) -> tuple[Decimal | None, str | None]:
+        """Return a complete single-asset summary; incomplete/mixed data is unknown."""
+        totals: dict[str, Decimal] = {}
+        for item in fills:
+            if "commission" not in item or item["commission"] is None:
+                return None, None
+            try:
+                amount = Decimal(str(item["commission"]))
+            except (InvalidOperation, ValueError, TypeError):
+                return None, None
+            if not amount.is_finite() or amount < _ZERO:
+                return None, None
+            if amount == _ZERO:
+                continue
+            raw_asset = item.get("commissionAsset")
+            if not isinstance(raw_asset, str) or not raw_asset.strip():
+                return None, None
+            asset = raw_asset.strip().upper()
+            totals[asset] = totals.get(asset, _ZERO) + amount
+        if len(totals) != 1:
+            return None, None
+        asset, amount = next(iter(totals.items()))
+        return amount, asset
+
     def _result_from_payload(self, payload: dict[str, Any]) -> OrderResult:
         status_text = str(payload.get("status", "UNKNOWN"))
         status = _STATUS.get(status_text, OrderStatus.UNKNOWN)
@@ -2162,17 +2796,7 @@ class BinanceSpotAdapter:
         quote_filled = Decimal(str(payload.get("cummulativeQuoteQty", "0")))
         average = quote_filled / filled if filled > _ZERO else None
         fills = self._unique_trade_rows(payload.get("fills", []))
-        commissions = [item for item in fills if Decimal(str(item.get("commission", "0"))) > _ZERO]
-        currencies = {str(item.get("commissionAsset")) for item in commissions}
-        fee = (
-            sum(
-                (Decimal(str(item["commission"])) for item in commissions),
-                start=_ZERO,
-            )
-            if commissions and len(currencies) == 1
-            else None
-        )
-        fee_currency = next(iter(currencies)) if fee is not None else None
+        fee, fee_currency = self._single_asset_commission_summary(fills)
         updated_ms = int(
             payload.get(
                 "updateTime",
