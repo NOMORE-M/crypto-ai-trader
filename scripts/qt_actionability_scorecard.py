@@ -1460,6 +1460,10 @@ def _validate_selection_provenance(
         raise SelectionBlocked("duplicate_trial_outcomes_are_not_allowed")
     if set(outcome_ids) != set(registration_ids):
         raise SelectionBlocked("every_registered_trial_requires_exactly_one_recorded_outcome")
+    if ledger.study_id is None or any(
+        registration.study_id != ledger.study_id for registration in registrations
+    ):
+        raise SelectionBlocked("ledger_study_id_must_match_every_registered_trial")
 
     candidate_ids = tuple(item.candidate_id for item in candidates)
     if not candidates or len(set(candidate_ids)) != len(candidate_ids):
