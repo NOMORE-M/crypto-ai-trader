@@ -432,6 +432,7 @@ def _frontier(
     unknown_intent_ids: frozenset[str] = frozenset(),
     expired_intent_ids: frozenset[str] = frozenset(),
     late_slice_ids: frozenset[str] = frozenset(),
+    registration_overrides: dict[str, object] | None = None,
 ) -> CandidateQualityFrontier:
     episodes = _candidate_episodes(
         candidate_id,
@@ -482,7 +483,9 @@ def _frontier(
         complete_fill_intent_evidence=intent_evidence,
         after_cost_outcomes=after_cost,
     )
-    registration = _scorecard_trial_registration(candidate_id)
+    registration = _scorecard_trial_registration(
+        candidate_id, **(registration_overrides or {})
+    )
     return bind_candidate_frontier_to_trial(
         frontier,
         TrialLedger(study_id=registration.study_id, registrations=(registration,)),
@@ -866,25 +869,17 @@ def test_pareto_dominance_requires_no_worse_metrics_and_one_strict_improvement(
 @pytest.mark.parametrize(
     ("provenance", "reason"),
     [
-        (None, "verified_trial_split_provenance_required"),
+        (None, "ledger_backed_trial_split_provenance_required"),
         (
             TrialSplitProvenance(
-                verification_status="UNVERIFIED",
-                evidence_origin="SYNTHETIC_FIXTURE",
-                trial_ledger_manifest_id="ledger",
-                partition_manifest_id="split",
-                selection_partition="threshold_fit",
-                population_fingerprint=POPULATION,
-                candidate_trial_ids=(("one", "trial-one"),),
+                ledger=TrialLedger(),
                 frozen_baseline_candidate_id="one",
-                validation_audit_state="UNOPENED",
-                temporal_test_state="SEALED",
             ),
-            "verified_trial_split_provenance_required",
+            "registered_trial_records_required",
         ),
     ],
 )
-def test_selection_refuses_missing_or_unverified_trial_provenance(
+def test_selection_refuses_missing_or_unresolved_ledger_provenance(
     provenance: TrialSplitProvenance | None,
     reason: str,
 ) -> None:
@@ -893,21 +888,67 @@ def test_selection_refuses_missing_or_unverified_trial_provenance(
         select_mission_constrained_candidate((candidate,), provenance=provenance)
 
 
-def test_selection_rejects_market_origin_and_validation_or_test_exposure() -> None:
+def test_selection_rejects_consumed_validation_and_opened_holdouts_from_ledger_state() -> None:
     candidate = _frontier("one")
     base = _provenance("one")
-    for blocked in (
-        replace(base, evidence_origin="MARKET"),
-        replace(base, validation_audit_state="CONSUMED"),
-        replace(base, temporal_test_state="OPENED"),
-    ):
+    consumed = replace(
+        base,
+        ledger=replace(base.ledger, validation_state="CONSUMED_AS_DEVELOPMENT"),
+    )
+    opened_temporal = replace(
+        base,
+        ledger=replace(
+            base.ledger,
+            holdout_accesses=(
+                HoldoutAccess(
+                    partition="temporal_test",
+                    manifest_id="scorecard-shared-temporal_test",
+                    accessed_at=TRIAL_OUTCOME_AT + timedelta(hours=1),
+                    evidence_ref="synthetic-opened-holdout",
+                ),
+            ),
+        ),
+    )
+    opened_unseen = replace(
+        base,
+        ledger=replace(
+            base.ledger,
+            holdout_accesses=(
+                HoldoutAccess(
+                    partition="unseen_instrument_test",
+                    manifest_id="scorecard-shared-unseen_instrument_test",
+                    accessed_at=TRIAL_OUTCOME_AT + timedelta(hours=1),
+                    evidence_ref="synthetic-opened-holdout",
+                ),
+            ),
+        ),
+    )
+    for blocked in (consumed, opened_temporal, opened_unseen):
         with pytest.raises(SelectionBlocked):
             select_warning_first_candidate((candidate,), provenance=blocked)
 
 
-def test_calibration_fit_is_not_accepted_as_the_threshold_selection_partition() -> None:
+def test_validation_access_record_blocks_selection_even_if_state_is_misreported_sealed() -> None:
     candidate = _frontier("one")
-    provenance = replace(_provenance("one"), selection_partition="calibration_fit")
+    base = _provenance("one")
+    access = replace(
+        base.ledger,
+        validation_accesses=(
+            # A deliberately inconsistent caller-constructed state must fail closed.
+            object(),
+        ),
+    )
+    with pytest.raises(SelectionBlocked, match="validation_audit_must_remain_sealed"):
+        select_warning_first_candidate(
+            (candidate,), provenance=replace(base, ledger=access)
+        )
+
+
+def test_probability_calibration_fit_is_not_the_threshold_selection_partition() -> None:
+    candidate = _frontier("one")
+    provenance = replace(
+        _provenance("one"), selection_partition="probability_calibration_fit"
+    )
     with pytest.raises(SelectionBlocked, match="threshold_fit"):
         select_mission_constrained_candidate((candidate,), provenance=provenance)
 
@@ -1103,18 +1144,14 @@ def test_candidate_frontiers_must_share_the_exact_population_fingerprint() -> No
 
 
 
-def test_trial_ids_must_be_distinct_across_candidates() -> None:
+def test_trial_ids_must_be_distinct_across_candidate_frontiers() -> None:
     first = _frontier("first")
     second = _frontier("second")
-    provenance = replace(
-        _provenance("first", "second"),
-        candidate_trial_ids=(
-            ("first", "same-trial"),
-            ("second", "same-trial"),
-        ),
-    )
+    duplicate_id = replace(second, trial_id=first.trial_id)
     with pytest.raises(SelectionBlocked, match="candidate_trial_ids_must_be_distinct"):
-        select_mission_constrained_candidate((first, second), provenance=provenance)
+        select_mission_constrained_candidate(
+            (first, duplicate_id), provenance=_provenance("first", "second")
+        )
 
 
 def test_insufficient_onset_support_is_not_recovered_by_combining_onset_types() -> None:
