@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | STANDBY — no implementation task active | — | — | #525 DONE / merged as PR #526; worker-1 state is STANDBY. No next implementation task is released pending research-lead open-work closeout |
-| Research lead | AI-TEAM-004: audit/reconcile stale worker-1 identity metadata | — | — | BLOCKED — AI-TEAM-003 DONE (resolver ran in actual VMware checkout); audit found stale worker-owned MEMBER.md / HANDOFF.md / STATE queue fields; research lead cannot edit worker-1 identity branch |
+| Sole implementation worker | LONGONLY-359: remove residual SHORT order construction from the LONG-only Spot app | `w2/long-only-order-builder-20261225` (legacy ref) | #359 / #345 | ACTIVE — owner reprioritised 1 Jan 2027; worker-1 is the only implementation worker. Branch 9 ahead / 199 behind; normal main sync required before changes/validation |
+| Research lead | AI-TEAM-006: monitor LONGONLY-359 delivery and maintain backlog boundaries | `ai/team` | #359 / #345 | ACTIVE — AI-TEAM-004 DONE after owner-authorised worker-profile reconciliation; only worker-1 is an implementation worker |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -23,6 +23,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 6 | Review old agent/workflow documentation; retire #327 if fully superseded by current canonical instructions | `docs/agents-research-lead-worker-assignments-20261223` | #327 | RETIRED / SUPERSEDED — current main `AGENTS.md` §§0–17 and `ai/team` control plane are canonical; old Section 19 two-worker/queue model is stale. PR closed unmerged on 1 Jan 2027 by research-lead comment `8273024035`; source branch and history preserved. Section 18 signal-to-fill material was not merged and would require a separate product-contract task if needed |
 | 7 | Implement #487 Stage 2: bind scorecard selection provenance to the immutable #484 trial ledger and six frozen split manifests; no market selection | `worker/qt-scorecard-ledger-stage2` | #487 / PR #524 | DONE — PR #524 squash-merged at `63bc07f8d3bc6bfc751b187ee77241b8a910c852`, issue #487 closed/completed; exact-current-head VMware run `20270101T052922Z-60801` passed main and candidate (`ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); candidate-report omission remains documented and is the bounded follow-up in #525 |
 | 8 | VM-RESULTS-WORKER-BRANCH — add `worker/*` branch evidence to the owner-run report publisher with fail-closed regression coverage | `worker/vm-results-worker-branch-reporting` | #525 / PR #526 | DONE — PR #526 squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 CLOSED / COMPLETED; exact-head owner VMware run `20270101T062537Z-69696` passed both main and candidate (1,242 pytest passed / 1 skipped each, `ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); published report commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes worker branch evidence; W2 report blob unchanged; task branch deleted |
+| 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | ACTIVE — released to worker-1 by owner reprioritisation; main `d3f1f286…`, branch `db403aec…`, 9 ahead / 199 behind; sync normally and exact-head VMware PASS required |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -41,7 +42,6 @@ These are issue-level follow-ups, not permission to create duplicate PRs. Attach
 | Task | Branch | PR / issue | Rule |
 |---|---|---|---|
 | Historical outcome-label extraction | `w2/c8-learning-labels-extraction-20261224` | #335 | P2 DEFERRED; preserve label and legacy-read semantics; no work until explicit reprioritisation |
-| LONG-only order-construction cleanup | `w2/long-only-order-builder-20261225` | #359 / #345 | P2 DEFERRED; no SHORT strategy; preserve historical SHORT readers; no work until explicit reprioritisation |
 
 ## PR and issue grouping — prevent orphan follow-ups
 
@@ -151,3 +151,15 @@ This block supersedes earlier entries that show #523 as active or not merge-read
 - Owner-provided VMware SSH output confirms the live `ai/team:tools/ai-team.sh` resolver executes successfully in checkout `w2/trial-ledger-validation-firewall-20261228`. Explicit `--member worker-1` returns the live worker identity, STANDBY state and no active task/PR/queued task. Checkout classification `OTHER` is expected for this historical task branch.
 - AI-TEAM-003 is DONE. No further VMware invocation is required solely to prove resolver execution.
 - AI-TEAM-004 read-only audit found stale status/task pointers in the worker-owned identity files. The current state file says STANDBY/no current task, whereas MEMBER.md still says ACTIVE and points to #484/#327; its historical task queue still labels #525 ACTIVE; HANDOFF.md begins with an old #524 active-task snapshot. Research lead must not edit worker-1's identity branch. Keep AI-TEAM-004 BLOCKED pending worker-owned reconciliation; do not assign product work or touch local worktrees.
+
+
+## 1 Jan 2027 — owner-directed worker assignment
+
+- The owner directed that available implementation workers be assigned work. The active roster has exactly one implementation worker: `worker-1`. Former `worker-2` remains RETIRED; its identity branch must not be recreated. Reviewer remains optional and read-only, not an additional worker.
+- **LONGONLY-359 is now ACTIVE** for worker-1. This explicitly supersedes the prior deferral of PR #359 / issue #345. Issue #345 was reopened and the release/scope/acceptance rules were recorded in PR comment [8282503884](https://github.com/NOMORE-M/crypto-ai-trader/pull/359#issuecomment-8282503884).
+- Existing task branch `w2/long-only-order-builder-20261225` is a legacy `w2/*` ref mapped to worker-1 by the current roster. At release, head was `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`; current main was `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; compare was 9 ahead / 199 behind with merge base `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`. No source change, sync or validation was performed as part of the assignment.
+- First implementation action is a normal main-into-branch merge, preserving all nine task commits. No force-push or history rewrite. If the change is already superseded or cannot be reconciled narrowly, stop and report exact evidence.
+- Keep the existing five-file scope. No SHORT strategy/forecast, no schema or historical-label changes. Preserve legacy SHORT parsing/persisted records; ensure non-LONG decisions cannot construct orders and valid capped LONG decisions produce BUY. Focused regressions, Ruff, strict mypy, full pytest and exact-head VMware PASS are required before merge.
+- **#335 remains DEFERRED / OPEN / UNMERGED** and is untouched. No second implementation task or parallel worker branch is active.
+- #94 remains OPEN / NOT ACCEPTED; all owner-data/runtime, market-data/replay/backfill, training, calibration/threshold fitting, promotion, testnet and live safeguards remain unchanged.
+- Post-queue repository reorganisation remains deferred until all active, queued, deferred and parked items are DONE or explicitly retired.
