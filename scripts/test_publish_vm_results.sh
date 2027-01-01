@@ -63,8 +63,12 @@ write_log() {
     local status="$3"
     local w1_status="$4"
     local w2_status="$5"
+    local worker_status="${6:-PASS}"
+    local unknown_status="${7:-PASS}"
     local w1_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     local w2_sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    local worker_sha="cccccccccccccccccccccccccccccccccccccccc"
+    local unknown_sha="dddddddddddddddddddddddddddddddddddddddd"
     local main_stage="$status"
     cat > "$target" <<LOG
 PUBLISHER_PRECHECK_STAGE_GIT_SYNC=PASS
@@ -117,11 +121,38 @@ FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture fa
 STAGE_FULL_PYTEST=$w2_status
 STAGE_FAILURE_COUNT=$([[ "$w2_status" == "PASS" ]] && echo 0 || echo 3)
 ALL_STAGES=$w2_status
+===== worker/sample-task =====
+EXPECTED=$worker_sha
+ACTUAL=$worker_sha
+STAGE_ENV_PREFLIGHT=PASS
+RUN_STAGE=REPOSITORY_RUFF COMMAND=ruff check src tests
+STAGE_REPOSITORY_RUFF=$worker_status
+RUN_STAGE=MYPY COMMAND=mypy
+STAGE_MYPY=$worker_status
+RUN_STAGE=FULL_PYTEST COMMAND=pytest
+$([[ "$worker_status" == "FAIL" ]] && echo 'FAILED tests/test_worker_fixture.py::test_worker_failure - AssertionError: worker fixture failure')
+STAGE_FULL_PYTEST=$worker_status
+STAGE_FAILURE_COUNT=$([[ "$worker_status" == "PASS" ]] && echo 0 || echo 3)
+ALL_STAGES=$worker_status
+===== experimental/unapproved =====
+EXPECTED=$unknown_sha
+ACTUAL=$unknown_sha
+STAGE_ENV_PREFLIGHT=PASS
+RUN_STAGE=REPOSITORY_RUFF COMMAND=ruff check src tests
+STAGE_REPOSITORY_RUFF=$unknown_status
+RUN_STAGE=MYPY COMMAND=mypy
+STAGE_MYPY=$unknown_status
+RUN_STAGE=FULL_PYTEST COMMAND=pytest
+STAGE_FULL_PYTEST=$unknown_status
+STAGE_FAILURE_COUNT=0
+ALL_STAGES=$unknown_status
 ===== Summary =====
 $([[ "$status" == "PASS" ]] && echo PASS || echo FAIL): main at $main_sha
 $([[ "$w1_status" == "PASS" ]] && echo PASS || echo FAIL): w1/sample-branch at $w1_sha
 $([[ "$w2_status" == "PASS" ]] && echo PASS || echo FAIL): w2/sample-branch at $w2_sha
-ALL_BRANCHES=$([[ "$status" == "PASS" && "$w1_status" == "PASS" && "$w2_status" == "PASS" ]] && echo PASS || echo FAIL)
+$([[ "$worker_status" == "PASS" ]] && echo PASS || echo FAIL): worker/sample-task at $worker_sha
+$([[ "$unknown_status" == "PASS" ]] && echo PASS || echo FAIL): experimental/unapproved at $unknown_sha
+ALL_BRANCHES=$([[ "$status" == "PASS" && "$w1_status" == "PASS" && "$w2_status" == "PASS" && "$worker_status" == "PASS" && "$unknown_status" == "PASS" ]] && echo PASS || echo FAIL)
 LOG
 }
 
@@ -139,7 +170,7 @@ run_publisher() {
             --log "$log" \
             --test-exit "$test_exit" \
             --main-sha "$main_sha" \
-            --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch' \
+            --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
             --precheck-status PASS
     ) > "$output" 2>&1; then
         cat "$output" >&2
@@ -147,8 +178,8 @@ run_publisher() {
     fi
 }
 
-# 1. A single-worker run appends main and both legacy-prefix branch sections
-#    to W1.txt only, in exactly one commit/push; W2.txt stays byte-identical.
+# 1. A single-worker run appends main, both legacy prefixes and worker/*
+#    to W1.txt only. Unknown namespaces remain excluded; W2 stays byte-identical.
 new_fixture green
 ROOT="$TMP_ROOT/green"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
@@ -164,6 +195,7 @@ W2_BLOB_BEFORE="$("$REAL_GIT" -C "$ROOT/owner" rev-parse HEAD:'VM Results W2.txt
 assert_file_contains "$W1_FILE" 'BRANCH=main'
 assert_file_contains "$W1_FILE" 'BRANCH=w1/sample-branch'
 assert_file_contains "$W1_FILE" 'BRANCH=w2/sample-branch'
+assert_file_contains "$W1_FILE" 'BRANCH=worker/sample-task'
 assert_file_contains "$W1_FILE" 'REPORT_WORKER=worker-1'
 assert_file_contains "$W1_FILE" 'FINAL_BRANCH_RESULT=PASS'
 assert_file_contains "$W1_FILE" 'STAGE_REPOSITORY_RUFF=PASS'
@@ -172,6 +204,16 @@ assert_file_contains "$W1_FILE" 'PYTEST_FAILURE_SUMMARY_BEGIN'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_fixture.py::test_failure - AssertionError: fixture failure'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_w1_fixture.py::test_w1_failure - AssertionError: W1 fixture failure'
 assert_file_contains "$W1_FILE" 'FAILED tests/test_w2_fixture.py::test_w2_failure - AssertionError: W2 fixture failure'
+assert_file_not_contains "$W1_FILE" 'BRANCH=experimental/unapproved'
+worker_record="$ROOT/owner/worker-record.txt"
+awk '$0 ~ /^BRANCH=/ { selected = ($0 == "BRANCH=worker/sample-task") } selected { print } selected && /^={5,}$/ { exit }' "$W1_FILE" > "$worker_record"
+assert_file_contains "$worker_record" 'EXPECTED_SHA=cccccccccccccccccccccccccccccccccccccccc'
+assert_file_contains "$worker_record" 'ACTUAL_SHA=cccccccccccccccccccccccccccccccccccccccc'
+assert_file_contains "$worker_record" 'FINAL_BRANCH_RESULT=PASS'
+assert_file_contains "$worker_record" 'ALL_STAGES=PASS'
+assert_file_contains "$worker_record" 'STAGE_REPOSITORY_RUFF=PASS'
+assert_file_contains "$worker_record" 'STAGE_MYPY=PASS'
+assert_file_contains "$worker_record" 'STAGE_FULL_PYTEST=PASS'
 assert_file_not_contains "$W2_FILE" 'RUN_ID='
 W2_BLOB_AFTER="$("$REAL_GIT" -C "$ROOT/owner" rev-parse HEAD:'VM Results W2.txt')"
 [[ "$W2_BLOB_BEFORE" == "$W2_BLOB_AFTER" ]] || fail "publisher changed the untouched W2 report blob"
@@ -190,7 +232,7 @@ assert_file_not_contains "$W2_FILE" 'do-not-publish-this-value'
 new_fixture failed
 ROOT="$TMP_ROOT/failed"
 MAIN_SHA="$(cat "$ROOT/main.sha")"
-write_log "$ROOT/vm_test.log" "$MAIN_SHA" FAIL FAIL PASS
+write_log "$ROOT/vm_test.log" "$MAIN_SHA" FAIL FAIL PASS FAIL PASS
 run_publisher "$ROOT/owner" "$ROOT/vm_test.log" 1 "$MAIN_SHA" "$ROOT/local" "$ROOT/publish.out"
 assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
@@ -200,6 +242,17 @@ assert_file_contains "$ROOT/owner/VM Results W1.txt" 'VM_ALL_BRANCHES_STATUS=FAI
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'FINAL_BRANCH_RESULT=FAIL'
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'STAGE_FULL_PYTEST_DETAIL=fixture_pytest_status'
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=w2/sample-branch'
+assert_file_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=worker/sample-task'
+failed_worker_record="$ROOT/owner/failed-worker-record.txt"
+awk '$0 ~ /^BRANCH=/ { selected = ($0 == "BRANCH=worker/sample-task") } selected { print } selected && /^={5,}$/ { exit }' "$ROOT/owner/VM Results W1.txt" > "$failed_worker_record"
+assert_file_contains "$failed_worker_record" 'EXPECTED_SHA=cccccccccccccccccccccccccccccccccccccccc'
+assert_file_contains "$failed_worker_record" 'ACTUAL_SHA=cccccccccccccccccccccccccccccccccccccccc'
+assert_file_contains "$failed_worker_record" 'FINAL_BRANCH_RESULT=FAIL'
+assert_file_contains "$failed_worker_record" 'ALL_STAGES=FAIL'
+assert_file_contains "$failed_worker_record" 'STAGE_REPOSITORY_RUFF=FAIL'
+assert_file_contains "$failed_worker_record" 'STAGE_MYPY=FAIL'
+assert_file_contains "$failed_worker_record" 'STAGE_FULL_PYTEST=FAIL'
+assert_file_not_contains "$ROOT/owner/VM Results W1.txt" 'BRANCH=experimental/unapproved'
 assert_file_not_contains "$ROOT/owner/VM Results W2.txt" 'RUN_ID='
 
 # 3. A rejected push keeps only the selected local report and original full
@@ -261,14 +314,14 @@ chmod +x "$ROOT/fakebin/git"
     VM_RESULTS_RACE_MARKER="$ROOT/raced.once" \
     VM_RESULTS_LOCAL_BASE="$ROOT/local" \
         bash "$PUBLISHER" --log "$ROOT/vm_test.log" --test-exit 0 --main-sha "$MAIN_SHA" \
-        --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch' \
+        --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
         --precheck-status PASS
 ) > "$ROOT/publish.out" 2>&1 || { cat "$ROOT/publish.out" >&2; exit 1; }
 assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 3 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost a worker branch record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 4 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost a worker branch record"; }
 [[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 0 ]] || fail "race retry changed the W2 report"
 
 # 5. An intentional report-only branch rewrite is fetched safely by a clone
