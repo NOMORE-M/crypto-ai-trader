@@ -160,3 +160,27 @@ The owner attached the exact four-file ZIP to issue #495, satisfying the final r
 Owner VMware validation and published evidence are recorded above. GitHub merge commit: `718e9433f548bb95ea9fdd4af86cba703e411b26`. Post-merge comparison confirms `main` identical to this commit; PR #484 is closed/merged; the candidate branch is absent remotely. This closes TRIAL-484. No update was made to shared `ai/team:QUEUE.md`.
 
 Next queued item remains DOCS-327 / PR #327. Activation requires PR #523 final disposition and research-lead confirmation of residual #327 scope. Until that gate is recorded, worker status is IDLE with no active task. All paper/synthetic and data/holdout/live safety restrictions remain unchanged.
+
+
+## Completed checkpoint — SCORECARD-487-STAGE2 / PR #524 — 1 Jan 2027
+
+**Disposition: DONE.**
+
+- PR: [#524](https://github.com/NOMORE-M/crypto-ai-trader/pull/524), squash-merged at `63bc07f8d3bc6bfc751b187ee77241b8a910c852`, pinned to tested candidate head `f2e3cb9c82f7b57856c5bdf53e19d4894aadb4e8`.
+- Baseline main tested: `718e9433f548bb95ea9fdd4af86cba703e411b26`.
+- Owner exact-head VMware run: `20270101T052922Z-60801` (2027-01-01 05:29:22 UTC); command path: `bash scripts/vm_test.sh --no-merge main worker/qt-scorecard-ledger-stage2`, wrapped with branch pin checks, shell syntax checks, regression harnesses and report publication.
+- Owner output: `SHELL_CHECK_STATUS=PASS`, `VM_TEST_EXIT=0`, `RESULTS_PUBLISH_EXIT=0`, `STAGE_FAILURE_COUNT=0`, `ALL_STAGES=PASS`, exact PASS lines for main and candidate, `ALL_BRANCHES=PASS`; fail-closed runner harness and publisher regression harness both PASS. Full exact terminal evidence is preserved in [PR comment 8273991585](https://github.com/NOMORE-M/crypto-ai-trader/pull/524#issuecomment-8273991585).
+- W1 report publication commit: `7904d11190f0b54935bcaf3f9244691f3c1f7b9a`. Report caveat: its latest run record contains the main baseline block but omits the candidate `worker/*` block due to the existing shared publisher allowlist. This is explicitly recorded in PR #524; the exact candidate PASS is retained from the owner's terminal output. Shared publisher code was not modified.
+- Post-merge verification: main points to `63bc07f8d3bc6bfc751b187ee77241b8a910c852`; PR #524 is CLOSED / MERGED; remote source branch `worker/qt-scorecard-ledger-stage2` is absent; issue #487 is CLOSED / COMPLETED.
+- Bugs/findings: no product defect discovered in the closeout. A copied refresh command used stale expected SHA `de228418...`; precheck correctly stopped before test execution. Updating only the expected pin to exact head `f2e3cb9...` resolved it. The publisher branch namespace omission remains a reporting limitation, not a test failure.
+- Handoffs: no new cross-worker code handoff. Research-lead sequencing direction remains [comment 8273163658](https://github.com/NOMORE-M/crypto-ai-trader/issues/487#issuecomment-8273163658).
+- Research/results: no out-of-sample or market results produced; synthetic-only interface/contract/test integration. #347 remains empty; temporal and unseen-instrument holdouts remain sealed.
+- Cleanup C1-C10/D1: no project-wide cleanup task was included or claimed. Source branch auto-deleted by GitHub after merge. The worker's identity branch remains.
+- Live readiness: no live path, exchange, runtime or training integration was changed or enabled.
+- Remaining risk: the published W1 report does not include the candidate branch summary because the shared publisher's branch allowlist excludes `worker/*`; the exact current-head terminal evidence remains in PR comment 8273991585.
+- README/code disagreement: none identified; README was not changed.
+- Merge permission rejection: none.
+- Branch audit: `worker/qt-scorecard-ledger-stage2` — merged and remotely deleted. `ai/member/worker-1` — retained as worker state/handoff branch.
+- Owner command: `bash scripts/vm_test.sh --no-merge main worker/qt-scorecard-ledger-stage2`.
+
+**Next assignment:** none active. Worker-1 is IDLE pending research-lead backlog closeout; do not activate a successor. #523 remains research-lead-owned and blocked; #335 and #359 remain deferred.
