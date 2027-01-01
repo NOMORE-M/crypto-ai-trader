@@ -1,21 +1,31 @@
-# Current active task — LONGONLY-359 (1 January 2027)
+# Current status — STANDBY (2 January 2027)
 
-**Status: ACTIVE / owner-reprioritised.** PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) and task issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) have been released to the sole implementation worker by research-lead comment [8282503884](https://github.com/NOMORE-M/crypto-ai-trader/pull/359#issuecomment-8282503884).
+**No active assignment.** LONGONLY-359 is DONE; wait for research-lead backlog direction before starting another task.
 
-- **Task branch:** `w2/long-only-order-builder-20261225` (legacy prefix; under the current roster this branch belongs to worker-1, not a second worker).
-- **Main:** `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
-- **Code-sync merge commit:** `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; normal two-parent merge with first parent `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` and second parent pinned main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
-- **Checkpoint commits:** coordination-only W2 page clarifications advanced the code-sync merge to `351f869aff382a5f3d542b404a9586482e726413`; the later test-fixture timestamp correction is the current PR head `e0ff2518725a91230ab77d4970cd70100075fd02`.
-- **Compare:** 13 ahead / 0 behind; merge base is pinned main.
-- **Focused test finding:** run at previous head `351f869aff382a5f3d542b404a9586482e726413` produced 179 passed / 1 failed; the new regression omitted required keyword-only `order_submitted_at` on two builder calls. Both calls were fixed in current head; the application module must be rerun before VM validation.
-- **Sync verification:** exact five authorized PR paths only; `git diff --check` passed; local worktree clean; remote task ref verified at `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; remote main remained `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`. No force-push or history rewrite.
-- **Current evidence:** PR #359 is open, unmerged and GitHub reports mergeable. Post-sync focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware no-merge validation remain NOT RUN / pending. No post-sync validation PASS is claimed.
-- **Next action:** inspect and validate the synchronized source/test head. Do not use `scripts/owner_quality_validation.sh`; it is hard-coded to retired PR #521. Use the exact-ref `scripts/vm_test.sh --no-merge` workflow and separately publish the test result with the supported worker report process.
-- **Scope:** keep the current five paths only. Make the order builder fail closed for every non-LONG decision; only a valid LONG decision carrying `maximum_entry_unit_cost` can create a BUY.
-- **Compatibility:** retain `TradeDirection.SHORT` parsing and historic `OutcomeLabel.direction`, persisted decision text, SQLite/registry rows and diagnostics. No schema/migration or label semantics changes; no SHORT strategy, direction forecast or BUY-to-cover path. Preserve the explicit tests for legacy SHORT with `supports_short=True`, NO_TRADE and valid capped LONG.
-- **Acceptance:** targeted tests, Ruff, strict mypy, full pytest and owner VMware no-merge validation all against the same final synced SHA. Merge only after that SHA has VMware PASS and GitHub reports the PR mergeable.
-- **Safety:** paper/synthetic only. No owner-local data/runtime, market-data access, quote capture, replay/backfill, training, calibration/threshold selection, promotion, testnet or live activity.
-- **Other work:** #335 remains deferred and untouched. One task/branch/worktree at a time.
+## Completed task — LONGONLY-359 / PR #359 / issue #345
+
+**Merged and closed.** PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) was squash-merged, pinned to tested candidate head `e0ff2518725a91230ab77d4970cd70100075fd02`. Merge commit and verified current main: `118e5d1da8040a738d871269697becbf2666c73c`. Issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) is CLOSED / COMPLETED. GitHub automatically deleted the completed source branch `w2/long-only-order-builder-20261225`.
+
+### Exact-head validation
+
+Owner run `20270101T145746Z-85225`, invoked on 1 January 2027 at 14:57:46 UTC:
+- Baseline main: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; expected/actual matched.
+- Candidate: `e0ff2518725a91230ab77d4970cd70100075fd02`; expected/actual matched.
+- Both: `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`, `ALL_BRANCHES=PASS`.
+- Main full pytest: 1,242 passed / 1 skipped.
+- Candidate full pytest: 1,244 passed / 1 skipped.
+- Focused `tests/test_learning_application.py`: 180 passed.
+- Candidate changed-path Ruff, strict mypy, diff check, shell syntax, fail-closed runner harness and publisher harness: PASS.
+- Remote refs were rechecked after the run and remained pinned.
+- Worker-1 report publication commit: [c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9](https://github.com/NOMORE-M/crypto-ai-trader/commit/c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9), including main and candidate records in `VM Results W1.txt`.
+
+### Delivered behaviour and boundaries
+
+- `_build_market_order()` rejects every non-LONG decision.
+- Only LONG decisions carrying `maximum_entry_unit_cost` create BUY orders using ask-side reference price and preserve the cap.
+- Legacy `TradeDirection.SHORT` parsing, retrospective `OutcomeLabel.direction`, SQLite direction text/schema and historical diagnostics remain intact.
+- Regression coverage: capped LONG BUY, legacy SHORT rejection with `supports_short=True`, NO_TRADE rejection, enum parsing, and persisted historical `"short"` direction diagnostics.
+- Exactly the five authorised PR paths changed. No owner data/runtime, market-data access, replay/backfill, training, calibration/threshold fitting, promotion, testnet or live activity. #335 remains deferred; #94 remains OPEN / NOT ACCEPTED.
 
 ## Last completed task — #525 / PR #526
 
