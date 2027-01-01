@@ -69,6 +69,7 @@ ValidationState = Literal[
     "CONSUMED_AS_DEVELOPMENT",
 ]
 ValidationMode = Literal["SINGLE_FINALIST_AUDIT", "COMPARATIVE_DEVELOPMENT"]
+EvidenceOrigin = Literal["UNKNOWN", "SYNTHETIC_FIXTURE", "MARKET"]
 
 
 class TrialLedgerError(ValueError):
@@ -431,6 +432,7 @@ class TrialOutcome:
     evidence_ref: str | None = None
     result_manifest_id: str | None = None
     metric_summary_fingerprint: str | None = None
+    evidence_origin: EvidenceOrigin = "UNKNOWN"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "trial_id", _required_text(self.trial_id, "trial_id"))
@@ -439,6 +441,8 @@ class TrialOutcome:
             "DUPLICATE", "SYNTHETIC_ONLY", "SUPERSEDED", "NOT_EVALUABLE",
         }:
             raise TrialLedgerError("Unknown trial disposition.")
+        if self.evidence_origin not in {"UNKNOWN", "SYNTHETIC_FIXTURE", "MARKET"}:
+            raise TrialLedgerError("Unknown trial outcome evidence origin.")
         object.__setattr__(self, "recorded_at", _utc(self.recorded_at, "recorded_at"))
         object.__setattr__(self, "summary", _required_text(self.summary, "summary"))
         if self.evidence_ref is not None:
