@@ -1,35 +1,34 @@
-# CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (LONGONLY-359 assigned)
+# CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (LABEL-335 active)
 
-Refresh live refs before further writes. This is the current resume point; later sections are historical.
+Refresh live GitHub refs before any further write. This is the current resume point; later sections are historical.
 
-## Roster and resolver
+## Roster
 
 - Exactly one implementation worker is active: `worker-1`, identity branch `ai/member/worker-1`.
-- Former `worker-2` is RETIRED; `ai/member/worker-2` was deleted by the owner and independently verified absent. Do not recreate it. Legacy `w2/*` task branches are preserved and map to worker-1 under `ai/team`.
-- AI-TEAM-003 is DONE. Owner-provided VMware output confirms the live resolver works from the actual checkout; `CHECKOUT=(OTHER)` was expected for the historical task branch.
-- AI-TEAM-004 is DONE. Under explicit owner authorization, worker-1's own `MEMBER.md`, `STATE.json` and `HANDOFF.md` were reconciled sequentially. They now agree that the current task is LONGONLY-359. The research lead did not edit those files.
+- Former `worker-2` is RETIRED and its identity ref remains deleted. Do not recreate it. Legacy `w1/*` and `w2/*` branches are both owned by worker-1.
+- Reviewer is optional, read-only, and not an implementation worker.
 
-## Active worker assignment — LONGONLY-359
+## Completed: LONGONLY-359 / PR #359 / issue #345
 
-- Owner directed that available implementation workers be assigned work. With one implementation worker remaining, the research lead released the preserved LONG-only order-construction cleanup as the sole active task.
-- PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) and issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) are ACTIVE / OPEN. Issue #345 was reopened. The release and acceptance boundaries are recorded in PR comment [8282503884](https://github.com/NOMORE-M/crypto-ai-trader/pull/359#issuecomment-8282503884).
-- Existing branch: `w2/long-only-order-builder-20261225`, a legacy `w2/*` ref now owned by worker-1. Branch head at release: `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`.
-- Current main at release: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`. Compare: 9 ahead / 199 behind; diverged; merge base `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`.
-- No source changes, sync or validation occurred under the release. Worker first syncs main with a normal merge, preserving all nine commits; no force-push or history rewrite. If the narrow fix is superseded or cannot be reconciled within scope, stop and report.
-- Scope: current five PR paths only. Make all non-LONG decisions produce no new order; a valid capped LONG produces BUY. Preserve legacy SHORT enum/reader/persisted OutcomeLabel/SQLite/registry compatibility. No SHORT strategy, forecast, schema change, label reinterpretation or BUY-to-cover path.
-- Acceptance: targeted regressions, Ruff, strict mypy, full pytest and exact-head owner VMware PASS on the final synced SHA. No merge until the same SHA is VMware-passed and PR is mergeable.
-- Safety: paper/synthetic only; no owner-local data/runtime, market-data access, replay/backfill, training, calibration/threshold selection, promotion, testnet or live activity.
+- PR #359 squash-merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to exact owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`.
+- Owner VMware run `20270101T145746Z-85225`: exact main/candidate refs matched; both ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS. Candidate pytest 1,244 passed / 1 skipped; focused application tests 180 passed.
+- Published report commit: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
+- Issue #345 CLOSED / COMPLETED; task branch deleted.
 
-## Remaining backlog
+## Active worker assignment: LABEL-335
 
-- #335 / PR #335 remains DEFERRED / OPEN / UNMERGED and is untouched; no branch sync, validation, merge or closure absent separate owner reprioritisation.
-- #94 remains OPEN / NOT ACCEPTED; #347 has zero admitted exact historical ordinary-crypto Q_t rows. EWT/Fano PROVISIONAL; arbitrary dependence and unsupported cohorts NOT_EVALUABLE; B=0.1/day frozen. No market-performance claims.
-- PR #523 remains CLOSED / RETIRED / UNMERGED with its branch preserved. No workflow exception or cherry-pick.
-- No new product phase or repository-organisation pass is released. The current worker task is limited to #359; only after its final disposition should the research lead reassess the queue.
+- Owner instructed continuation after worker-1 completed LONGONLY-359. The next serial queue item, LABEL-335, is now ACTIVE; the previous deferral is superseded by the owner's continuation. Release note: [PR #335 comment 8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
+- Existing PR #335 and branch `w2/c8-learning-labels-extraction-20261224` are reused; no duplicate.
+- Current main: `118e5d1da8040a738d871269697becbf2666c73c`. Existing branch head: `06d2489000532b677e3f8c803d298bd9d4ebfc3f`. Compare: 14 ahead / 225 behind; merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
+- Main lacks `src/crypto_trader/learning_labels.py`; `OutcomeLabel` and historical labeling logic remain in `learning_application.py`, so task still needed.
+- No source change or sync has been performed under the new release. First step is a normal main-into-branch merge preserving all 14 existing commits; no force-push, rebase rewrite or cherry-pick. Reuse the existing PR and its seven-path scope.
+- Characterize existing outputs before extraction. Move historical label records, validation, diagnostics and LONG exit simulation to `learning_labels.py`; re-export legacy/public symbols. Preserve surge fingerprint, next-open entry, adverse-first stop ordering, excursions, persisted historical rows and legacy direction reads. No semantic changes to labels/features/models/schema/calibration/trading.
+- Acceptance: deterministic characterization/compatibility tests, changed-path Ruff, strict mypy, full pytest, diff/scope review and exact-head VMware no-merge PASS on the same final SHA. The old branch's Ruff I001/F401 and VMware FAIL are historical failures, not PASS evidence. No merge before all exact-head gates pass and GitHub reports mergeable.
+- Safety: no owner data/runtime, market-data read, quote capture, replay/backfill, training, calibration/threshold fitting, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; #347 still admits zero exact historical ordinary-crypto Q_t rows. Keep paper-only, training-disabled and live-disabled safeguards.
 
-## Research-lead task — AI-TEAM-006
+## Research-lead task — AI-TEAM-007
 
-Monitor the worker's current-main sync, exact diff, validation evidence, PR mergeability and linked-issue closeout. Keep #335 deferred and maintain existing data/trading safety gates. Do not create parallel implementation work.
+Monitor the normal main sync, seven-path scope, characterization and legacy compatibility, exact-head tests/VMware evidence, and final PR/issue reconciliation. Keep all data/trading gates and #335's narrow semantics scope intact. Do not create a parallel task or repository-organisation phase.
 
 
 ---
