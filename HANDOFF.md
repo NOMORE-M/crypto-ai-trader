@@ -5,8 +5,9 @@
 - **Task branch:** `w2/long-only-order-builder-20261225` (legacy prefix; under the current roster this branch belongs to worker-1, not a second worker).
 - **Main:** `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
 - **Code-sync merge commit:** `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; normal two-parent merge with first parent `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` and second parent pinned main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
-- **Current PR head:** `351f869aff382a5f3d542b404a9586482e726413` after two coordination-only clarifications in the authorized W2 page.
-- **Compare:** 12 ahead / 0 behind; merge base is pinned main.
+- **Checkpoint commits:** coordination-only W2 page clarifications advanced the code-sync merge to `351f869aff382a5f3d542b404a9586482e726413`; the later test-fixture timestamp correction is the current PR head `e0ff2518725a91230ab77d4970cd70100075fd02`.
+- **Compare:** 13 ahead / 0 behind; merge base is pinned main.
+- **Focused test finding:** run at previous head `351f869aff382a5f3d542b404a9586482e726413` produced 179 passed / 1 failed; the new regression omitted required keyword-only `order_submitted_at` on two builder calls. Both calls were fixed in current head; the application module must be rerun before VM validation.
 - **Sync verification:** exact five authorized PR paths only; `git diff --check` passed; local worktree clean; remote task ref verified at `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; remote main remained `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`. No force-push or history rewrite.
 - **Current evidence:** PR #359 is open, unmerged and GitHub reports mergeable. Post-sync focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware no-merge validation remain NOT RUN / pending. No post-sync validation PASS is claimed.
 - **Next action:** inspect and validate the synchronized source/test head. Do not use `scripts/owner_quality_validation.sh`; it is hard-coded to retired PR #521. Use the exact-ref `scripts/vm_test.sh --no-merge` workflow and separately publish the test result with the supported worker report process.
