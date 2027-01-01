@@ -184,3 +184,12 @@ Next queued item remains DOCS-327 / PR #327. Activation requires PR #523 final d
 - Owner command: `bash scripts/vm_test.sh --no-merge main worker/qt-scorecard-ledger-stage2`.
 
 **Next assignment:** none active. Worker-1 is IDLE pending research-lead backlog closeout; do not activate a successor. #523 remains research-lead-owned and blocked; #335 and #359 remain deferred.
+
+
+## Active task — VM-RESULTS-WORKER-BRANCH / issue #525 — 1 Jan 2027
+
+Research lead released #525 as the sole worker-1 implementation task in comment [8274228776](https://github.com/NOMORE-M/crypto-ai-trader/issues/525#issuecomment-8274228776). Main was verified at `63bc07f8d3bc6bfc751b187ee77241b8a910c852`; task branch `worker/vm-results-worker-branch-reporting` was created from that exact SHA.
+
+Scope: add explicit `worker/*` to `scripts/publish_vm_results.sh` while preserving `main|w1/*|w2/*|RUN_NOT_STARTED`; extend `scripts/test_publish_vm_results.sh` for passing/failing worker records, exact SHA/stage retention and unknown-namespace exclusion; add one <=10-line change record. Preserve append-only W1-only publication, W2 byte identity, report-only two-file tree, bounded retry, redaction, independent exit codes. No workflows, shared queue, historical report rewrites, #523 takeover, #335/#359 activation, product/market/training/holdout/live work.
+
+The current source allowlist excludes `worker/*`; the harness covers only legacy `w1/*` and `w2/*`. Acceptance requires a failing regression before the publisher fix, then shell syntax/harness and changed-path checks, exact-head owner VMware validation and a pinned merge. This assistant session has no repository checkout shell, so the required local `tools/ai-team.sh whoami` resolver and local test reproduction are not executable here; control-plane role/task and refs were refreshed directly from the live GitHub branches. Do not claim tests passed until run output exists.
