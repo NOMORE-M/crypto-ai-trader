@@ -786,6 +786,23 @@ def test_paired_trials_require_exact_population_fingerprint_and_h_tau_cells() ->
         )
 
 
+def test_trial_outcome_evidence_origin_is_explicit_and_validated() -> None:
+    with pytest.raises(TrialLedgerError, match="Unknown trial outcome evidence origin"):
+        TrialOutcome(
+            "trial-001",
+            "COMPLETED",
+            OUTCOME_AT,
+            "invalid origin fixture",
+            evidence_origin="UNVERIFIED",  # type: ignore[arg-type]
+        )
+    assert TrialOutcome(
+        "trial-001",
+        "COMPLETED",
+        OUTCOME_AT,
+        "unknown origin remains explicit",
+    ).evidence_origin == "UNKNOWN"
+
+
 def test_complete_ledger_fingerprint_is_stable_and_tracks_immutable_state() -> None:
     registration = _registration()
     ledger = _register_all(registration)
