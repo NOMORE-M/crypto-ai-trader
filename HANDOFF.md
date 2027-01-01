@@ -15,13 +15,13 @@ Refresh live GitHub refs before any further write. This is the current resume po
 - Published report commit: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
 - Issue #345 CLOSED / COMPLETED; task branch deleted.
 
-## Active worker assignment: LABEL-335
+## Active worker assignment: LABEL-335 (main synchronized; validation pending)
 
 - Owner instructed continuation after worker-1 completed LONGONLY-359. The next serial queue item, LABEL-335, is now ACTIVE; the previous deferral is superseded by the owner's continuation. Release note: [PR #335 comment 8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
 - Existing PR #335 and branch `w2/c8-learning-labels-extraction-20261224` are reused; no duplicate.
-- Current main: `118e5d1da8040a738d871269697becbf2666c73c`. Existing branch head: `06d2489000532b677e3f8c803d298bd9d4ebfc3f`. Compare: 14 ahead / 225 behind; merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
+- Current main: `118e5d1da8040a738d871269697becbf2666c73c`. Existing branch head: `b66d573a6a3c3d590dcd931c54f2e538046bc26f`. Compare: 15 ahead / 0 behind; merge base is current main `118e5d1da8040a738d871269697becbf2666c73c`.
 - Main lacks `src/crypto_trader/learning_labels.py`; `OutcomeLabel` and historical labeling logic remain in `learning_application.py`, so task still needed.
-- No source change or sync has been performed under the new release. First step is a normal main-into-branch merge preserving all 14 existing commits; no force-push, rebase rewrite or cherry-pick. Reuse the existing PR and its seven-path scope.
+- Normal two-parent main synchronization completed in merge commit `b66d573a6a3c3d590dcd931c54f2e538046bc26f`, with original task head as first parent and pinned main as second parent. GitHub reports mergeable=true; this does not constitute validation or merge approval. Reuse the existing PR and its seven-path scope.
 - Characterize existing outputs before extraction. Move historical label records, validation, diagnostics and LONG exit simulation to `learning_labels.py`; re-export legacy/public symbols. Preserve surge fingerprint, next-open entry, adverse-first stop ordering, excursions, persisted historical rows and legacy direction reads. No semantic changes to labels/features/models/schema/calibration/trading.
 - Acceptance: deterministic characterization/compatibility tests, changed-path Ruff, strict mypy, full pytest, diff/scope review and exact-head VMware no-merge PASS on the same final SHA. The old branch's Ruff I001/F401 and VMware FAIL are historical failures, not PASS evidence. No merge before all exact-head gates pass and GitHub reports mergeable.
 - Safety: no owner data/runtime, market-data read, quote capture, replay/backfill, training, calibration/threshold fitting, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; #347 still admits zero exact historical ordinary-crypto Q_t rows. Keep paper-only, training-disabled and live-disabled safeguards.
