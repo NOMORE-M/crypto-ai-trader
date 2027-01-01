@@ -12,7 +12,7 @@ A successful early warning and a successful executable entry are different outco
 
 This scorecard is a pure reporting/selection utility over already-resolved evidence. It does not build labels, inspect candles, produce forecasts, train or calibrate a model, collect quotes, simulate fills, access an owner store, or integrate into production inference/decision/execution.
 
-Stage 1 uses synthetic fixtures only. No outcome-bearing market rows, candidate rankings, threshold comparisons, validation inspection or model/feature decisions are authorised. Stage 2 remains blocked until W2 #484's immutable trial ledger and validation firewall are merged and integrated.
+Stage 1 delivered the research-only metric contract and synthetic arithmetic regressions. Stage 2 integrates its provenance gate with the now-merged #484 immutable trial ledger. Both stages remain synthetic/interface-only: no outcome-bearing market rows, empirical candidate rankings, threshold comparisons, validation inspection or model/feature decisions are authorised.
 
 ## 2. Authoritative input contracts
 
