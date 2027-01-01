@@ -211,8 +211,10 @@ source data and returned ledger state are not stored by this package.
 `docs/research/20261228-w2-q-t-trial-ledger.json` contains 21 issue-linked
 specifications: four historical protocol imports (#479, #482, #494, #495), 16
 queued candidate/method hypotheses, and one closed NOT_PLANNED specification-only
-record (#516). The queued entries include W1-owned
-issues for index completeness only; W2 does not edit W1 source or tests.
+record (#516). The registry preserves the legacy W1/W2 issue lanes as
+historical specification metadata. Current implementation ownership and serial
+task assignment are defined by the live `ai/team` control plane; worker-1 is
+the sole implementation worker.
 
 W2's queued hypotheses include causal support/resistance and structure (#462),
 median/weighted relative taker-flow and range expansion alternatives (#470),
