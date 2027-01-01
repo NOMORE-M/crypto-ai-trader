@@ -1,35 +1,21 @@
-# Current status — STANDBY (2 January 2027)
+# Current active task — LABEL-335 (1 January 2027)
 
-**No active assignment.** LONGONLY-359 is DONE; wait for research-lead backlog direction before starting another task.
+**Status: ACTIVE / owner continuation release.** PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) and its existing branch are the next serial implementation assignment following completion of LONGONLY-359. Owner release: [PR comment 8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
 
-## Completed task — LONGONLY-359 / PR #359 / issue #345
+- **Branch:** `w2/c8-learning-labels-extraction-20261224` (legacy name; the sole worker-1 now owns this `w2/*` branch).
+- **Current main:** `118e5d1da8040a738d871269697becbf2666c73c`.
+- **Existing PR branch head:** `06d2489000532b677e3f8c803d298bd9d4ebfc3f`.
+- **Compare:** 14 ahead / 225 behind; diverged. Merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
+- **Current repository evidence:** `src/crypto_trader/learning_labels.py` is absent from main; `OutcomeLabel` and label implementation remain in `learning_application.py`. The extraction is still outstanding.
+- **First action:** fetch current origin/main and merge it normally into this existing branch. Preserve all 14 task commits. No force-push, rewrite or cherry-pick. Review merge conflicts and the full seven-path diff before changing code; stop on any label-semantics conflict or scope expansion.
+- **Scope:** preserve the existing PR and seven paths only. Characterize current results, move label records/validation/diagnostics and LONG exit simulation into `learning_labels.py`, and retain public/legacy exports from `learning_application.py`.
+- **Compatibility:** preserve surge fingerprint, next-open entry, adverse-first stop order, excursions, direction parsing, historical OutcomeLabel semantics and persisted rows. No label/model/feature/schema/calibration/strategy changes.
+- **Acceptance:** deterministic characterization and compatibility tests, changed-path Ruff, strict mypy, full pytest, diff/scope review and exact-head owner VMware no-merge PASS on the same final SHA. The old branch's F401/I001 and VMware FAIL are historical, not acceptance evidence. Do not merge before the final synced head is clean, VMware PASS and mergeable.
+- **Safety:** no owner data/runtime, market data, quote capture, replay/backfill, training, promotion, testnet or live trading.
 
-**Merged and closed.** PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) was squash-merged, pinned to tested candidate head `e0ff2518725a91230ab77d4970cd70100075fd02`. Merge commit and verified current main: `118e5d1da8040a738d871269697becbf2666c73c`. Issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) is CLOSED / COMPLETED. GitHub automatically deleted the completed source branch `w2/long-only-order-builder-20261225`.
+## Last completed task — LONGONLY-359
 
-### Exact-head validation
-
-Owner run `20270101T145746Z-85225`, invoked on 1 January 2027 at 14:57:46 UTC:
-- Baseline main: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; expected/actual matched.
-- Candidate: `e0ff2518725a91230ab77d4970cd70100075fd02`; expected/actual matched.
-- Both: `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`, `ALL_BRANCHES=PASS`.
-- Main full pytest: 1,242 passed / 1 skipped.
-- Candidate full pytest: 1,244 passed / 1 skipped.
-- Focused `tests/test_learning_application.py`: 180 passed.
-- Candidate changed-path Ruff, strict mypy, diff check, shell syntax, fail-closed runner harness and publisher harness: PASS.
-- Remote refs were rechecked after the run and remained pinned.
-- Worker-1 report publication commit: [c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9](https://github.com/NOMORE-M/crypto-ai-trader/commit/c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9), including main and candidate records in `VM Results W1.txt`.
-
-### Delivered behaviour and boundaries
-
-- `_build_market_order()` rejects every non-LONG decision.
-- Only LONG decisions carrying `maximum_entry_unit_cost` create BUY orders using ask-side reference price and preserve the cap.
-- Legacy `TradeDirection.SHORT` parsing, retrospective `OutcomeLabel.direction`, SQLite direction text/schema and historical diagnostics remain intact.
-- Regression coverage: capped LONG BUY, legacy SHORT rejection with `supports_short=True`, NO_TRADE rejection, enum parsing, and persisted historical `"short"` direction diagnostics.
-- Exactly the five authorised PR paths changed. No owner data/runtime, market-data access, replay/backfill, training, calibration/threshold fitting, promotion, testnet or live activity. #335 remains deferred; #94 remains OPEN / NOT ACCEPTED.
-
-## Last completed task — #525 / PR #526
-
-PR #526 was squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 is closed/completed and the source branch was deleted. Exact owner VMware run `20270101T062537Z-69696` passed main and candidate with 1,242 pytest passed / 1 skipped on each, ALL_STAGES=PASS, zero failures and ALL_BRANCHES=PASS. Worker report publication commit: `efbd20fd70477e16fcca433c3797f8fb2c0a65d6`.
+PR #359 was squash-merged at `118e5d1da8040a738d871269697becbf2666c73c`, pinned to tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`. Issue #345 is closed/completed. Exact owner VMware run `20270101T145746Z-85225` passed on main and candidate with zero failures; candidate full pytest 1,244 passed / 1 skipped and focused application tests 180 passed. Published worker report commit: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
 
 
 ---
