@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | LONGONLY-359: remove residual SHORT order construction from the LONG-only Spot app | `w2/long-only-order-builder-20261225` (legacy ref) | #359 / #345 | ACTIVE — owner reprioritised 1 Jan 2027; worker-1 is the only implementation worker. Branch 9 ahead / 199 behind; normal main sync required before changes/validation |
-| Research lead | AI-TEAM-006: monitor LONGONLY-359 delivery and maintain backlog boundaries | `ai/team` | #359 / #345 | ACTIVE — AI-TEAM-004 DONE after owner-authorised worker-profile reconciliation; only worker-1 is an implementation worker |
+| Sole implementation worker | LABEL-335: behavior-preserving extraction of historical outcome labelling | `w2/c8-learning-labels-extraction-20261224` (legacy ref) | #335 | ACTIVE — owner continuation after #359 completion released next serial task; current main `118e5d1…`, branch `06d2489…`, 14 ahead / 225 behind; normal main sync required; preserve legacy labels and imports |
+| Research lead | AI-TEAM-007: monitor LABEL-335 integration and preserve compatibility/safety boundaries | `ai/team` | #335 | ACTIVE — LONGONLY-359 is DONE; LABEL-335 released to the sole worker-1; no parallel task or data access |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -23,7 +23,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 6 | Review old agent/workflow documentation; retire #327 if fully superseded by current canonical instructions | `docs/agents-research-lead-worker-assignments-20261223` | #327 | RETIRED / SUPERSEDED — current main `AGENTS.md` §§0–17 and `ai/team` control plane are canonical; old Section 19 two-worker/queue model is stale. PR closed unmerged on 1 Jan 2027 by research-lead comment `8273024035`; source branch and history preserved. Section 18 signal-to-fill material was not merged and would require a separate product-contract task if needed |
 | 7 | Implement #487 Stage 2: bind scorecard selection provenance to the immutable #484 trial ledger and six frozen split manifests; no market selection | `worker/qt-scorecard-ledger-stage2` | #487 / PR #524 | DONE — PR #524 squash-merged at `63bc07f8d3bc6bfc751b187ee77241b8a910c852`, issue #487 closed/completed; exact-current-head VMware run `20270101T052922Z-60801` passed main and candidate (`ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); candidate-report omission remains documented and is the bounded follow-up in #525 |
 | 8 | VM-RESULTS-WORKER-BRANCH — add `worker/*` branch evidence to the owner-run report publisher with fail-closed regression coverage | `worker/vm-results-worker-branch-reporting` | #525 / PR #526 | DONE — PR #526 squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 CLOSED / COMPLETED; exact-head owner VMware run `20270101T062537Z-69696` passed both main and candidate (1,242 pytest passed / 1 skipped each, `ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); published report commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes worker branch evidence; W2 report blob unchanged; task branch deleted |
-| 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | ACTIVE — released to worker-1 by owner reprioritisation; main `d3f1f286…`, branch `db403aec…`, 9 ahead / 199 behind; sync normally and exact-head VMware PASS required |
+| 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | DONE — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`; run `20270101T145746Z-85225`: both refs ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS; candidate 1,244 passed / 1 skipped; #345 completed; source branch deleted |
+| 10 | Behavior-preserving extraction of historical outcome labels into `learning_labels.py`; preserve legacy imports and persisted semantics | `w2/c8-learning-labels-extraction-20261224` | #335 | ACTIVE — owner continuation released this next serial task; main `118e5d1da8040a738d871269697becbf2666c73c`, branch `06d2489000532b677e3f8c803d298bd9d4ebfc3f`, 14 ahead / 225 behind; normal main merge first; exact-head VMware PASS required |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -41,7 +42,6 @@ These are issue-level follow-ups, not permission to create duplicate PRs. Attach
 
 | Task | Branch | PR / issue | Rule |
 |---|---|---|---|
-| Historical outcome-label extraction | `w2/c8-learning-labels-extraction-20261224` | #335 | P2 DEFERRED; preserve label and legacy-read semantics; no work until explicit reprioritisation |
 
 ## PR and issue grouping — prevent orphan follow-ups
 
@@ -163,3 +163,16 @@ This block supersedes earlier entries that show #523 as active or not merge-read
 - **#335 remains DEFERRED / OPEN / UNMERGED** and is untouched. No second implementation task or parallel worker branch is active.
 - #94 remains OPEN / NOT ACCEPTED; all owner-data/runtime, market-data/replay/backfill, training, calibration/threshold fitting, promotion, testnet and live safeguards remain unchanged.
 - Post-queue repository reorganisation remains deferred until all active, queued, deferred and parked items are DONE or explicitly retired.
+
+
+## 1 Jan 2027 — LONGONLY-359 completion and LABEL-335 activation
+
+- **LONGONLY-359 / PR #359 / #345: DONE.** PR #359 squash-merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to exact owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`. Owner run `20270101T145746Z-85225`: main and candidate exact refs matched; both ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS; main pytest 1,242 passed / 1 skipped; candidate 1,244 passed / 1 skipped; focused application tests 180 passed. W1 report commit `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`. Issue #345 CLOSED / COMPLETED; source branch deleted.
+- **LABEL-335: ACTIVE** for worker-1. The owner's instruction to continue after the completed task is treated as explicit reprioritisation of the next serial queue item; this supersedes the old deferral. Release comment [8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
+- Reuse existing PR #335 and `w2/c8-learning-labels-extraction-20261224`; do not create a duplicate branch or PR. Live main at activation `118e5d1da8040a738d871269697becbf2666c73c`; branch head `06d2489000532b677e3f8c803d298bd9d4ebfc3f`; compare 14 ahead / 225 behind, diverged; merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
+- Main does not contain `learning_labels.py`; `OutcomeLabel` and historical labeling logic remain in `learning_application.py`. The extraction remains outstanding.
+- First implementation step is a normal merge of current main into the existing branch, preserving all 14 task commits. No force-push, history rewrite or cherry-pick. Inspect all changes and keep to the existing seven PR paths. If conflicts threaten label semantics or scope, stop and report.
+- Preserve the characterization-first, behavior-identical extraction; public/legacy imports; surge fingerprint, next-open entry, adverse-first stops, excursions and persisted historical records. No label/model/feature/schema semantics changes.
+- Exact-head acceptance requires tests, Ruff, strict mypy, full pytest and owner VMware no-merge PASS on the same final SHA. Previous head Ruff I001/F401 and VMware FAIL are historical failures, not acceptance evidence.
+- Keep all data/trading gates unchanged. No owner data, market data, quote capture, replay/backfill, training, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; #347 still has zero admitted exact historical ordinary-crypto Q_t rows.
+- Reviewer remains optional and read-only. There is only one implementation worker and one active implementation branch.
