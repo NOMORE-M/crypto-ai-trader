@@ -27,6 +27,7 @@ from scripts.qt_actionability_scorecard import (
     SelectionStatus,
     TrialSplitProvenance,
     UncertaintyStatus,
+    bind_candidate_frontier_to_trial,
     build_candidate_quality_frontier,
     dominates_quality_frontier,
     identify_paired_minimum_lead_cohort,
@@ -36,6 +37,18 @@ from scripts.qt_actionability_scorecard import (
 )
 
 from crypto_trader.q_t_labels import QTOutcomeState
+from crypto_trader.q_t_trial_ledger import (
+    TRIAL_PARTITIONS,
+    HoldoutAccess,
+    TrialLedger,
+    TrialLedgerError,
+    TrialOutcome,
+    TrialPartition,
+    TrialRegistration,
+    record_trial_outcome,
+    register_trial,
+    registration_fingerprint,
+)
 from crypto_trader.q_t_onset_observability import (
     QTOnsetEpisode,
     QTOnsetExecutionStatus,
@@ -48,6 +61,11 @@ BASE_DAY = date(2026, 3, 16)
 COMPLETE_DAYS = tuple(BASE_DAY + timedelta(days=index) for index in range(70))
 POPULATION = "synthetic-shared-physical-q-population-v1"
 EQ_LOWER_THIRD = Decimal(1) / Decimal(3)
+TRIAL_PREREGISTERED_AT = datetime(2026, 1, 1, tzinfo=UTC)
+TRIAL_OUTCOME_AT = datetime(2026, 12, 28, 1, tzinfo=UTC)
+TRIAL_PARTITION_DAYS = tuple(
+    date(2026, 1, 5) + timedelta(days=7 * index) for index in range(6)
+)
 
 
 def _family_evidence(
@@ -327,6 +345,81 @@ def _intent_evidence(
         )
     return tuple(records)
 
+def _scorecard_trial_partitions(
+    *,
+    row_suffix: str = "shared",
+    manifest_suffix: str = "shared",
+) -> tuple[TrialPartition, ...]:
+    partitions: list[TrialPartition] = []
+    for index, name in enumerate(TRIAL_PARTITIONS):
+        day = TRIAL_PARTITION_DAYS[index]
+        start = datetime.combine(day, time.min, tzinfo=UTC)
+        partitions.append(
+            TrialPartition(
+                name=name,  # type: ignore[arg-type]
+                manifest_id=f"scorecard-{manifest_suffix}-{name}",
+                row_ids=(f"scorecard-{name}-row-{row_suffix}",),
+                episode_ids=(f"scorecard-{name}-episode-{row_suffix}",),
+                utc_days=(day,),
+                iso_weeks=((day.isocalendar().year, day.isocalendar().week),),
+                start_at=start,
+                end_at=start + timedelta(hours=12),
+                point_in_time_input_fingerprint=f"scorecard-input-{name}-{row_suffix}",
+            )
+        )
+    return tuple(partitions)
+
+
+def _scorecard_trial_registration(
+    candidate_id: str,
+    *,
+    trial_id: str | None = None,
+    **overrides: object,
+) -> TrialRegistration:
+    values: dict[str, object] = {
+        "study_id": "synthetic-scorecard-ledger-v1",
+        "trial_id": trial_id or f"trial-{candidate_id}",
+        "issue_number": 487,
+        "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/487",
+        "owner_lane": "W1",
+        "candidate_id": candidate_id,
+        "parameterisation_id": f"{candidate_id}-v1",
+        "trial_kind": "ABLATION",
+        "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+        "preregistered_at": TRIAL_PREREGISTERED_AT,
+        "candidate_formula_version": "synthetic-scorecard-v1",
+        "model_form": "synthetic-four-state-model",
+        "feature_set": ("synthetic-scorecard-fixture",),
+        "horizon_tau_scope": "exact-1h-fixed-45m",
+        "horizon_tau_cells": (("1h", "fixed_45m"),),
+        "event_population_id": "synthetic-eligible-physical-q-population-v1",
+        "event_population_fingerprint": POPULATION,
+        "label_version": "synthetic-q-t-label-v1",
+        "label_config_fingerprint": "synthetic-label-contract-sha256",
+        "primary_metric": "family-budget-then-warning-and-actionability",
+        "false_alert_budget_per_day": Decimal("0.1"),
+        "false_alert_unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day",
+        "comparator_ids": ("synthetic-baseline",),
+        "intended_subgroups": ("synthetic-horizon", "synthetic-tau"),
+        "expected_direction": "preserve-warning-recall-and-improve-actionability",
+        "falsification_conditions": ("synthetic-contract-regression",),
+        "selection_rule": "mission-constrained-warning-recall-noninferiority-v1",
+        "entry_gate": "frozen-eq-and-all-in-buy-cap",
+        "model_artifact_id": None,
+        "model_version": None,
+        "training_data_cutoff": None,
+        "feature_transform_fingerprint": "synthetic-feature-transform-sha256",
+        "calibration_method": "none",
+        "class_support_policy_id": "synthetic-support-contract-v1",
+        "report_template_id": "q-t-trial-scorecard-v1",
+        "calibrator_artifact_id": None,
+        "partitions": _scorecard_trial_partitions(),
+        "dependence_group_id": "synthetic-shared-q-episode-family-v1",
+    }
+    values.update(overrides)
+    return TrialRegistration(**values)  # type: ignore[arg-type]
+
+
 def _frontier(
     candidate_id: str,
     *,
@@ -379,7 +472,7 @@ def _frontier(
         for item in complete_events
         if intent_by_episode[item.q_episode_id].intent_is_valid
     )
-    return build_candidate_quality_frontier(
+    frontier = build_candidate_quality_frontier(
         candidate_id=candidate_id,
         population_fingerprint=POPULATION,
         onset_report=report,
@@ -389,22 +482,49 @@ def _frontier(
         complete_fill_intent_evidence=intent_evidence,
         after_cost_outcomes=after_cost,
     )
+    registration = _scorecard_trial_registration(candidate_id)
+    return bind_candidate_frontier_to_trial(
+        frontier,
+        TrialLedger(study_id=registration.study_id, registrations=(registration,)),
+        registration.trial_id,
+    )
 
 
-def _provenance(*candidate_ids: str) -> TrialSplitProvenance:
+def _provenance(
+    *candidate_ids: str,
+    dispositions: dict[str, str] | None = None,
+    registration_overrides: dict[str, dict[str, object]] | None = None,
+    omitted_outcomes: frozenset[str] = frozenset(),
+    ledger_overrides: dict[str, object] | None = None,
+) -> TrialSplitProvenance:
+    ledger = TrialLedger()
+    registrations = []
+    for candidate_id in candidate_ids:
+        overrides = (registration_overrides or {}).get(candidate_id, {})
+        registration = _scorecard_trial_registration(candidate_id, **overrides)
+        registrations.append(registration)
+        ledger = register_trial(ledger, registration)
+    for index, registration in enumerate(registrations):
+        if registration.candidate_id in omitted_outcomes:
+            continue
+        disposition = (dispositions or {}).get(registration.candidate_id, "COMPLETED")
+        ledger = record_trial_outcome(
+            ledger,
+            TrialOutcome(
+                trial_id=registration.trial_id,
+                disposition=disposition,  # type: ignore[arg-type]
+                recorded_at=TRIAL_OUTCOME_AT + timedelta(seconds=index),
+                summary="Synthetic ledger fixture only; not market evidence.",
+                evidence_ref=f"synthetic-result-{registration.trial_id}",
+                result_manifest_id=f"synthetic-result-manifest-{registration.trial_id}",
+                metric_summary_fingerprint=f"synthetic-metric-fingerprint-{registration.trial_id}",
+            ),
+        )
+    if ledger_overrides:
+        ledger = replace(ledger, **ledger_overrides)
     return TrialSplitProvenance(
-        verification_status="VERIFIED",
-        evidence_origin="SYNTHETIC_FIXTURE",
-        trial_ledger_manifest_id="synthetic-trial-ledger-v1",
-        partition_manifest_id="synthetic-three-way-split-v1",
-        selection_partition="threshold_fit",
-        population_fingerprint=POPULATION,
-        candidate_trial_ids=tuple(
-            (candidate_id, f"trial-{candidate_id}") for candidate_id in candidate_ids
-        ),
+        ledger=ledger,
         frozen_baseline_candidate_id=candidate_ids[0],
-        validation_audit_state="UNOPENED",
-        temporal_test_state="SEALED",
     )
 
 
