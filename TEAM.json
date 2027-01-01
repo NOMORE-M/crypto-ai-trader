@@ -69,5 +69,5 @@
     "BLOCKED",
     "DONE"
   ],
-  "note": "There is exactly one implementation worker and one implementation-worker identity branch: ai/member/worker-1. Legacy w1/* and w2/* task refs both resolve to worker-1 and are worked strictly sequentially. Former worker-2 is retired; its remote identity ref is slated for deletion, and its audit record is preserved in archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md. Role identities are project assignments inferred from Git refs, not cryptographic model/session authentication."
+  "note": "There is exactly one implementation worker and one implementation-worker identity branch: ai/member/worker-1. Legacy w1/* and w2/* task refs both resolve to worker-1 and are worked strictly sequentially. Former worker-2 is retired; its ai/member/worker-2 remote identity ref was deleted by the owner on 2027-01-01 and independently verified absent. The retirement audit is preserved in archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md; no legacy w2/* task branches were deleted. Role identities are project assignments inferred from Git refs, not cryptographic model/session authentication."
 }
