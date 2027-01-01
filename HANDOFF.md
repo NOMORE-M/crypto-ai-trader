@@ -4,10 +4,11 @@
 
 - **Task branch:** `w2/long-only-order-builder-20261225` (legacy prefix; under the current roster this branch belongs to worker-1, not a second worker).
 - **Main:** `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
-- **PR head:** `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`.
-- **Compare:** 9 ahead / 199 behind; diverged. Merge base: `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`.
-- **Current evidence:** the task branch has not yet been synced or changed under this release. Prior hosted checks are not owner VMware evidence; there is no exact-head VMware PASS for the current PR head.
-- **First action:** fetch current origin/main and merge it normally into the task branch. Preserve all nine task commits; no force-push, rebase rewrite or branch deletion. Re-inspect the full diff after sync. If the deletion is already achieved on main or cannot be reconciled within scope, stop and report the exact paths/conflicts/diagnostics.
+- **Synchronized PR head:** `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; normal two-parent merge commit with first parent `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` and second parent pinned main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
+- **Compare:** 10 ahead / 0 behind; merge base is pinned main.
+- **Sync verification:** exact five authorized PR paths only; `git diff --check` passed; local worktree clean; remote task ref verified at `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; remote main remained `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`. No force-push or history rewrite.
+- **Current evidence:** PR #359 is open, unmerged and GitHub reports mergeable. Post-sync focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware no-merge validation remain NOT RUN / pending. No post-sync validation PASS is claimed.
+- **Next action:** inspect and validate the synchronized source/test head. Do not use `scripts/owner_quality_validation.sh`; it is hard-coded to retired PR #521. Use the exact-ref `scripts/vm_test.sh --no-merge` workflow and separately publish the test result with the supported worker report process.
 - **Scope:** keep the current five paths only. Make the order builder fail closed for every non-LONG decision; only a valid LONG decision carrying `maximum_entry_unit_cost` can create a BUY.
 - **Compatibility:** retain `TradeDirection.SHORT` parsing and historic `OutcomeLabel.direction`, persisted decision text, SQLite/registry rows and diagnostics. No schema/migration or label semantics changes; no SHORT strategy, direction forecast or BUY-to-cover path. Preserve the explicit tests for legacy SHORT with `supports_short=True`, NO_TRADE and valid capped LONG.
 - **Acceptance:** targeted tests, Ruff, strict mypy, full pytest and owner VMware no-merge validation all against the same final synced SHA. Merge only after that SHA has VMware PASS and GitHub reports the PR mergeable.
