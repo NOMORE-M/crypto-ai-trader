@@ -1403,7 +1403,9 @@ def _validate_complete_trial_partitions(registration: TrialRegistration) -> None
             or partition.start_at is None
             or partition.end_at is None
         ):
-            raise SelectionBlocked("each_partition_requires_rows_episodes_days_weeks_window_and_input_fingerprint")
+            raise SelectionBlocked(
+                "each_partition_requires_rows_episodes_days_weeks_window_and_input_fingerprint"
+            )
         if partition.start_at.tzinfo is None or partition.end_at.tzinfo is None:
             raise SelectionBlocked("partition_windows_must_be_timezone_aware")
         if partition.start_at >= partition.end_at or (
@@ -1440,7 +1442,9 @@ def _validate_selection_provenance(
     if ledger.validation_state != "SEALED" or ledger.validation_accesses:
         raise SelectionBlocked("validation_audit_must_remain_sealed_and_unopened_during_selection")
     if ledger.holdout_accesses:
-        raise SelectionBlocked("temporal_and_unseen_instrument_tests_must_remain_sealed_without_access_records")
+        raise SelectionBlocked(
+            "temporal_and_unseen_instrument_tests_must_remain_sealed_without_access_records"
+        )
 
     registrations = ledger.registrations
     outcomes = ledger.outcomes
@@ -1491,7 +1495,9 @@ def _validate_selection_provenance(
         if outcome.disposition not in {"COMPLETED", "RETAINED"}:
             raise SelectionBlocked("candidate_trial_outcome_must_be_completed_or_retained")
         if outcome.evidence_origin != "SYNTHETIC_FIXTURE":
-            raise SelectionBlocked("market_and_unknown_evidence_are_locked_until_separate_authorisation")
+            raise SelectionBlocked(
+                "market_and_unknown_evidence_are_locked_until_separate_authorisation"
+            )
         if not registration.finalist_eligible:
             raise SelectionBlocked("registered_trial_is_not_finalist_eligible")
         if (
@@ -1508,7 +1514,9 @@ def _validate_selection_provenance(
             or not registration.event_population_fingerprint
             or registration.horizon_tau_cells != ((item.horizon_name, item.tau_id),)
         ):
-            raise SelectionBlocked("registered_population_fingerprint_or_exact_h_tau_scope_mismatch")
+            raise SelectionBlocked(
+                "registered_population_fingerprint_or_exact_h_tau_scope_mismatch"
+            )
         if (
             not item.registration_fingerprint
             or item.registration_fingerprint != registration_fingerprint(registration)
@@ -1539,9 +1547,13 @@ def _validate_selection_provenance(
             getattr(registration, name) != getattr(first_registration, name)
             for name in scalar_fields
         ):
-            raise SelectionBlocked("candidates_must_share_population_label_h_tau_and_selection_contracts")
+            raise SelectionBlocked(
+                "candidates_must_share_population_label_h_tau_and_selection_contracts"
+            )
         if _partition_manifest_signature(registration.partitions) != first_signature:
-            raise SelectionBlocked("candidates_must_share_all_six_exact_partition_manifests_and_input_fingerprints")
+            raise SelectionBlocked(
+                "candidates_must_share_all_six_exact_partition_manifests_and_input_fingerprints"
+            )
 
 
 def _selection_candidates(
