@@ -1,0 +1,8 @@
+- Issue #449: evaluate the next one or two Q_t precursor calculations without changing the frozen v1 or current v2 vectors.
+- Rank relative taker-buy quote pressure versus a twelve-bar median or quote-volume-weighted base; use one baseline variant only.
+- Define feature-candle true-range expansion against the median normalised true range of the preceding twelve base candles as a secondary candidate.
+- Compare quote-turnover and trade-count surprise separately against v1 base-volume surprise; do not append both by default.
+- Distinguish kline taker-flow proxies from OFI, VPIN, spread, depth and order-book event measures; reject unsupported liquidity features.
+- Specify exact windows, units, all-or-missing rules, receipt/availability cutoff, redundancy, leakage and falsification cases.
+- Literature and source review only; no code, data, model, schema, training, calibration, threshold or economic result changed or produced.
+- Exact current-main owner VMware no-merge gate pending; no Python test result claimed for this documentation-only task.

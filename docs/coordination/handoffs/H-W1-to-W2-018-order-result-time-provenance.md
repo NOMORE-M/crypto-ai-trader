@@ -1,0 +1,13 @@
+# W1 → W2 handoff #018 — order timestamp provenance
+
+- W1 issue: #469 paper order lifecycle and reconciliation failure-case coverage.
+- Scope: contract observation only; no W2 source or test files are changed in this handoff.
+- Observed W1 source: foundation.py:660-685 defines OrderResult.updated_at as one required timestamp without a source/provenance discriminator or a separate local response-received timestamp.
+- Binance normalization: exchanges/binance/spot.py:2784-2818 selects updateTime, then transactTime, then local clock fallback for updated_at. The normalized result cannot tell a consumer which source supplied the field.
+- Paper timestamps: trading_execution.py:2784-2810 persists each simulated fill's local filled_at separately from local ticker quote_observed_at; fill-boundary checks require the quote time to be between persisted order creation and local fill time (trading_execution.py:2918-2939).
+- Shared ticker: foundation.py:517-550 exposes MarketTicker.observed_at only; in the current W1 market-data adapter this is local receipt time, not a native venue event time.
+- Why it matters: a consumer cannot safely interpret a Binance venue update/transact timestamp as local receipt time, compute transport latency from it, or compare unlike clocks without knowing the timestamp source. W1 #469 adds a synthetic test proving the parser preserves a venue update timestamp under deliberate local-clock skew, but it does not add missing provenance to the DTO.
+- W2 request: consider a backwards-compatible optional provenance representation on the normalized order result (for example, nullable venue_updated_at, nullable venue_transact_at, an explicit timestamp-source enum, and nullable response_received_at). Preserve legacy updated_at for current callers; do not populate venue fields from local fallback or substitute a local time for absent venue evidence.
+- Compatibility: legacy rows/results with unknown provenance must remain null/UNKNOWN, never be backfilled from the current clock. Local simulated filled_at and quote receive time must remain distinct from venue event/update/transaction times.
+- Existing related handoff: align names and clock semantics with H-W1-to-W2-017's received_at (local receive) versus optional native quote event-time and stable snapshot identity; avoid a competing timestamp vocabulary.
+- Boundary: this is a W2/shared DTO design question. W1 has not changed foundation.py, learning_application.py, or W2-owned serializers/contracts.
