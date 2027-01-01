@@ -37,6 +37,13 @@ from scripts.qt_actionability_scorecard import (
 )
 
 from crypto_trader.q_t_labels import QTOutcomeState
+from crypto_trader.q_t_onset_observability import (
+    QTOnsetEpisode,
+    QTOnsetExecutionStatus,
+    QTOnsetSupportStatus,
+    QTTargetOnsetType,
+    summarize_qt_onset_observability,
+)
 from crypto_trader.q_t_trial_ledger import (
     TRIAL_PARTITIONS,
     HoldoutAccess,
@@ -49,13 +56,6 @@ from crypto_trader.q_t_trial_ledger import (
     record_trial_outcome,
     register_trial,
     registration_fingerprint,
-)
-from crypto_trader.q_t_onset_observability import (
-    QTOnsetEpisode,
-    QTOnsetExecutionStatus,
-    QTOnsetSupportStatus,
-    QTTargetOnsetType,
-    summarize_qt_onset_observability,
 )
 
 BASE_DAY = date(2026, 3, 16)
@@ -503,7 +503,7 @@ def _provenance(
     ledger_overrides: dict[str, object] | None = None,
 ) -> TrialSplitProvenance:
     ledger = TrialLedger()
-    registrations = []
+    registrations: list[TrialRegistration] = []
     for candidate_id in candidate_ids:
         overrides = (registration_overrides or {}).get(candidate_id, {})
         registration = _scorecard_trial_registration(candidate_id, **overrides)
@@ -1187,7 +1187,10 @@ def test_selection_rejects_missing_outcome_and_wrong_issue_or_owner() -> None:
         select_mission_constrained_candidate((candidate,), provenance=missing)
 
     for overrides in (
-        {"issue_number": 486},
+        {
+            "issue_number": 486,
+            "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/486",
+        },
         {"owner_lane": "W2"},
     ):
         provenance = _provenance(
