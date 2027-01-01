@@ -1,33 +1,36 @@
-# CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (after VMware resolver verification)
+# CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (LONGONLY-359 assigned)
 
-Refresh live refs before any further write. This is the authoritative resume note; later dated sections are historical context.
+Refresh live refs before further writes. This is the current resume point; later sections are historical.
 
-## Completed: PR #523 and VMware resolver check
+## Roster and resolver
 
-- PR [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) is CLOSED / RETIRED / UNMERGED. Retirement rationale: comment [8282175305](https://github.com/NOMORE-M/crypto-ai-trader/pull/523#issuecomment-8282175305).
-- Branch `ai/repo-efficiency-20261230` remains preserved at `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`. It was not rewritten or deleted.
-- GitHub's live open-PR search returned exactly #335 and #359. Both remain OPEN / DEFERRED / UNMERGED at their prior heads and must remain untouched absent explicit owner reprioritisation.
-- AI-TEAM-003 is DONE. Owner supplied actual VMware SSH output from checkout `w2/trial-ledger-validation-firewall-20261228`. The live resolver command exited successfully:
-  ```bash
-  git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami --member worker-1
-  ```
-  Output included `MEMBER=worker-1`, `STATUS=STANDBY`, `TASK_ID=NONE`, `TASK=NONE`, `PR=NONE`, `QUEUED=NONE`, `MAIN_SHA=d3f1f2869b6745b0e03d58169a2dca7a586b49f8`, `TEAM_SHA=752cb830`, successful exit.
-- `CHECKOUT=w2/trial-ledger-validation-firewall-20261228 (OTHER)` is expected: this is a historical local task branch, not the worker's current identity/active/queued branch. The documented `--member worker-1` override selected the member correctly. Do not treat this warning as resolver failure. To get identity-branch classification in a later session, start from `ai/member/worker-1`; do not switch a local worktree without checking for uncommitted changes first.
-- The owner also repeated deletion of only `ai/member/worker-2`. The old ref head was `0683dc1adfe96d93acb36bafb64b5dd329b70ae3`; push deletion succeeded and subsequent `ls-remote` returned no ref. No `w2/*` task refs were deleted.
+- Exactly one implementation worker is active: `worker-1`, identity branch `ai/member/worker-1`.
+- Former `worker-2` is RETIRED; `ai/member/worker-2` was deleted by the owner and independently verified absent. Do not recreate it. Legacy `w2/*` task branches are preserved and map to worker-1 under `ai/team`.
+- AI-TEAM-003 is DONE. Owner-provided VMware output confirms the live resolver works from the actual checkout; `CHECKOUT=(OTHER)` was expected for the historical task branch.
+- AI-TEAM-004 is DONE. Under explicit owner authorization, worker-1's own `MEMBER.md`, `STATE.json` and `HANDOFF.md` were reconciled sequentially. They now agree that the current task is LONGONLY-359. The research lead did not edit those files.
 
-## Current blocker: AI-TEAM-004 — worker-owned identity metadata reconciliation
+## Active worker assignment — LONGONLY-359
 
-The read-only audit confirms that `ai/member/worker-1:STATE.json` is authoritative and currently says STANDBY with no active task, branch or PR. Related member pages have not been reconciled to that current state:
+- Owner directed that available implementation workers be assigned work. With one implementation worker remaining, the research lead released the preserved LONG-only order-construction cleanup as the sole active task.
+- PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) and issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) are ACTIVE / OPEN. Issue #345 was reopened. The release and acceptance boundaries are recorded in PR comment [8282503884](https://github.com/NOMORE-M/crypto-ai-trader/pull/359#issuecomment-8282503884).
+- Existing branch: `w2/long-only-order-builder-20261225`, a legacy `w2/*` ref now owned by worker-1. Branch head at release: `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`.
+- Current main at release: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`. Compare: 9 ahead / 199 behind; diverged; merge base `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`.
+- No source changes, sync or validation occurred under the release. Worker first syncs main with a normal merge, preserving all nine commits; no force-push or history rewrite. If the narrow fix is superseded or cannot be reconciled within scope, stop and report.
+- Scope: current five PR paths only. Make all non-LONG decisions produce no new order; a valid capped LONG produces BUY. Preserve legacy SHORT enum/reader/persisted OutcomeLabel/SQLite/registry compatibility. No SHORT strategy, forecast, schema change, label reinterpretation or BUY-to-cover path.
+- Acceptance: targeted regressions, Ruff, strict mypy, full pytest and exact-head owner VMware PASS on the final synced SHA. No merge until the same SHA is VMware-passed and PR is mergeable.
+- Safety: paper/synthetic only; no owner-local data/runtime, market-data access, replay/backfill, training, calibration/threshold selection, promotion, testnet or live activity.
 
-- `MEMBER.md` still says `Status: ACTIVE`, says #484 is the most recent completion, and names DOCS-327 / #327 as next.
-- `STATE.json` correctly has top-level STANDBY and no active task, but its historical task queue still labels VM-RESULTS-WORKER-BRANCH / #525 as ACTIVE even though #525/#526 are DONE.
-- `HANDOFF.md` begins with the old SCORECARD-487-STAGE2 / PR #524 active-task checkpoint; later sections record #525 completion, but the opening resume section was not advanced.
+## Remaining backlog
 
-These files belong to worker-1. The research lead does not write `ai/member/worker-1`. AI-TEAM-004 remains BLOCKED until the worker (or an owner-authorised action) reconciles its own `MEMBER.md`, top-level state and historical queue statuses, and replaces the stale active-task handoff header with a STANDBY / no-current-task resume note. Do not activate product work or modify the worker branch from the research-lead identity.
+- #335 / PR #335 remains DEFERRED / OPEN / UNMERGED and is untouched; no branch sync, validation, merge or closure absent separate owner reprioritisation.
+- #94 remains OPEN / NOT ACCEPTED; #347 has zero admitted exact historical ordinary-crypto Q_t rows. EWT/Fano PROVISIONAL; arbitrary dependence and unsupported cohorts NOT_EVALUABLE; B=0.1/day frozen. No market-performance claims.
+- PR #523 remains CLOSED / RETIRED / UNMERGED with its branch preserved. No workflow exception or cherry-pick.
+- No new product phase or repository-organisation pass is released. The current worker task is limited to #359; only after its final disposition should the research lead reassess the queue.
 
-## Stop condition
+## Research-lead task — AI-TEAM-006
 
-Keep worker-1 STANDBY. #335/#359 stay deferred; do not rebase, validate, close or merge them absent reprioritisation. No feature, research or repository-organisation phase is released. Once worker-owned metadata is reconciled, refresh the open PR inventory and queue before any next-phase decision.
+Monitor the worker's current-main sync, exact diff, validation evidence, PR mergeability and linked-issue closeout. Keep #335 deferred and maintain existing data/trading safety gates. Do not create parallel implementation work.
+
 
 ---
 
