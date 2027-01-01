@@ -26,7 +26,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
@@ -90,7 +90,7 @@ from .market_intelligence import (
     SpotMicrostructureFeatureProvider,
     _timeframe_duration,
 )
-from .trading_execution import PaperExecutionConfig, TradingExecutionModule
+from .trading_execution import PaperExecutionConfig, PaperPosition, TradingExecutionModule
 
 MODULE_ID = "05"
 MODULE_NAME = "LEARNING & APPLICATION"
@@ -4558,12 +4558,6 @@ class ApplicationRuntimeConfig:
             raise ValueError(
                 "Trailing activation and trailing distance fractions must be configured together."
             )
-        if (
-            self.stop_loss_fraction is None
-            and self.take_profit_fraction is None
-            and self.trailing_activation_fraction is None
-        ):
-            raise ValueError("At least one protective-exit fraction must be configured.")
         if not self.database_path.strip():
             raise ValueError("application database_path cannot be empty.")
         if not self.prediction_horizons:
@@ -5001,6 +4995,11 @@ def _application_instrument_key(instrument: Instrument) -> str:
     )
 
 
+def _protection_intent_state_key(instrument: Instrument) -> str:
+    """Stable application-store key for the pre-submit recovery intent."""
+    return f"protection-recovery-intent-v1:{_application_instrument_key(instrument)}"
+
+
 def _application_datetime(value: int | None) -> datetime | None:
     return datetime.fromtimestamp(value / 1000, tz=UTC) if value is not None else None
 
@@ -5094,6 +5093,201 @@ class ApplicationIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class _ProtectiveRecoveryIntent:
+    """Durable strategy terms captured before an app-created BUY is submitted."""
+
+    instrument_key: str
+    client_order_id: str
+    submitted_at: datetime
+    feature_as_of: datetime
+    forecast_generated_at: datetime
+    inference_completed_at: datetime
+    horizon_name: str
+    horizon_exit_at: datetime | None
+    stop_loss_fraction: Decimal | None
+    take_profit_fraction: Decimal | None
+    trailing_activation_fraction: Decimal | None
+    trailing_distance_fraction: Decimal | None
+    model_id: str | None
+    model_version: str | None
+    model_registry_status: str | None
+
+    def __post_init__(self) -> None:
+        for name in ("instrument_key", "client_order_id", "horizon_name"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} cannot be empty.")
+        for name in (
+            "submitted_at",
+            "feature_as_of",
+            "forecast_generated_at",
+            "inference_completed_at",
+        ):
+            object.__setattr__(self, name, _aware(getattr(self, name), name))
+        if self.horizon_exit_at is not None:
+            object.__setattr__(
+                self,
+                "horizon_exit_at",
+                _aware(self.horizon_exit_at, "horizon_exit_at"),
+            )
+            if self.horizon_exit_at <= self.submitted_at:
+                raise ValueError("Protection recovery horizon must be after submission.")
+        if (
+            self.feature_as_of > self.forecast_generated_at
+            or self.feature_as_of > self.inference_completed_at
+            or self.forecast_generated_at > self.submitted_at
+            or self.inference_completed_at > self.submitted_at
+        ):
+            raise ValueError("Protection recovery forecast was unavailable at submission.")
+        for name in (
+            "stop_loss_fraction",
+            "take_profit_fraction",
+            "trailing_activation_fraction",
+            "trailing_distance_fraction",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                _finite_decimal(value, name)
+                if value <= _ZERO or value >= _ONE:
+                    raise ValueError(f"{name} must be between zero and one.")
+        if (self.trailing_activation_fraction is None) != (
+            self.trailing_distance_fraction is None
+        ):
+            raise ValueError("Trailing activation and distance must be preserved together.")
+        if all(
+            value is None
+            for value in (
+                self.stop_loss_fraction,
+                self.take_profit_fraction,
+                self.trailing_activation_fraction,
+                self.horizon_exit_at,
+            )
+        ):
+            raise ValueError("Protection recovery intent contains no exit instruction.")
+        attribution = (self.model_id, self.model_version, self.model_registry_status)
+        if any(
+            value is not None
+            and (not isinstance(value, str) or not value.strip())
+            for value in attribution
+        ):
+            raise ValueError("Protection recovery model attribution must be text.")
+        if any(value is not None for value in attribution):
+            if (
+                not self.model_id
+                or not self.model_version
+                or self.model_registry_status not in {"active", "candidate", "unregistered"}
+            ):
+                raise ValueError("Protection recovery model attribution is incomplete.")
+
+    def to_json(self) -> str:
+        payload = {
+            "version": 1,
+            "instrument_key": self.instrument_key,
+            "client_order_id": self.client_order_id,
+            "submitted_at": self.submitted_at.isoformat(),
+            "feature_as_of": self.feature_as_of.isoformat(),
+            "forecast_generated_at": self.forecast_generated_at.isoformat(),
+            "inference_completed_at": self.inference_completed_at.isoformat(),
+            "horizon_name": self.horizon_name,
+            "horizon_exit_at": (
+                self.horizon_exit_at.isoformat() if self.horizon_exit_at is not None else None
+            ),
+            "stop_loss_fraction": (
+                str(self.stop_loss_fraction) if self.stop_loss_fraction is not None else None
+            ),
+            "take_profit_fraction": (
+                str(self.take_profit_fraction) if self.take_profit_fraction is not None else None
+            ),
+            "trailing_activation_fraction": (
+                str(self.trailing_activation_fraction)
+                if self.trailing_activation_fraction is not None else None
+            ),
+            "trailing_distance_fraction": (
+                str(self.trailing_distance_fraction)
+                if self.trailing_distance_fraction is not None else None
+            ),
+            "model_id": self.model_id,
+            "model_version": self.model_version,
+            "model_registry_status": self.model_registry_status,
+        }
+        return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, serialized: str) -> _ProtectiveRecoveryIntent:
+        try:
+            payload = json.loads(serialized)
+            required = {
+                "version",
+                "instrument_key",
+                "client_order_id",
+                "submitted_at",
+                "feature_as_of",
+                "forecast_generated_at",
+                "inference_completed_at",
+                "horizon_name",
+                "horizon_exit_at",
+                "stop_loss_fraction",
+                "take_profit_fraction",
+                "trailing_activation_fraction",
+                "trailing_distance_fraction",
+                "model_id",
+                "model_version",
+                "model_registry_status",
+            }
+            if (
+                not isinstance(payload, dict)
+                or type(payload.get("version")) is not int
+                or payload.get("version") != 1
+                or not required.issubset(payload)
+            ):
+                raise ValueError("Unsupported or incomplete protection recovery intent.")
+
+            def optional_decimal(key: str) -> Decimal | None:
+                value = payload[key]
+                if value is None:
+                    return None
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be stored as decimal text.")
+                return Decimal(value)
+
+            def optional_time(key: str) -> datetime | None:
+                value = payload[key]
+                if value is None:
+                    return None
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be stored as timestamp text.")
+                return datetime.fromisoformat(value)
+
+            return cls(
+                instrument_key=payload["instrument_key"],
+                client_order_id=payload["client_order_id"],
+                submitted_at=datetime.fromisoformat(payload["submitted_at"]),
+                feature_as_of=datetime.fromisoformat(payload["feature_as_of"]),
+                forecast_generated_at=datetime.fromisoformat(
+                    payload["forecast_generated_at"]
+                ),
+                inference_completed_at=datetime.fromisoformat(
+                    payload["inference_completed_at"]
+                ),
+                horizon_name=payload["horizon_name"],
+                horizon_exit_at=optional_time("horizon_exit_at"),
+                stop_loss_fraction=optional_decimal("stop_loss_fraction"),
+                take_profit_fraction=optional_decimal("take_profit_fraction"),
+                trailing_activation_fraction=optional_decimal(
+                    "trailing_activation_fraction"
+                ),
+                trailing_distance_fraction=optional_decimal("trailing_distance_fraction"),
+                model_id=payload["model_id"],
+                model_version=payload["model_version"],
+                model_registry_status=payload["model_registry_status"],
+            )
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            raise LearningApplicationError(
+                "Persisted protection recovery intent is malformed."
+            ) from exc
+
+
+@dataclass(frozen=True, slots=True)
 class ApplicationCycleSummary:
     """Immutable result of one application orchestration cycle."""
 
@@ -5152,6 +5346,8 @@ class ApplicationHealthSnapshot:
     protective_exit_monitor_checks: int = 0
     protective_exit_monitor_errors: int = 0
     protective_exit_monitor_last_checked_at: datetime | None = None
+    protection_recovery_status: str = "not_checked"
+    protection_recovery_blocked_instruments: tuple[str, ...] = ()
 
 
 class ApplicationRunStore:
@@ -5450,6 +5646,58 @@ class ApplicationRunStore:
             except sqlite3.Error as exc:
                 raise LearningApplicationError("Could not persist application state.") from exc
 
+    def delete_state_value(self, key: str) -> None:
+        if not key.strip():
+            raise ValueError("Application state key cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            try:
+                with self._connection:
+                    self._connection.execute(
+                        "DELETE FROM application_state WHERE state_key = ?",
+                        (key,),
+                    )
+            except sqlite3.Error as exc:
+                raise LearningApplicationError("Could not delete application state.") from exc
+
+    def linked_decision_for_order(
+        self,
+        client_order_id: str,
+    ) -> dict[str, str | int | None] | None:
+        """Return the one audited model decision linked to an application BUY."""
+        if not client_order_id.strip():
+            raise ValueError("Order ID cannot be empty.")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """
+                SELECT horizon_name, assessed_at_ms, model_id, model_version, client_order_id
+                FROM application_decisions
+                WHERE client_order_id = ?
+                ORDER BY assessed_at_ms DESC
+                LIMIT 2
+                """,
+                (client_order_id,),
+            ).fetchall()
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        return {
+            "horizon_name": str(row["horizon_name"]),
+            "assessed_at_ms": (
+                int(row["assessed_at_ms"])
+                if row["assessed_at_ms"] is not None else None
+            ),
+            "model_id": str(row["model_id"]) if row["model_id"] is not None else None,
+            "model_version": (
+                str(row["model_version"]) if row["model_version"] is not None else None
+            ),
+            "client_order_id": (
+                str(row["client_order_id"])
+                if row["client_order_id"] is not None else None
+            ),
+        }
+
     def latest_cycle(self) -> ApplicationCycleSummary | None:
         with self._lock:
             self._ensure_open()
@@ -5718,6 +5966,28 @@ class LocalApplicationOrchestrator:
                 "Application quote asset must match the paper account quote asset."
             )
         self.store = store or ApplicationRunStore(self.config.database_path)
+        stored_recovery_status = self.store.get_state_value(
+            "protection-recovery:status"
+        )
+        stored_blocked_instruments = self.store.get_state_value(
+            "protection-recovery:blocked-instruments"
+        )
+        try:
+            decoded_blocked = json.loads(stored_blocked_instruments or "[]")
+            if (
+                not isinstance(decoded_blocked, list)
+                or any(not isinstance(item, str) or not item for item in decoded_blocked)
+                or stored_recovery_status not in {None, "not_checked", "ready", "unknown"}
+            ):
+                raise ValueError("Persisted protection recovery state is malformed.")
+            self._protection_recovery_status = stored_recovery_status or "not_checked"
+            self._protection_recovery_blocked_instruments = tuple(decoded_blocked)
+        except (TypeError, ValueError):
+            self._protection_recovery_status = "unknown"
+            self._protection_recovery_blocked_instruments = (
+                "<persisted-protection-recovery-state>",
+            )
+        self._protection_recovery_pending_buy_instruments: tuple[str, ...] = ()
         self.clock = clock or SystemClock()
         self.logger = logger or logging.getLogger("crypto_trader.application")
         self._running = False
@@ -6512,6 +6782,10 @@ class LocalApplicationOrchestrator:
             protective_exit_monitor_last_checked_at=(
                 self._protective_exit_monitor_last_checked_at
             ),
+            protection_recovery_status=self._protection_recovery_status,
+            protection_recovery_blocked_instruments=(
+                self._protection_recovery_blocked_instruments
+            ),
         )
 
     async def run_cycle(self) -> ApplicationCycleSummary:
@@ -6536,14 +6810,35 @@ class LocalApplicationOrchestrator:
         try:
             try:
                 async with self._protective_exit_lock:
-                    protective_results = await self.trading.process_protective_exits()
+                    recovery_blocked = await self._recover_positive_long_protection(
+                        cycle_id
+                    )
+                    pending_buy_blocked = await self._validate_pending_buy_intents(
+                        cycle_id
+                    )
+                    recovery_blocked = recovery_blocked or pending_buy_blocked
+                    protective_results = await self.trading.process_protective_exits(
+                        advance_open_orders=not recovery_blocked
+                    )
+                    if not recovery_blocked:
+                        # A previously-unfilled, intent-verified BUY may fill during
+                        # this refresh. Install protection immediately after its fill
+                        # and cancel any remaining BUY slice before another refresh.
+                        post_refresh_blocked = await self._recover_positive_long_protection(
+                            cycle_id
+                        )
+                        if post_refresh_blocked:
+                            recovery_blocked = True
+                        # A residual BUY is not advanced again in this cycle.
+                        # The next plan-aware pass (or independent monitor) cancels it
+                        # before any further ordinary refresh or expiry. Avoid invoking
+                        # the executor twice here, which could advance a trusted SELL twice.
                 protective_updates = len(protective_results)
-                portfolio = await self.trading.get_portfolio_snapshot()
-                if not portfolio.halted:
-                    for position in portfolio.positions:
-                        await self._ensure_protective_plan(position.instrument)
+                if recovery_blocked:
+                    errors += max(1, len(self._protection_recovery_blocked_instruments))
             except Exception as exc:
                 errors += 1
+                self._protection_recovery_status = "unknown"
                 self._record_issue(cycle_id, "paper_position_maintenance", exc)
 
             instruments = await self.market.discover_instruments(
@@ -6579,6 +6874,13 @@ class LocalApplicationOrchestrator:
             for instrument in selected:
                 last_cursor = _application_instrument_key(instrument)
                 processed += 1
+                instrument_key = _application_instrument_key(instrument)
+                if (
+                    self._protection_recovery_status == "unknown"
+                    or instrument_key in self._protection_recovery_pending_buy_instruments
+                ):
+                    skipped += 1
+                    continue
                 try:
                     candles = await self.market.get_candles(
                         instrument,
@@ -6764,6 +7066,9 @@ class LocalApplicationOrchestrator:
                 ]
                 if not directional_assessments:
                     continue
+                if self._protection_recovery_status == "unknown":
+                    skipped += 1
+                    continue
 
                 directions = {item.decision.direction for item in directional_assessments}
                 if len(directions) != 1:
@@ -6863,13 +7168,47 @@ class LocalApplicationOrchestrator:
                     if order is None:
                         skipped += 1
                         continue
+                    protection_intent = _ProtectiveRecoveryIntent(
+                        instrument_key=_application_instrument_key(instrument),
+                        client_order_id=order.client_order_id,
+                        submitted_at=submission_time,
+                        feature_as_of=best.features.as_of,
+                        forecast_generated_at=best.forecast.generated_at,
+                        inference_completed_at=best.inference_completed_at,
+                        horizon_name=best.decision.horizon.name,
+                        horizon_exit_at=horizon_exit_at,
+                        stop_loss_fraction=self.config.stop_loss_fraction,
+                        take_profit_fraction=self.config.take_profit_fraction,
+                        trailing_activation_fraction=self.config.trailing_activation_fraction,
+                        trailing_distance_fraction=self.config.trailing_distance_fraction,
+                        model_id=best.decision.model_id,
+                        model_version=best.decision.model_version,
+                        model_registry_status=best.forecast.model_registry_status,
+                    )
+                    # The exact strategy intent must be durable before the fill
+                    # transaction can commit a positive position.
+                    self.store.set_state_value(
+                        _protection_intent_state_key(instrument),
+                        protection_intent.to_json(),
+                        submission_time,
+                    )
                     self._update_decision_order_link(
                         cycle_id,
                         best,
                         order.client_order_id,
                         None,
                     )
-                    result = await self.trading.submit_order(order)
+                    try:
+                        result = await self.trading.submit_order(order)
+                    except Exception:
+                        self._protection_recovery_status = "unknown"
+                        self._protection_recovery_blocked_instruments = tuple(
+                            sorted(
+                                set(self._protection_recovery_blocked_instruments)
+                                | {_application_instrument_key(instrument)}
+                            )
+                        )
+                        raise
                     self._update_decision_order_link(
                         cycle_id,
                         best,
@@ -6885,16 +7224,22 @@ class LocalApplicationOrchestrator:
                         try:
                             await self._ensure_protective_plan(
                                 instrument,
-                                horizon_exit_at=horizon_exit_at,
+                                intent=protection_intent,
                             )
                         except Exception as exc:
                             errors += 1
-                            self._record_issue(
-                                cycle_id,
-                                "protective_plan",
-                                exc,
+                            self._mark_protection_recovery_unknown(
                                 _application_instrument_key(instrument),
+                                exc,
+                                cycle_id,
                             )
+                    elif result.status not in {
+                        OrderStatus.OPEN,
+                        OrderStatus.PARTIALLY_FILLED,
+                    }:
+                        self.store.delete_state_value(
+                            _protection_intent_state_key(instrument)
+                        )
                 except Exception as exc:
                     errors += 1
                     self._record_issue(
@@ -7166,12 +7511,13 @@ class LocalApplicationOrchestrator:
         interval = self.config.protective_exit_check_interval_seconds
         while not self._stop_event.is_set():
             try:
-                if (
-                    not self.trading.store.is_halted()
-                    and self.trading.store.list_exit_plans()
-                ):
+                if not self.trading.store.is_halted():
                     async with self._protective_exit_lock:
                         if not self._stop_event.is_set():
+                            await self._recover_positive_long_protection()
+                            await self._validate_pending_buy_intents()
+                            # The independent monitor never advances ordinary BUY
+                            # orders; recovery is nevertheless mandatory before it polls.
                             await self.trading.process_protective_exits(
                                 advance_open_orders=False
                             )
@@ -7400,78 +7746,338 @@ class LocalApplicationOrchestrator:
             self.store.close()
             self._closed = True
 
+    def _mark_protection_recovery_unknown(
+        self,
+        instrument_key: str,
+        error: Exception,
+        cycle_id: str | None = None,
+    ) -> None:
+        blocked = set(self._protection_recovery_blocked_instruments)
+        blocked.add(instrument_key)
+        self._protection_recovery_blocked_instruments = tuple(sorted(blocked))
+        self._protection_recovery_status = "unknown"
+        now = _aware(self.clock.now_utc(), "protection recovery issue time")
+        self.store.set_state_value(
+            "protection-recovery:status",
+            "unknown",
+            now,
+        )
+        self.store.set_state_value(
+            "protection-recovery:blocked-instruments",
+            json.dumps(self._protection_recovery_blocked_instruments),
+            now,
+        )
+        self.store.set_state_value(
+            "protection-recovery:last-issue",
+            json.dumps(
+                {
+                    "instrument_key": instrument_key,
+                    "exception_type": type(error).__name__,
+                    "occurred_at": now.isoformat(),
+                },
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+            now,
+        )
+        if cycle_id is not None:
+            self._record_issue(
+                cycle_id,
+                "protection_recovery_unknown",
+                error,
+                instrument_key,
+            )
+        else:
+            self.logger.error(
+                "Protection recovery is UNKNOWN for %s (%s). Risk-increasing "
+                "orders and ordinary BUY refresh remain blocked.",
+                instrument_key,
+                type(error).__name__,
+            )
+
+    async def _recover_positive_long_protection(
+        self,
+        cycle_id: str | None = None,
+    ) -> bool:
+        """Restore every positive LONG plan without quote or order refresh side effects."""
+        blocked: set[str] = set()
+        try:
+            positions = self.trading.store.list_positions(self.trading.config.quote_asset)
+        except Exception as exc:
+            self._mark_protection_recovery_unknown(
+                "<position-enumeration>",
+                exc,
+                cycle_id,
+            )
+            return True
+        for position in positions:
+            if position.quantity <= _ZERO:
+                continue
+            instrument_key = _application_instrument_key(position.instrument)
+            try:
+                await self._ensure_protective_plan(position.instrument)
+            except Exception as exc:
+                blocked.add(instrument_key)
+                self._mark_protection_recovery_unknown(
+                    instrument_key,
+                    exc,
+                    cycle_id,
+                )
+        if blocked:
+            self._protection_recovery_blocked_instruments = tuple(sorted(blocked))
+            self._protection_recovery_status = "unknown"
+        else:
+            self._protection_recovery_blocked_instruments = ()
+            self._protection_recovery_status = "ready"
+            now = _aware(self.clock.now_utc(), "protection recovery completion time")
+            self.store.set_state_value("protection-recovery:status", "ready", now)
+            self.store.set_state_value(
+                "protection-recovery:blocked-instruments",
+                "[]",
+                now,
+            )
+        return bool(blocked)
+
+    async def _validate_pending_buy_intents(
+        self,
+        cycle_id: str | None = None,
+    ) -> bool:
+        """Do not refresh an unprotected open BUY without its persisted intent."""
+        try:
+            open_orders = self.trading.store.list_open_orders()
+        except Exception as exc:
+            self._mark_protection_recovery_unknown(
+                "<open-order-enumeration>",
+                exc,
+                cycle_id,
+            )
+            return True
+        blocked = False
+        pending_buy_instruments: set[str] = set()
+        for details in open_orders:
+            request = details.request
+            if request.side is not OrderSide.BUY or request.reduce_only:
+                continue
+            instrument_key = _application_instrument_key(request.instrument)
+            if await self.trading.get_exit_plan(request.instrument) is not None:
+                continue
+            serialized = self.store.get_state_value(
+                _protection_intent_state_key(request.instrument)
+            )
+            try:
+                if serialized is None:
+                    raise LearningApplicationError(
+                        "Open BUY has no durable pre-submit protection intent."
+                    )
+                intent = _ProtectiveRecoveryIntent.from_json(serialized)
+                linked_decision = self.store.linked_decision_for_order(
+                    request.client_order_id
+                )
+                if (
+                    linked_decision is None
+                    or linked_decision["client_order_id"] != request.client_order_id
+                    or linked_decision["horizon_name"] != intent.horizon_name
+                    or linked_decision["assessed_at_ms"] is None
+                    or int(linked_decision["assessed_at_ms"]) > _application_milliseconds(
+                        intent.submitted_at,
+                        "protection intent submission time",
+                    )
+                    or linked_decision["model_id"] != intent.model_id
+                    or linked_decision["model_version"] != intent.model_version
+                    or intent.instrument_key != instrument_key
+                    or intent.client_order_id != request.client_order_id
+                    or intent.submitted_at != request.created_at
+                    or details.result.client_order_id != request.client_order_id
+                    or details.result.filled_quantity != _ZERO
+                    or (
+                        request.model_id,
+                        request.model_version,
+                        request.model_registry_status,
+                    ) != (
+                        intent.model_id,
+                        intent.model_version,
+                        intent.model_registry_status,
+                    )
+                ):
+                    raise LearningApplicationError(
+                        "Open BUY does not match its durable protection intent."
+                    )
+                pending_buy_instruments.add(instrument_key)
+            except Exception as exc:
+                blocked = True
+                self._mark_protection_recovery_unknown(
+                    instrument_key,
+                    exc,
+                    cycle_id,
+                )
+        self._protection_recovery_pending_buy_instruments = tuple(
+            sorted(pending_buy_instruments)
+        )
+        return blocked
+
     async def _ensure_protective_plan(
         self,
         instrument: Instrument,
         *,
-        horizon_exit_at: datetime | None = None,
+        intent: _ProtectiveRecoveryIntent | None = None,
     ) -> None:
-        """Attach configured protection and optional forecast-window expiry."""
+        """Validate an existing plan or reconstruct one from the pre-submit intent."""
         position = await self.trading.get_position(instrument)
-        if position.quantity == _ZERO:
+        if position.quantity <= _ZERO:
             return
+        state_key = _protection_intent_state_key(instrument)
         current = await self.trading.get_exit_plan(instrument)
-        entry_price = position.average_entry_price
-        trailing_activation_price: Decimal | None = None
-        if self.config.trailing_activation_fraction is not None:
-            trailing_activation_price = (
-                entry_price * (_ONE + self.config.trailing_activation_fraction)
-                if position.quantity > _ZERO
-                else entry_price * (_ONE - self.config.trailing_activation_fraction)
-            )
         if current is not None:
-            # Only model-created positions receive a horizon expiry. Existing
-            # manually-opened/legacy positions keep their original no-expiry plan.
+            if current.quantity != position.quantity:
+                raise LearningApplicationError(
+                    "Existing protective plan does not cover the exact LONG inventory quantity."
+                )
             if (
-                horizon_exit_at is not None
-                and (
-                    current.horizon_exit_at is None
-                    or horizon_exit_at < current.horizon_exit_at
-                )
+                current.stop_loss_price is None
+                and current.take_profit_price is None
+                and current.trailing_activation_price is None
+                and current.horizon_exit_at is None
             ):
-                await self.trading.tighten_horizon_exit_at(
-                    instrument,
-                    horizon_exit_at,
+                raise LearningApplicationError(
+                    "Existing protective plan has no executable exit instruction."
                 )
-                current = await self.trading.get_exit_plan(instrument)
-                assert current is not None
-            # Upgrade old stop-only plans without discarding their horizon expiry.
-            if trailing_activation_price is not None and current.trailing_activation_price is None:
-                await self.trading.set_exit_plan(
-                    instrument,
-                    quantity=min(current.quantity, abs(position.quantity)),
-                    stop_loss_price=current.stop_loss_price,
-                    take_profit_price=current.take_profit_price,
-                    trailing_activation_price=trailing_activation_price,
-                    trailing_distance_fraction=self.config.trailing_distance_fraction,
-                    horizon_exit_at=current.horizon_exit_at,
+            if (current.trailing_activation_price is None) != (
+                current.trailing_distance_fraction is None
+            ):
+                raise LearningApplicationError(
+                    "Existing protective plan has incomplete trailing configuration."
                 )
+            self.store.delete_state_value(state_key)
             return
-
-        stop_price: Decimal | None = None
-        target_price: Decimal | None = None
-        if position.quantity > _ZERO:
-            if self.config.stop_loss_fraction is not None:
-                stop_price = entry_price * (_ONE - self.config.stop_loss_fraction)
-            if self.config.take_profit_fraction is not None:
-                target_price = entry_price * (_ONE + self.config.take_profit_fraction)
-        else:
-            if self.config.stop_loss_fraction is not None:
-                stop_price = entry_price * (_ONE + self.config.stop_loss_fraction)
-            if self.config.take_profit_fraction is not None:
-                target_price = entry_price * (_ONE - self.config.take_profit_fraction)
-
-        if stop_price is None and target_price is None:
-            return
+        serialized = self.store.get_state_value(state_key)
+        if serialized is None:
+            raise LearningApplicationError(
+                "Original persisted forecast and protection intent is missing."
+            )
+        persisted_intent = _ProtectiveRecoveryIntent.from_json(serialized)
+        if intent is not None and intent != persisted_intent:
+            raise LearningApplicationError(
+                "In-memory protection intent differs from its durable pre-submit record."
+            )
+        intent = persisted_intent
+        await self._validate_recovery_intent(instrument, position, intent)
+        entry_price = position.average_entry_price
+        stop_price = (
+            entry_price * (_ONE - intent.stop_loss_fraction)
+            if intent.stop_loss_fraction is not None else None
+        )
+        target_price = (
+            entry_price * (_ONE + intent.take_profit_fraction)
+            if intent.take_profit_fraction is not None else None
+        )
+        trailing_price = (
+            entry_price * (_ONE + intent.trailing_activation_fraction)
+            if intent.trailing_activation_fraction is not None else None
+        )
         await self.trading.set_exit_plan(
             instrument,
-            quantity=abs(position.quantity),
+            quantity=position.quantity,
             stop_loss_price=stop_price,
             take_profit_price=target_price,
-            trailing_activation_price=trailing_activation_price,
-            trailing_distance_fraction=self.config.trailing_distance_fraction,
-            horizon_exit_at=horizon_exit_at,
+            trailing_activation_price=trailing_price,
+            trailing_distance_fraction=intent.trailing_distance_fraction,
+            horizon_exit_at=intent.horizon_exit_at,
         )
+        restored = await self.trading.get_exit_plan(instrument)
+        if restored is None or restored.quantity != position.quantity:
+            raise LearningApplicationError(
+                "Recovered protective plan was not persisted at actual LONG quantity."
+            )
+        if (
+            restored.stop_loss_price != stop_price
+            or restored.take_profit_price != target_price
+            or restored.trailing_activation_price != trailing_price
+            or restored.trailing_distance_fraction != intent.trailing_distance_fraction
+            or restored.horizon_exit_at != intent.horizon_exit_at
+        ):
+            raise LearningApplicationError(
+                "Persisted protective plan differs from original strategy intent."
+            )
+        self.store.delete_state_value(state_key)
+
+    async def _validate_recovery_intent(
+        self,
+        instrument: Instrument,
+        position: PaperPosition,
+        intent: _ProtectiveRecoveryIntent,
+    ) -> None:
+        """Prove the intent belongs to this exact positive inventory and its fills."""
+        if intent.instrument_key != _application_instrument_key(instrument):
+            raise LearningApplicationError(
+                "Protection recovery intent instrument identity does not match."
+            )
+        details = await self.trading.get_order_details(intent.client_order_id)
+        if details is None:
+            raise LearningApplicationError(
+                "Persisted entry order for protection recovery is unavailable."
+            )
+        request = details.request
+        result = details.result
+        linked_decision = self.store.linked_decision_for_order(intent.client_order_id)
+        if (
+            linked_decision is None
+            or linked_decision["client_order_id"] != intent.client_order_id
+            or linked_decision["horizon_name"] != intent.horizon_name
+            or linked_decision["assessed_at_ms"] is None
+            or int(linked_decision["assessed_at_ms"]) > _application_milliseconds(
+                intent.submitted_at,
+                "protection intent submission time",
+            )
+            or linked_decision["model_id"] != intent.model_id
+            or linked_decision["model_version"] != intent.model_version
+        ):
+            raise LearningApplicationError(
+                "Persisted forecast decision does not match the protection recovery intent."
+            )
+        if (
+            request.instrument != instrument
+            or request.side is not OrderSide.BUY
+            or request.reduce_only
+            or request.client_order_id != intent.client_order_id
+            or request.created_at != intent.submitted_at
+            or result.client_order_id != intent.client_order_id
+            or result.filled_quantity <= _ZERO
+            or result.filled_quantity > request.quantity
+            or result.filled_quantity != position.quantity
+        ):
+            raise LearningApplicationError(
+                "Persisted entry order does not prove the current positive LONG quantity."
+            )
+        attribution = (intent.model_id, intent.model_version, intent.model_registry_status)
+        if (
+            (request.model_id, request.model_version, request.model_registry_status)
+            != attribution
+            or (position.model_id, position.model_version, position.model_registry_status)
+            != attribution
+        ):
+            raise LearningApplicationError(
+                "Persisted entry forecast attribution differs from positive LONG inventory."
+            )
+        fill_quantity = _ZERO
+        now = _aware(self.clock.now_utc(), "protection recovery time")
+        for fill in details.fills:
+            if (
+                fill.instrument != instrument
+                or fill.side is not OrderSide.BUY
+                or fill.filled_at is None
+                or fill.filled_at < intent.submitted_at
+                or fill.filled_at > now
+                or (fill.model_id, fill.model_version, fill.model_registry_status)
+                != attribution
+            ):
+                raise LearningApplicationError(
+                    "Persisted fill lineage is incomplete or inconsistent for protection recovery."
+                )
+            fill_quantity += fill.quantity
+        if not details.fills or fill_quantity != result.filled_quantity:
+            raise LearningApplicationError(
+                "Persisted fill quantities do not reconcile to the positive LONG inventory."
+            )
 
     async def run_training_cycle(
         self,
@@ -7941,6 +8547,9 @@ class LocalApplicationOrchestrator:
                                     )
                                 completed_instruments += 1
                                 active_instruments.discard(instrument_key)
+                                catalogue_provenance = (
+                                    learning_module.corporate_action_catalogue.provenance_payload()
+                                )
                                 training_progress_payload.update({
                                     "instruments_processed": completed_instruments,
                                     "current_instrument": (
@@ -7951,9 +8560,7 @@ class LocalApplicationOrchestrator:
                                     "current_instruments": sorted(active_instruments),
                                     "instruments_with_history": instruments_with_history,
                                     "labelled_examples_by_horizon": dict(raw_labelled_counts),
-                                    "corporate_action_catalogue": (
-                                        learning_module.corporate_action_catalogue.provenance_payload()
-                                    ),
+                                    "corporate_action_catalogue": catalogue_provenance,
                                     "corporate_action_exclusions": (
                                         learning_module.corporate_action_diagnostics.to_payload()
                                     ),

@@ -67,17 +67,19 @@ Open the dashboard locally at [http://127.0.0.1:8765](http://127.0.0.1:8765). It
 
 ## Quality checks
 
-Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Follow [AGENTS.md](AGENTS.md) for the worker lanes, exact-head merge gate and owner command.
+Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions.
 
-The standard local quality stages are:
+The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+
+## AI team identity
+
+Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
-ruff check src tests
-mypy
-pytest --cov=crypto_trader --cov-report=term-missing
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command supplied for the current task. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; task work remains on the existing PR branches. `vm-results` stays dedicated to append-only validation reports.
 
 ## Project documentation
 
@@ -93,24 +95,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Worker 2 status — surge timing and point-in-time evaluation
+## Programme status — project-wide quality repair
 
-<!-- W2-STATUS -->
-### Worker 2 status — current
-
-- **W2 #445 DONE:** [PR #451](https://github.com/NOMORE-M/crypto-ai-trader/pull/451) merged after exact-head owner VMware validation.
-- **W2 #446 DONE:** [PR #453](https://github.com/NOMORE-M/crypto-ai-trader/pull/453) merged; separate Q_t v1/v2 Decimal train-only scaling.
-- **W2 #447 DONE:** [PR #458](https://github.com/NOMORE-M/crypto-ai-trader/pull/458) merged; research forecast scoring and replay use explicit actual availability.
-- **W2 #448 DONE:** [PR #461](https://github.com/NOMORE-M/crypto-ai-trader/pull/461) merged after exact-head owner VMware validation; event-level first-alert entry quality and after-cost replay.
-- **W2 #449 DONE:** [PR #466](https://github.com/NOMORE-M/crypto-ai-trader/pull/466) merged; source-backed Q_t precursor research, no feature implementation or promotion.
-- **W2 #450 / P1 #473 DONE:** [PR #471](https://github.com/NOMORE-M/crypto-ai-trader/pull/471) squash-merged as `ecb8a4404d2b0e31e2b3ce85a2d91622c4fc5b43`, pinned to exact owner-VM-passed head `1224aceaaaec96e28a1aeaf13e9e6cc7e7e60775`. Both issues are closed as completed.
-- **W2 review of W1 PR #485 DONE:** [W2 PR #488](https://github.com/NOMORE-M/crypto-ai-trader/pull/488) merged as `618622dd627db1a03254a5711b450236b12f0a2d`, pinned to exact owner-VM-passed review head `7e4fc689bbfd7f50f059b3265be36628ee35a3e3`. The P2 diagnostics finding was handed to W1 in [issue #490](https://github.com/NOMORE-M/crypto-ai-trader/issues/490); W1 owns that source correction. W2 made no W1 source/test changes.
-- **W2 #479 DONE:** [PR #492](https://github.com/NOMORE-M/crypto-ai-trader/pull/492) squash-merged as `14ae7e4a71a13a66ecdb87adfc384a53d0aaa8ce`. Owner VMware exact-head validation passed main `618622dd627db1a03254a5711b450236b12f0a2d` and branch `fc10388697ed206635aca95628a31e88075716f3`; `ALL_BRANCHES=PASS`. No pytest/Ruff/mypy totals were supplied.
-- **W2 #479 result:** the isolated Decimal cause-specific hazard/CIF sidecar shows that aggregate four-state probabilities do not identify interval hazards. It remains unfitted, uncalibrated, research-only; predictive gain is not evaluable.
-- **W2 #489 DONE:** [PR #493](https://github.com/NOMORE-M/crypto-ai-trader/pull/493) squash-merged as `e572049e632669d64688f4fde6292b6ac355387f`. Owner VMware exact-head validation passed main `843f476b75bbaf817c8de2c945bfa21cfaaa1868` and W2 branch `6595d205db67788ff93f475dce427d68ff479a27`; `ALL_BRANCHES=PASS`. Issue [#489](https://github.com/NOMORE-M/crypto-ai-trader/issues/489) is closed as completed. No pytest/Ruff/mypy totals were supplied.
-- **W2 #489 result and evidence limit:** retrospective open-through/intrabar onset strata and a synthetic observability calculator separate the structural 5m no-lead ceiling from downstream feature/forecast availability and warning-to-actionable-entry conversion. STOP_FIRST/NO_EVENT/tau-boundary/other censored states stay out of target-onset denominators; LATE_TARGET stays out of early-warning recall. Support floors remain per exact onset × H × tau, with no pooling. #347 still admits zero exact historical ordinary-crypto Q_t rows, so all empirical onset, observability, warning/actionable recall, lead and EQ conclusions remain NOT EVALUABLE.
-- **W2 #482 DONE:** [PR #497](https://github.com/NOMORE-M/crypto-ai-trader/pull/497) squash-merged as `fa3a433b5c6cb5adfbe5241de787ac685ebe4508`, pinned to owner-VM-passed head `4dff4352d94ed1e529ce9e1d2a26ac827a62a186` against main `2c61785faac67a2dc0dd11862685e4e1c2d185e1`; user supplied `ALL_BRANCHES=PASS`. Issue [#482](https://github.com/NOMORE-M/crypto-ai-trader/issues/482) is closed. The 20 synthetic family tests were authored but not run in the connector session; the uncertainty upper remains PROVISIONAL and empirical performance remains NOT EVALUABLE.
-- **W2 #494 DONE:** [PR #500](https://github.com/NOMORE-M/crypto-ai-trader/pull/500) squash-merged as `89eb08585d5316e859bd879a80c10f0f646c09ad`, pinned to exact owner-VM-passed head `8699d687d05789ab9326c37cb3992cb3d62df375` against main `531b8760bc61768b40fdb661b13b655d806af935`; VM output confirmed both refs and `ALL_BRANCHES=PASS`. Issue #494 is closed as completed. Twenty-one synthetic tests are authored; the supplied VM output did not expose individual pytest/Ruff/mypy totals. Real-data calibration remains NOT EVALUABLE.
-- **Target-time contract:** Q_t target-touch intervals retain candle-open/close bounds (exact open when already through); tau-straddling labels/episodes remain censored; warning credit requires actual availability strictly before the lower bound. Warning recall stays separate from complete filled BUY actionable-entry recall (fee-inclusive, cap-respecting EQ < 1/3). Production surge-label v5 and forecast schema remain unchanged.
-- **Safety:** synthetic/research and read-only diagnostics only. No owner data/runtime/store, capture, archive/backfill, public market-data calls, replay, training, calibration fitting, real-data threshold selection, OOS/economic evaluation, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED; TOWNS runner hard-locked.
-<!-- /W2-STATUS -->
+<!-- PROGRAMME-STATUS -->
+- **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
+- **Active task:** PR #510 / issue #507 — restore protection for partial LONG BUY inventory before residual BUY refresh/expiry. Research lead released worker-1 on 1 January 2027; #519 and #495 are complete. #484 is queued after #507 acceptance.
+- **Queued/deferred work:** #484 follows the ordered execution-safety tasks; #327 follows PR #523 disposition; #335 and #359 remain deferred. The three-directory documentation/reorganisation milestone is post-queue only.
+- **Open PR count:** 5 (#523, #510, #359, #335, #327). OPEN or reopened is not merge approval. Preserve existing branch history.
+- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
+- **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
+- **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for its current task and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
+<!-- /PROGRAMME-STATUS -->

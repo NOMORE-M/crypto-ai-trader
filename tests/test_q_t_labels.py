@@ -12,11 +12,11 @@ from crypto_trader.market_intelligence import Candle
 from crypto_trader.q_t_features import QTFeatureRow, build_qt_feature_row
 from crypto_trader.q_t_labels import (
     DEFAULT_QT_HORIZONS,
+    QT_FOUR_STATE_LABEL_CONTRACT_ID,
+    QT_FOUR_STATE_LABEL_CONTRACT_VERSION,
     QTLabelBuildResult,
     QTLabelStatus,
     QTLabelValidationError,
-    QT_FOUR_STATE_LABEL_CONTRACT_ID,
-    QT_FOUR_STATE_LABEL_CONTRACT_VERSION,
     QTOutcomeLabel,
     QTOutcomeState,
     _classify_outcome_state,
@@ -403,7 +403,7 @@ def test_label_availability_cannot_precede_feature_row_availability() -> None:
         build_labels(
             delayed_feature_row,
             future,
-            available_at=future[-1].close_time,
+            available_at=delayed_feature_row.available_at - timedelta(milliseconds=1),
         )
 
 
@@ -660,6 +660,85 @@ def test_same_q_episode_gets_separate_labels_for_each_horizon_and_tau() -> None:
     assert len({item.event_evaluation_id for item in result.labels}) == 4
     assert all(item.outcome_state is QTOutcomeState.EARLY_TARGET for item in result.labels)
 
+
+@pytest.mark.parametrize(
+    (
+        "target_lower_offset",
+        "target_upper_offset",
+        "stop_offset",
+        "expected_five_minute",
+        "expected_ten_minute",
+    ),
+    (
+        (
+            timedelta(minutes=4), timedelta(minutes=4), None,
+            QTOutcomeState.EARLY_TARGET, QTOutcomeState.EARLY_TARGET,
+        ),
+        (
+            timedelta(minutes=9), timedelta(minutes=9), None,
+            QTOutcomeState.LATE_TARGET, QTOutcomeState.EARLY_TARGET,
+        ),
+        (timedelta(minutes=4), timedelta(minutes=6), None, None, QTOutcomeState.EARLY_TARGET),
+        (None, None, timedelta(minutes=2), QTOutcomeState.STOP_FIRST, QTOutcomeState.STOP_FIRST),
+        (None, None, None, QTOutcomeState.NO_EVENT, QTOutcomeState.NO_EVENT),
+    ),
+)
+def test_fixed_horizon_nested_tau_classification_never_demotes_definite_early(
+    target_lower_offset: timedelta | None,
+    target_upper_offset: timedelta | None,
+    stop_offset: timedelta | None,
+    expected_five_minute: QTOutcomeState | None,
+    expected_ten_minute: QTOutcomeState | None,
+) -> None:
+    lower = BASE + target_lower_offset if target_lower_offset is not None else None
+    upper = BASE + target_upper_offset if target_upper_offset is not None else None
+    stop = BASE + stop_offset if stop_offset is not None else None
+    five_minute = _classify_outcome_state(
+        anchor=BASE, tau=FIVE_MINUTES,
+        target_touch_lower_bound_at=lower,
+        target_touch_upper_bound_at=upper,
+        stop_touch_at=stop,
+    )
+    ten_minute = _classify_outcome_state(
+        anchor=BASE, tau=timedelta(minutes=10),
+        target_touch_lower_bound_at=lower,
+        target_touch_upper_bound_at=upper,
+        stop_touch_at=stop,
+    )
+    assert five_minute is expected_five_minute
+    assert ten_minute is expected_ten_minute
+    if five_minute is QTOutcomeState.EARLY_TARGET:
+        assert ten_minute is QTOutcomeState.EARLY_TARGET
+
+
+def test_nested_horizon_no_event_can_become_late_target_on_same_episode() -> None:
+    row = make_feature_row()
+    future = make_future(row, 6, target_indices=(4,))
+    result = build_labels(
+        row, future, available_at=future[-1].close_time,
+        horizons=(("15m", timedelta(minutes=15)), ("30m", timedelta(minutes=30))),
+    )
+    fifteen = [item for item in result.labels if item.horizon_name == "15m"]
+    thirty = [item for item in result.labels if item.horizon_name == "30m"]
+    assert len(fifteen) == 1
+    assert len(thirty) == 3
+    assert fifteen[0].outcome_state is QTOutcomeState.NO_EVENT
+    assert all(item.outcome_state is QTOutcomeState.LATE_TARGET for item in thirty)
+    assert {item.q_episode_id for item in result.labels} == {fifteen[0].q_episode_id}
+    assert len({item.event_evaluation_id for item in result.labels}) == 4
+
+
+def test_nested_horizon_preserves_first_stop_before_later_target() -> None:
+    row = make_feature_row()
+    future = make_future(row, 6, target_indices=(4,), stop_indices=(1,))
+    result = build_labels(
+        row, future, available_at=future[-1].close_time,
+        horizons=(("15m", timedelta(minutes=15)), ("30m", timedelta(minutes=30))),
+    )
+    assert result.labels
+    assert all(item.status is QTLabelStatus.LABELLED for item in result.labels)
+    assert all(item.outcome_state is QTOutcomeState.STOP_FIRST for item in result.labels)
+    assert len({item.q_episode_id for item in result.labels}) == 1
 
 def test_missing_tail_candles_with_elapsed_horizon_are_excluded_not_negative() -> None:
     row = make_feature_row()

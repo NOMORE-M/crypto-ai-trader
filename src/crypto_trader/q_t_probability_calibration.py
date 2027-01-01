@@ -8,12 +8,13 @@ model artifact.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from hashlib import sha256
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Literal
 
 from .early_warning_threshold import DEFAULT_EARLY_THRESHOLD_GRID, EarlyWarningScoreRow
 from .q_t_alert_family import DEFAULT_ENABLED_CELLS
@@ -237,12 +238,14 @@ def _partition_rows(
         if row.partition != partition:
             raise ValueError(f"Expected only {partition} rows.")
         if row.row_id in seen:
-            raise ValueError(f"Duplicate row_id within {partition}.")
+            raise ValueError(
+                f"Duplicate row_id within {partition}; row IDs must be globally unique."
+            )
         seen.add(row.row_id)
         if row.partition_manifest_id != manifest.partition_manifest_ids[partition]:
             raise ValueError(f"{partition} row has a mismatched partition manifest.")
         if row.calibration_attestation_id != manifest.model_output_attestation_id:
-            raise ValueError("Raw logits do not match the frozen model-output attestation.")
+            raise ValueError("raw logits do not match the frozen model-output attestation.")
         if (
             row.horizon != manifest.horizon
             or row.tau_id != manifest.tau_id
@@ -272,26 +275,34 @@ def _validate_day_manifests(
 ) -> dict[str, tuple[date, ...]]:
     frozen: dict[str, tuple[date, ...]] = {}
     for partition in PARTITIONS:
-        days = tuple(sorted(complete_days.get(partition, ())))
-        if any(type(day) is not date for day in days) or len(set(days)) != len(days):
-            raise ValueError(f"{partition} complete-day manifest must contain unique UTC dates.")
+        complete_partition_days = tuple(sorted(complete_days.get(partition, ())))
+        if (
+            any(type(day) is not date for day in complete_partition_days)
+            or len(set(complete_partition_days)) != len(complete_partition_days)
+        ):
+            raise ValueError(
+                f"{partition} complete-day manifest must contain unique UTC dates."
+            )
         rows = observations.get(partition, ())
         row_days = {item.row.feature_as_of.date() for item in rows}
-        if not row_days.issubset(set(days)):
-            raise ValueError(f"Every {partition} row must belong to its complete-day manifest.")
-        if partition in PARTITIONS[:3] and not days:
+        if not row_days.issubset(set(complete_partition_days)):
+            raise ValueError(
+                f"Every {partition} row must belong to its complete-day manifest."
+            )
+        if partition in PARTITIONS[:3] and not complete_partition_days:
             raise ValueError(f"{partition} requires at least one complete UTC day.")
-        frozen[partition] = days
+        frozen[partition] = complete_partition_days
     for index, partition in enumerate(PARTITIONS):
-        days = set(frozen[partition])
-        weeks = {_week(day) for day in days}
+        partition_days = set(frozen[partition])
+        partition_weeks = {_week(day) for day in partition_days}
         for later in PARTITIONS[index + 1:]:
-            other_days = set(frozen[later])
-            if days & other_days:
+            later_days = set(frozen[later])
+            later_weeks = {_week(day) for day in later_days}
+            if partition_days & later_days:
                 raise ValueError("Complete UTC days must be disjoint across every partition.")
-            if weeks & {_week(day) for day in other_days}:
+            if partition_weeks & later_weeks:
                 raise ValueError("A UTC Monday-Sunday week cannot be shared across partitions.")
-            if days and other_days and max(days) >= min(other_days):
+            if partition_days and later_days and max(partition_days) >= min(later_days):
                 raise ValueError(
                     "The probability-calibration blocks must be strictly chronological."
                 )
@@ -381,7 +392,7 @@ def _temperature_gradient(
                     sum(
                         (
                             probability * (logit - true_logit)
-                            for probability, logit in zip(probs, item.logits)
+                            for probability, logit in zip(probs, item.logits, strict=True)
                         ),
                         _ZERO,
                     )
@@ -882,7 +893,7 @@ def select_q_t_alert_family_policy_after_calibration(
     result: QTProbabilityCalibrationResult,
     *,
     candidate_thresholds: Sequence[Decimal] = DEFAULT_EARLY_THRESHOLD_GRID,
-) -> "QTEarlyAlertFamilySelection":
+) -> QTEarlyAlertFamilySelection:
     """Run the unchanged family selector on the frozen, later threshold_fit block."""
     if (
         result.status != "CALIBRATED"

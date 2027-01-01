@@ -15,16 +15,16 @@ from crypto_trader.ai_prediction_decision import (
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import Candle, TrendRegime, VolatilityRegime
 from crypto_trader.surge_evaluation import (
-    FourStateSurgeProbabilities,
     QT_EARLY_FORECAST_SCHEMA_ID,
     QT_EARLY_FORECAST_SCHEMA_VERSION,
     QT_EVENT_EVALUATION_SCHEMA_ID,
     QT_EVENT_EVALUATION_SCHEMA_VERSION,
+    FourStateSurgeProbabilities,
+    QTEarlyForecastObservation,
     SurgeCohortRow,
     SurgeEvaluationConfig,
     SurgeExecutionQuoteEvent,
     SurgeForecastObservation,
-    QTEarlyForecastObservation,
     SurgeSymbolSeries,
     _conditional_outcome_state,
     _simulate_long_exit,
@@ -512,7 +512,12 @@ def test_conditional_cohort_uses_full_grid_and_keeps_all_four_outcomes() -> None
     late_source = make_series("LATE/USDT", surge=True, forecasts=False)
     late_candles = list(late_source.candles)
     late_candles[13] = make_candle(late_source.instrument, 13, "100.5", "101", "100", "100.8")
-    late_candles[14] = make_candle(late_source.instrument, 14, "100.8", "106", "100.5", "105")
+    late_candles[14] = make_candle(
+        late_source.instrument, 14, "100.8", "101.2", "100.5", "100.9"
+    )
+    late_candles[15] = make_candle(
+        late_source.instrument, 15, "100.9", "106", "100.5", "105"
+    )
     late = replace(late_source, candles=tuple(late_candles))
     stopped = make_series("STOP/USDT", collision=True, forecasts=False)
     quiet = make_series("QUIET/USDT", surge=False, forecasts=False)
@@ -1155,13 +1160,13 @@ def make_q_early_forecast(
     feature_time = features.as_of.astimezone(UTC)
     generated_at = forecast.generated_at.astimezone(UTC)
     feature_ready = feature_available_at or max(
-        feature_time + timedelta(milliseconds=100),
+        feature_time + timedelta(microseconds=100),
         generated_at,
     )
-    inference_start = inference_started_at or feature_ready + timedelta(milliseconds=100)
-    inference_complete = inference_completed_at or inference_start + timedelta(milliseconds=100)
+    inference_start = inference_started_at or feature_ready + timedelta(microseconds=100)
+    inference_complete = inference_completed_at or inference_start + timedelta(microseconds=100)
     available = forecast_available_at or max(
-        inference_complete + timedelta(milliseconds=100),
+        inference_complete + timedelta(microseconds=100),
         generated_at,
     )
     early_probability = forecast.surge_probability / Decimal("2")
@@ -1779,11 +1784,12 @@ def test_event_execution_compares_one_naive_breakout_per_episode_without_replayi
 
 
 def test_event_execution_selects_earliest_availability_not_earliest_feature_row() -> None:
-    initial = make_q_event_series(target=True)
+    initial = make_q_event_series(target=True, target_index=15)
     first_time = initial.candles[12].close_time
     later_row_time = initial.candles[13].close_time
     series = make_q_event_series(
         target=True,
+        target_index=15,
         forecast_available_at_by_index={
             12: first_time + timedelta(minutes=7),
             13: later_row_time + timedelta(milliseconds=1300),
@@ -1808,6 +1814,7 @@ def test_event_execution_selects_earliest_availability_not_earliest_feature_row(
     )
     assert event.first_warning_available_at == later_point.forecast_available_at
     assert event.first_warning_feature_as_of == later_row_time
+    assert event.first_alert_available_at == later_point.forecast_available_at
     assert event.selected_feature_as_of == later_row_time
     assert event.selected_source_row_id == next(
         row.row_id for row in cohort.rows if row.feature_as_of == later_row_time
@@ -1864,22 +1871,34 @@ def test_event_execution_keeps_late_alert_after_target_availability() -> None:
 
 
 @pytest.mark.parametrize(
-    ("outcome", "tau", "expected_class"),
+    ("outcome", "tau_id", "tau", "expected_class"),
     [
-        ("late_target_only", timedelta(minutes=5) - timedelta(milliseconds=2), "late_target_only"),
-        ("stop_first", timedelta(minutes=5), "stop_first"),
-        ("no_event", timedelta(minutes=5), "no_event"),
+        (
+            "late_target_only", "outside",
+            timedelta(minutes=5) - timedelta(milliseconds=2), "late_target_only",
+        ),
+        ("stop_first", "five", timedelta(minutes=5), "stop_first"),
+        ("no_event", "five", timedelta(minutes=5), "no_event"),
     ],
 )
 def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailable(
     outcome: str,
+    tau_id: str,
     tau: timedelta,
     expected_class: str,
 ) -> None:
     series = make_q_event_series(
         target=outcome == "late_target_only",
-        target_index=16 if outcome == "late_target_only" else 14,
+        target_index=18 if outcome == "late_target_only" else 14,
     )
+    if outcome == "late_target_only":
+        candles = list(series.candles)
+        # End the quiet episode before the target; otherwise the target candle
+        # itself becomes a later Q row whose own tau window contains the touch.
+        candles[17] = make_candle(
+            series.instrument, 17, "100.5", "102.4", "100", "102"
+        )
+        series = replace(series, candles=tuple(candles))
     if outcome == "stop_first":
         candles = list(series.candles)
         candles[14] = make_candle(
@@ -1889,19 +1908,20 @@ def test_event_execution_keeps_false_alert_classes_and_unfilled_costs_unavailabl
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
+    tau_id = "five" if tau == timedelta(minutes=5) else "outside"
     report = evaluate_surge_event_execution(
         (series,),
         cohort,
         {},
         {},
         early_probability_threshold=Decimal("0.40"),
-        tau_variants={"15m": (("case", tau),)},
+        tau_variants={"15m": ((tau_id, tau),)},
     )
 
     event = report.events[0]
-    metrics = report.by_horizon_window[f"15m|case"]
+    metrics = report.by_horizon_window[f"15m|{tau_id}"]
     class_metrics = report.by_horizon_window_and_false_alert_class[
-        f"15m|case|{expected_class}"
+        f"15m|{tau_id}|{expected_class}"
     ]
     assert event.is_early_event is False
     assert event.is_censored is False
@@ -2180,7 +2200,15 @@ def test_event_execution_false_alert_rate_uses_complete_eligible_utc_days_only()
 
 
 def test_event_detection_counts_episode_once_and_keeps_earliest_valid_warning() -> None:
-    series = make_q_event_series(target=True)
+    series = make_q_event_series(
+        target=True,
+        generated_at_by_index={
+            12: BASE + timedelta(minutes=65) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+            13: BASE + timedelta(minutes=70) - timedelta(milliseconds=1)
+            + timedelta(microseconds=100),
+        },
+    )
     cohort = build_surge_conditional_cohort(
         (series,), horizons=(("15m", timedelta(minutes=15)),)
     )
@@ -2281,7 +2309,7 @@ def test_delayed_inference_and_packaging_reduce_lead_time_to_actual_availability
     )
 
     result = report.episodes[0]
-    target_time = result.target_time
+    target_time = result.target_time_lower_bound
     assert target_time is not None
     assert result.first_warning_available_at == forecast_available
     assert result.first_warning_feature_as_of == feature_time
