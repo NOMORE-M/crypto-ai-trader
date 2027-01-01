@@ -340,7 +340,7 @@ write_record() {
 
 for branch in "${BRANCHES[@]}"; do
     case "$branch" in
-        main|w1/*|w2/*|RUN_NOT_STARTED)
+        main|w1/*|w2/*|worker/*|RUN_NOT_STARTED)
             write_record "$W1_RECORDS" worker-1 "$branch"
             ;;
         *)
