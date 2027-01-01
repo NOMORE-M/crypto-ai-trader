@@ -72,6 +72,7 @@ from crypto_trader.learning_application import (
     _estimate_round_trip_cost,
     _ExecutionMarketDataSource,
     _model_feature_vector,
+    _protection_intent_state_key,
     _runtime_prediction_config,
     _send_dashboard_http_response,
     _training_summary_compatibility,
@@ -1503,6 +1504,10 @@ def make_application_runtime(
     timeframe: str = "1m",
     prediction_horizon: PredictionHorizon | None = None,
     maximum_feature_age_seconds: float = 120.0,
+    paper_database_path: str = ":memory:",
+    maximum_fill_quantity_per_tick: Decimal | None = None,
+    order_notional: Decimal = Decimal("50"),
+    order_expiry_seconds: int = 86400,
 ) -> tuple[
     LocalApplicationOrchestrator,
     TradingExecutionModule,
@@ -1531,12 +1536,14 @@ def make_application_runtime(
             maximum_market_price_age_seconds=10,
         ),
         config=PaperExecutionConfig(
-            database_path=":memory:",
+            database_path=paper_database_path,
             quote_asset="USDT",
             starting_cash=Decimal("10000"),
             fee_rate=Decimal("0"),
             slippage_basis_points=Decimal("0"),
+            maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
             maximum_ticker_age_seconds=10,
+            order_expiry_seconds=order_expiry_seconds,
         ),
         clock=clock,
     )
@@ -1563,7 +1570,7 @@ def make_application_runtime(
         minimum_history_candles=21,
         maximum_instruments_per_cycle=1,
         maximum_orders_per_cycle=1,
-        order_notional=Decimal("50"),
+        order_notional=order_notional,
         cycle_interval_seconds=60,
         maximum_ticker_age_seconds=5,
         database_path=database_path,
@@ -1579,6 +1586,107 @@ def make_application_runtime(
         clock=clock,
     )
     return application, trading, selected
+
+
+async def leave_unprotected_partial_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    extra_fill_slices: int = 0,
+) -> tuple[Path, Path, Instrument, str, datetime]:
+    """Simulate process loss after the fill commit but before plan persistence."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    application_path = tmp_path / "application.sqlite3"
+    paper_path = tmp_path / "paper.sqlite3"
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_notional=Decimal("100"),
+        order_expiry_seconds=1,
+    )
+
+    async def interrupt_after_fill(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("simulated interruption before protection plan persistence")
+
+    monkeypatch.setattr(application, "_ensure_protective_plan", interrupt_after_fill)
+    summary = await application.run_cycle()
+    assert summary.orders_submitted == 1
+    assert summary.status == "degraded"
+    decision = application.recent_decisions()[0]
+    client_order_id = decision["client_order_id"]
+    assert client_order_id is not None
+    details = await trading.get_order_details(client_order_id)
+    assert details is not None
+    assert details.result.status is OrderStatus.PARTIALLY_FILLED
+    assert details.result.filled_quantity == Decimal("0.4")
+    for _ in range(extra_fill_slices):
+        await trading.process_open_orders()
+    details = await trading.get_order_details(client_order_id)
+    assert details is not None
+    expected_fill_quantity = Decimal("0.4") * Decimal(extra_fill_slices + 1)
+    assert details.result.filled_quantity == expected_fill_quantity
+    assert await trading.get_exit_plan(selected) is None
+    assert application.store.get_state_value(
+        _protection_intent_state_key(selected)
+    ) is not None
+    restart_time = application.clock.now_utc()
+    await trading.close()
+    application.close()
+    return application_path, paper_path, selected, client_order_id, restart_time
+
+
+async def leave_open_unfilled_buy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    order_expiry_seconds: int = 86400,
+    maximum_fill_quantity_per_tick: Decimal | None = Decimal("0.4"),
+) -> tuple[Path, Path, Instrument, str, datetime]:
+    """Simulate interruption after durable BUY creation but before matching."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    application_path = tmp_path / "application.sqlite3"
+    paper_path = tmp_path / "paper.sqlite3"
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=maximum_fill_quantity_per_tick,
+        order_expiry_seconds=order_expiry_seconds,
+    )
+
+    async def interrupt_after_order_persisted(
+        *_args: Any, **_kwargs: Any
+    ) -> tuple[int, str | None]:
+        raise RuntimeError("simulated interruption after paper order persistence")
+
+    monkeypatch.setattr(
+        trading,
+        "_record_venue_filter_evaluation",
+        interrupt_after_order_persisted,
+    )
+    summary = await application.run_cycle()
+    assert summary.status == "degraded"
+    decision = application.recent_decisions()[0]
+    client_order_id = decision["client_order_id"]
+    assert client_order_id is not None
+    details = await trading.get_order_details(client_order_id)
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert details.result.filled_quantity == Decimal("0")
+    assert await trading.get_exit_plan(selected) is None
+    assert application.store.get_state_value(
+        _protection_intent_state_key(selected)
+    ) is not None
+    restart_time = application.clock.now_utc()
+    await trading.close()
+    application.close()
+    return application_path, paper_path, selected, client_order_id, restart_time
 
 
 def test_application_runtime_config_loads_protective_stop_settings() -> None:
@@ -2229,6 +2337,712 @@ async def test_application_model_decision_submits_paper_order_and_attaches_stop(
     ) < Decimal("1e-20")
     await trading.close()
     application.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age_seconds", (0, 2))
+async def test_restart_restores_partial_buy_protection_before_residual_refresh_or_expiry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    age_seconds: int,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    restarted, trading, selected_after_restart = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    assert selected_after_restart == selected
+    restarted.clock.current = restart_time + timedelta(seconds=age_seconds)
+    original_process = trading.process_protective_exits
+    observed: list[OrderStatus] = []
+    observed_modes: list[bool] = []
+
+    async def require_recovery_before_processing(
+        *, advance_open_orders: bool = True
+    ):
+        plan = await trading.get_exit_plan(selected)
+        details = await trading.get_order_details(client_order_id)
+        assert plan is not None
+        assert details is not None
+        assert details.result.status is OrderStatus.PARTIALLY_FILLED
+        assert plan.quantity == Decimal("0.4")
+        assert advance_open_orders is True
+        observed.append(details.result.status)
+        observed_modes.append(advance_open_orders)
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", require_recovery_before_processing
+    )
+    await restarted.run_cycle()
+
+    details = await trading.get_order_details(client_order_id)
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert observed == [OrderStatus.PARTIALLY_FILLED]
+    assert observed_modes == [True]
+    assert details is not None
+    assert details.result.status is OrderStatus.CANCELLED
+    assert position.quantity == Decimal("0.4")
+    assert plan is not None
+    assert plan.quantity == position.quantity
+    assert restarted.store.get_state_value(_protection_intent_state_key(selected)) is None
+    assert restarted.health_snapshot().protection_recovery_status == "ready"
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_recovery_protects_cumulative_quantity_after_multiple_partial_buy_slices(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_unprotected_partial_entry(
+            tmp_path,
+            monkeypatch,
+            extra_fill_slices=1,
+        )
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    await restarted.run_cycle()
+    details = await trading.get_order_details(client_order_id)
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert details is not None
+    assert details.result.status is OrderStatus.CANCELLED
+    assert position.quantity == Decimal("0.8")
+    assert plan is not None
+    assert plan.quantity == position.quantity
+    assert plan.quantity <= position.quantity
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_zero_fill_buy_does_not_create_a_protective_plan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, _ = (
+        await leave_open_unfilled_buy(tmp_path, monkeypatch)
+    )
+    reopened, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+    )
+    details = await trading.get_order_details(client_order_id)
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert details.result.filled_quantity == Decimal("0")
+    assert position.quantity == Decimal("0")
+    assert plan is None
+    await trading.close()
+    reopened.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_recovery_intent_blocks_residual_buy_refresh_and_exposes_unknown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    corrupted, corrupted_trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    corrupted.store.set_state_value(
+        _protection_intent_state_key(selected),
+        "{malformed protection intent",
+        corrupted.clock.now_utc(),
+    )
+    await corrupted_trading.close()
+    corrupted.close()
+
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    original_process = trading.process_protective_exits
+    observed_modes: list[bool] = []
+
+    async def hold_unprotected_entry_orders(
+        *, advance_open_orders: bool = True
+    ):
+        observed_modes.append(advance_open_orders)
+        assert advance_open_orders is False
+        assert await trading.get_exit_plan(selected) is None
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", hold_unprotected_entry_orders
+    )
+    summary = await restarted.run_cycle()
+    details = await trading.get_order_details(client_order_id)
+    assert summary.status == "degraded"
+    assert observed_modes == [False]
+    assert details is not None
+    assert details.result.status is OrderStatus.PARTIALLY_FILLED
+    assert restarted.health_snapshot().protection_recovery_status == "unknown"
+    assert restarted.store.get_state_value("protection-recovery:status") == "unknown"
+    assert restarted.store.get_state_value(
+        "protection-recovery:last-issue"
+    ) is not None
+    expected_instrument_key = "|".join(
+        (
+            selected.exchange_id,
+            selected.market_type,
+            selected.product_type,
+            selected.symbol,
+        )
+    )
+    assert expected_instrument_key in (
+        restarted.health_snapshot().protection_recovery_blocked_instruments
+    )
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_independent_monitor_recovers_positive_position_without_existing_plan(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, _ = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    original_process = trading.process_protective_exits
+    observed: list[bool] = []
+
+    async def require_plan_before_monitor_poll(
+        *, advance_open_orders: bool = True
+    ):
+        assert advance_open_orders is False
+        plan = await trading.get_exit_plan(selected)
+        details = await trading.get_order_details(client_order_id)
+        assert plan is not None
+        assert details is not None
+        assert details.result.status is OrderStatus.PARTIALLY_FILLED
+        observed.append(advance_open_orders)
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", require_plan_before_monitor_poll
+    )
+    monitor = asyncio.create_task(restarted._run_protective_exit_monitor())
+    try:
+        async def wait_for_recovery() -> None:
+            while not observed:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_recovery(), timeout=2)
+    finally:
+        restarted._stop_event.set()
+        await asyncio.wait_for(monitor, timeout=2)
+
+    details = await trading.get_order_details(client_order_id)
+    plan = await trading.get_exit_plan(selected)
+    assert observed == [False]
+    assert details is not None
+    assert details.result.status is OrderStatus.CANCELLED
+    assert plan is not None
+    assert restarted.health_snapshot().protection_recovery_status == "ready"
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_existing_plan_is_preserved_after_restart_without_widening_or_replacement(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path = tmp_path / "application.sqlite3"
+    paper_path = tmp_path / "paper.sqlite3"
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    original_ensure = application._ensure_protective_plan
+
+    async def interrupt_after_plan(
+        *args: object, **kwargs: object
+    ) -> None:
+        await original_ensure(*args, **kwargs)
+        raise RuntimeError("simulated interruption after plan persistence")
+
+    monkeypatch.setattr(application, "_ensure_protective_plan", interrupt_after_plan)
+    first = await application.run_cycle()
+    assert first.orders_submitted == 1
+    before = await trading.get_exit_plan(selected)
+    assert before is not None
+    await trading.close()
+    application.close()
+
+    restarted, trading_after, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    await restarted.run_cycle()
+    after = await trading_after.get_exit_plan(selected)
+    assert after == before
+    assert restarted.health_snapshot().protection_recovery_status == "ready"
+    await trading_after.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_verified_open_buy_can_fill_and_is_protected_before_residual_refresh(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_open_unfilled_buy(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    calls: list[bool] = []
+    original_process = trading.process_protective_exits
+
+    async def observe_order_refresh(*, advance_open_orders: bool = True):
+        calls.append(advance_open_orders)
+        assert advance_open_orders is True
+        details_before = await trading.get_order_details(client_order_id)
+        assert details_before is not None
+        if len(calls) == 1:
+            assert await trading.get_exit_plan(selected) is None
+            assert details_before.result.status is OrderStatus.PENDING
+        else:
+            plan_before = await trading.get_exit_plan(selected)
+            assert plan_before is not None
+            assert details_before.result.status is OrderStatus.PARTIALLY_FILLED
+            assert plan_before.quantity == Decimal("0.4")
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(trading, "process_protective_exits", observe_order_refresh)
+    await restarted.run_cycle()
+    first_cycle_plan = await trading.get_exit_plan(selected)
+    first_cycle_order = await trading.get_order_details(client_order_id)
+    assert first_cycle_plan is not None
+    assert first_cycle_order is not None
+    assert first_cycle_order.result.status is OrderStatus.PARTIALLY_FILLED
+    assert first_cycle_plan.quantity == Decimal("0.4")
+
+    # The next cycle sees the new plan first and cancels the residual before
+    # it can be advanced or expired.
+    await restarted.run_cycle()
+
+    details = await trading.get_order_details(client_order_id)
+    position = await trading.get_position(selected)
+    plan = await trading.get_exit_plan(selected)
+    assert calls == [True, True]
+    assert details is not None
+    assert details.result.status is OrderStatus.CANCELLED
+    assert position.quantity == Decimal("0.4")
+    assert plan is not None
+    assert plan.quantity == position.quantity
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_verified_open_unfilled_buy_prevents_duplicate_entry_submission(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_open_unfilled_buy(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=2)
+    original_process = trading.process_protective_exits
+    process_modes: list[bool] = []
+
+    async def preserve_verified_pending_buy(
+        *, advance_open_orders: bool = True
+    ):
+        process_modes.append(advance_open_orders)
+        assert advance_open_orders is True
+        return await original_process(advance_open_orders=False)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", preserve_verified_pending_buy
+    )
+    summary = await restarted.run_cycle()
+
+    details = await trading.get_order_details(client_order_id)
+    open_orders = tuple(
+        item for item in trading.store.list_open_orders()
+        if item.request.instrument == selected
+        and item.request.side is OrderSide.BUY
+        and not item.request.reduce_only
+    )
+    position = await trading.get_position(selected)
+    assert summary.orders_submitted == 0
+    assert process_modes == [True]
+    assert position.quantity == Decimal("0")
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert len(open_orders) == 1
+    expected_key = "|".join(
+        (
+            selected.exchange_id,
+            selected.market_type,
+            selected.product_type,
+            selected.symbol,
+        )
+    )
+    assert restarted._protection_recovery_pending_buy_instruments == (
+        expected_key,
+    )
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_open_buy_with_corrupt_intent_is_not_expired_before_review(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, client_order_id, restart_time = (
+        await leave_open_unfilled_buy(
+            tmp_path,
+            monkeypatch,
+            order_expiry_seconds=1,
+        )
+    )
+    corrupt, corrupt_trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+    )
+    corrupt.store.set_state_value(
+        _protection_intent_state_key(selected),
+        "{truncated intent",
+        corrupt.clock.now_utc(),
+    )
+    await corrupt_trading.close()
+    corrupt.close()
+
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        order_expiry_seconds=1,
+    )
+    restarted.clock.current = restart_time + timedelta(seconds=3)
+    calls: list[bool] = []
+    original_process = trading.process_protective_exits
+
+    async def prevent_unprotected_refresh(*, advance_open_orders: bool = True):
+        calls.append(advance_open_orders)
+        assert advance_open_orders is False
+        details = await trading.get_order_details(client_order_id)
+        assert details is not None
+        assert details.result.status is OrderStatus.PENDING
+        return await original_process(advance_open_orders=advance_open_orders)
+
+    monkeypatch.setattr(
+        trading, "process_protective_exits", prevent_unprotected_refresh
+    )
+    summary = await restarted.run_cycle()
+    details = await trading.get_order_details(client_order_id)
+    assert summary.status == "degraded"
+    assert calls == [False]
+    assert details is not None
+    assert details.result.status is OrderStatus.PENDING
+    assert restarted.health_snapshot().protection_recovery_status == "unknown"
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stop_loss_fraction", "take_profit_fraction"),
+    ((Decimal("0.06"), None), (None, Decimal("0.08"))),
+)
+async def test_stop_only_and_take_profit_only_configs_restore_plans(
+    tmp_path: Path,
+    stop_loss_fraction: Decimal | None,
+    take_profit_fraction: Decimal | None,
+) -> None:
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(tmp_path / "application.sqlite3"),
+        paper_database_path=str(tmp_path / "paper.sqlite3"),
+    )
+    application.config = replace(
+        application.config,
+        stop_loss_fraction=stop_loss_fraction,
+        take_profit_fraction=take_profit_fraction,
+        trailing_activation_fraction=None,
+        trailing_distance_fraction=None,
+    )
+    summary = await application.run_cycle()
+    plan = await trading.get_exit_plan(selected)
+    position = await trading.get_position(selected)
+    assert summary.orders_filled == 1
+    assert plan is not None
+    assert plan.quantity == position.quantity
+    assert (plan.stop_loss_price is not None) is (stop_loss_fraction is not None)
+    assert (plan.take_profit_price is not None) is (take_profit_fraction is not None)
+    assert plan.trailing_activation_price is None
+    await trading.close()
+    application.close()
+
+
+@pytest.mark.asyncio
+async def test_existing_trusted_protective_sell_survives_application_restart_unchanged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, _, _ = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    first, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.1"),
+    )
+    assert not await first._recover_positive_long_protection()
+    ticker = first.market.tickers[selected.symbol]
+    first.market.tickers[selected.symbol] = replace(
+        ticker,
+        last_price=Decimal("90"),
+        bid_price=Decimal("89"),
+        ask_price=Decimal("91"),
+    )
+    await trading.process_protective_exits(advance_open_orders=False)
+    position_before = await trading.get_position(selected)
+    plan_before = await trading.get_exit_plan(selected)
+    open_protective_orders = tuple(
+        item
+        for item in trading.store.list_open_orders()
+        if item.request.instrument == selected and item.is_protective_exit
+    )
+    assert position_before.quantity > Decimal("0")
+    assert plan_before is not None
+    assert plan_before.quantity == position_before.quantity
+    assert len(open_protective_orders) == 1
+    protective_before = open_protective_orders[0]
+    assert protective_before.result.status is OrderStatus.PARTIALLY_FILLED
+    await trading.close()
+    first.close()
+
+    restarted, trading_after, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.1"),
+    )
+    blocked = await restarted._recover_positive_long_protection()
+    position_after = await trading_after.get_position(selected)
+    plan_after = await trading_after.get_exit_plan(selected)
+    protective_after = await trading_after.get_order_details(
+        protective_before.request.client_order_id
+    )
+    assert not blocked
+    assert position_after.quantity == position_before.quantity
+    assert plan_after == plan_before
+    assert protective_after is not None
+    assert protective_after.request == protective_before.request
+    assert protective_after.result == protective_before.result
+    assert protective_after.fills == protective_before.fills
+    await trading_after.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_existing_plan_that_undercovers_long_inventory_is_unknown_and_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path, paper_path, selected, _, _ = (
+        await leave_unprotected_partial_entry(tmp_path, monkeypatch)
+    )
+    restarted, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+    )
+    await restarted._ensure_protective_plan(selected)
+    position = await trading.get_position(selected)
+    original = await trading.get_exit_plan(selected)
+    assert original is not None
+    assert original.quantity == position.quantity
+
+    undersized = await trading.set_exit_plan(
+        selected,
+        quantity=Decimal("0.2"),
+        stop_loss_price=original.stop_loss_price,
+        take_profit_price=original.take_profit_price,
+        trailing_activation_price=original.trailing_activation_price,
+        trailing_distance_fraction=original.trailing_distance_fraction,
+        horizon_exit_at=original.horizon_exit_at,
+    )
+    assert undersized.quantity < position.quantity
+
+    blocked = await restarted._recover_positive_long_protection()
+
+    preserved = await trading.get_exit_plan(selected)
+    assert blocked is True
+    assert preserved == undersized
+    assert restarted.health_snapshot().protection_recovery_status == "unknown"
+    await trading.close()
+    restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_horizon_only_and_trailing_only_intents_create_valid_plans(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_path = tmp_path / "application.sqlite3"
+    paper_path = tmp_path / "paper.sqlite3"
+    application, trading, selected = make_application_runtime(
+        with_model=True,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(application_path),
+        paper_database_path=str(paper_path),
+    )
+    application.config = replace(
+        application.config,
+        stop_loss_fraction=None,
+        take_profit_fraction=None,
+        trailing_activation_fraction=None,
+        trailing_distance_fraction=None,
+    )
+    horizon_only = await application.run_cycle()
+    assert horizon_only.orders_filled == 1
+    plan = await trading.get_exit_plan(selected)
+    assert plan is not None
+    assert plan.stop_loss_price is None
+    assert plan.take_profit_price is None
+    assert plan.trailing_activation_price is None
+    assert plan.horizon_exit_at is not None
+    await trading.close()
+    application.close()
+
+    trailing_app_path, trailing_paper_path, trailing_selected, _, _ = (
+        await leave_unprotected_partial_entry(
+            tmp_path / "trailing-only",
+            monkeypatch,
+        )
+    )
+    intent_store = ApplicationRunStore(str(trailing_app_path))
+    intent_key = _protection_intent_state_key(trailing_selected)
+    serialized = intent_store.get_state_value(intent_key)
+    assert serialized is not None
+    payload = json.loads(serialized)
+    payload["stop_loss_fraction"] = None
+    payload["take_profit_fraction"] = None
+    payload["horizon_exit_at"] = None
+    payload["trailing_activation_fraction"] = "0.05"
+    payload["trailing_distance_fraction"] = "0.02"
+    intent_store.set_state_value(
+        intent_key,
+        json.dumps(payload, separators=(",", ":"), sort_keys=True),
+        BASE,
+    )
+    intent_store.close()
+
+    trailing_application, trailing_trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+        database_path=str(trailing_app_path),
+        paper_database_path=str(trailing_paper_path),
+        maximum_fill_quantity_per_tick=Decimal("0.4"),
+        order_expiry_seconds=1,
+    )
+    await trailing_application.run_cycle()
+    trailing_plan = await trailing_trading.get_exit_plan(trailing_selected)
+    assert trailing_plan is not None
+    assert trailing_plan.stop_loss_price is None
+    assert trailing_plan.take_profit_price is None
+    assert trailing_plan.trailing_activation_price is not None
+    assert trailing_plan.trailing_distance_fraction == Decimal("0.02")
+    assert trailing_plan.horizon_exit_at is None
+    await trailing_trading.close()
+    trailing_application.close()
 
 
 @pytest.mark.asyncio
