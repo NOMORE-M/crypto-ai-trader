@@ -6,7 +6,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | No active assignment | — | — | IDLE / #510 and #484 DONE; #327 retired as superseded (PR closed unmerged, source branch preserved); #335 and #359 remain DEFERRED; no next task released |
+| Sole implementation worker | SCORECARD-487-STAGE2 — ledger-backed provenance integration | `worker/qt-scorecard-ledger-stage2` | New follow-on PR linked to [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487); #521 is merged | RELEASED / ACTIVE on 1 Jan 2027; #484 prerequisite merged; implementation is interface/tests only, no market rows or candidate selection; base main `718e9433f548bb95ea9fdd4af86cba703e411b26` |
 | Research lead | Repository efficiency/control-plane refactor; resolve policy conflict and complete worker-identity-ref cleanup | `ai/repo-efficiency-20261230` | [#523](https://github.com/NOMORE-M/crypto-ai-trader/pull/523) | BLOCKED / NOT MERGE-READY; head `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`, base `5983c2c23115a816efbf48e306c6a85da7785dea`, 17 ahead / 0 behind; GitHub mergeable=false; latest recorded workflow validates resolver/scope/change-record only and skips Python; VMware NOT RUN; `.github/workflows/*` edits conflict with main AGENTS.md §7 |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
@@ -21,6 +21,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 4 | Resume partial-LONG-BUY protection recovery; preserve durable intent, exact inventory, fail-closed UNKNOWN and trusted reduce-only SELL invariants | `w2/partial-entry-protection-recovery-order-20261228` | #510 / #507 | DONE — exact tested head `c6e16e1a95848f819ef814f7378265bed8661491`; VMware exact-head result `ALL_STAGES=PASS`, zero failures, exact main also PASS; 178 application tests and changed-path Ruff/mypy/shell checks passed; report published at `vm-results` commit `45184fb8f458d8eb721099e4085b30ad88625823`; squash-merged as `0088487cfcdcaee71b01c0b1089320bca5119ab3`; #507 closed/completed |
 | 5 | Complete immutable trial ledger and validation firewall; record every hypothesis including failed/null/synthetic-only trials; only completed paired eligible candidates may use selection partition | `w2/trial-ledger-validation-firewall-20261228` | #484 | DONE — candidate `b8de3d752754804fcbec2bb94548709d8afe1f94` and baseline `0088487cfcdcaee71b01c0b1089320bca5119ab3` both had owner VMware `ALL_STAGES=PASS`, zero failures / `ALL_BRANCHES=PASS`; run `20270101T041808Z-44218`, report published at `vm-results` commit `aaa2297cb003a7631ba623d5e4b448bb138d543f`; squash-merged as `718e9433f548bb95ea9fdd4af86cba703e411b26`; remote task branch deleted |
 | 6 | Review old agent/workflow documentation; retire #327 if fully superseded by current canonical instructions | `docs/agents-research-lead-worker-assignments-20261223` | #327 | RETIRED / SUPERSEDED — current main `AGENTS.md` §§0–17 and `ai/team` control plane are canonical; old Section 19 two-worker/queue model is stale. PR closed unmerged on 1 Jan 2027 by research-lead comment `8273024035`; source branch and history preserved. Section 18 signal-to-fill material was not merged and would require a separate product-contract task if needed |
+| 7 | Implement #487 Stage 2: bind scorecard selection provenance to the immutable #484 trial ledger and six frozen split manifests; no market selection | `worker/qt-scorecard-ledger-stage2` | #487 / follow-on PR to merged #521 | RELEASED / ACTIVE — ledger-backed registration/outcome/fingerprint checks and synthetic regressions only; current main `718e9433f548bb95ea9fdd4af86cba703e411b26`; no market rows, fitting or holdout access |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -28,9 +29,9 @@ PR #521 is merged and its exact tested candidate plus post-merge main both passe
 
 | Issue | Current disposition | Follow-up rule |
 |---|---|---|
-| #487 | Main scorecard/actionability deliverable merged in #521; GitHub issue remains open | Reconcile its acceptance checklist and close only if every requirement is satisfied by the merged code/evidence |
-| #486 | Synthetic buy-pressure/price-response formula, tests and research note were included in #521; empirical value remains NOT_EVALUABLE | Keep open until its remaining acceptance scope is explicitly dispositioned; any empirical comparison remains gated by #484 and eligible data/authorisation |
-| #454 | Sequential-alert stopping/re-arm design note was included in #521; no production detector or parameter selection was implemented | Keep implementation/selection follow-up gated by #484 and separate owner authorisation; do not treat the design note as detector acceptance |
+| #487 | Stage 1 scorecard/actionability deliverable merged in #521; Stage 2 ledger-backed provenance integration is now ACTIVE on a new follow-on branch/PR | Bind candidate IDs and exact six split manifests to #484 ledger state; threshold selection partition is `threshold_fit`; no market data or selection in this task |
+| #486 | Synthetic buy-pressure/price-response formula, tests and research note were included in #521; empirical value remains NOT_EVALUABLE | No empirical ablation until eligible cohort and separate authorization; preserve as a hypothesis only |
+| #454 | Sequential-alert stopping/re-arm design note was included in #521; no detector or parameter was selected | Implementation/selection remains blocked by separate owner authorization and the #94/#347 data gates; do not treat design note as detector acceptance |
 
 These are issue-level follow-ups, not permission to create duplicate PRs. Attach any future implementation to the existing cohesive PR only if that PR is still open and the scope remains within its acceptance boundary; #521 is merged, so any genuinely new code deliverable requires its own task/PR and queue entry.
 
@@ -69,7 +70,7 @@ This is a post-queue maintenance milestone, not an active task and not permissio
 ## Dependencies and acceptance
 
 - #521, #519, #495, #507/#510 and #484 are DONE / MERGED / CLOSED. Current main includes the #510 and #484 squash merges; `ai/team:QUEUE.md` is the active worker order.
-- #495, #507/#510 and #484 are DONE / CLOSED / MERGED. #327 is retired as superseded; its source branch is preserved. #523 remains a separate research-lead-owned blocked PR and no longer gates a worker task. #335 and #359 remain DEFERRED; worker-1 is IDLE with no released task.
+- #495, #507/#510 and #484 are DONE / CLOSED / MERGED. #327 is retired as superseded; its source branch is preserved. #487 Stage 2 is RELEASED / ACTIVE to worker-1; #484 is the completed prerequisite. #486 synthetic package and #454 design note remain delivered, with empirical/production follow-ups blocked by data and separate authorization. #523 remains research-lead-owned; #335 and #359 remain DEFERRED.
 - #523 is a research-lead-owned control-plane PR, independent of the product-code queue, but #327 disposition depends on its final outcome.
 - #487/#486/#454 remain visible as issue records after #521 merge; follow the linked-issue reconciliation table above and never assume merge alone closes all three.
 - Each task's existing issue/PR remains its single technical destination. Do not create duplicate issues, branches or PRs.
