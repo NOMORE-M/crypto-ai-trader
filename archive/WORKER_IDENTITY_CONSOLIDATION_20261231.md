@@ -24,20 +24,20 @@ The `w2/*` refs are task branches, not worker identity branches. They remain int
 
 The retired identity details are preserved here before branch cleanup. The control plane now defines exactly one implementation-worker member and one implementation-worker identity branch: `ai/member/worker-1`.
 
-The retired remote ref `ai/member/worker-2` was still present in the remote branch listing at the time this record was created. The connected GitHub toolset exposed branch listing and ref updates, but no remote ref-delete operation. Therefore the ref deletion itself remains pending an authenticated Git operation; do not describe the branch as deleted until `git push origin --delete ai/member/worker-2` succeeds and a fresh `git ls-remote --heads origin ai/member/worker-2` confirms absence.
+The retired remote ref `ai/member/worker-2` was deleted by the owner on 1 January 2027 from the authenticated repository checkout.
 
-Suggested safe deletion sequence from an authenticated repository checkout:
-
-```bash
+Recorded terminal sequence:
+```text
 git fetch origin
 git ls-remote --heads origin ai/member/worker-2
-# Confirm the returned SHA is the retired identity head above.
+0683dc1adfe96d93acb36bafb64b5dd329b70ae3 refs/heads/ai/member/worker-2
 git push origin --delete ai/member/worker-2
+- [deleted] ai/member/worker-2
 git ls-remote --heads origin ai/member/worker-2
-# Expected: no output.
+# No output; ref absent.
 ```
 
-This deletion applies only to the retired identity ref. Do not delete or rename any `w2/*` task branch, `ai/member/worker-1`, owner, research-lead, reviewer, `ai/team`, `main`, or `vm-results`.
+Independent GitHub remote-branch search after deletion returned zero matches for `ai/member/worker-2`. The retired identity cleanup is therefore COMPLETE. The deletion applied only to this identity ref. No `w2/*` task branch was deleted or renamed.
 
 ## Operating invariant
 
