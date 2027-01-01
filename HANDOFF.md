@@ -198,3 +198,18 @@ The current source allowlist excludes `worker/*`; the harness covers only legacy
 **#525 test-first checkpoint:** branch head `6aa2fb1038a610f40ebebfe9bf21508a9766a947` is two commits ahead of exact base and changes only `scripts/test_publish_vm_results.sh`. The new synthetic worker passing/failing, exact SHA/stage and unknown-namespace assertions are in place; publisher source is unchanged. Owner must run `bash scripts/test_publish_vm_results.sh` from a detached worktree of this exact branch to demonstrate the expected missing-worker record before the publisher allowlist change. No test output has been run/observed yet.
 
 **#525 baseline reproduction / implementation checkpoint:** Owner ran the new regression harness against test-only head `6aa2fb1038a610f40ebebfe9bf21508a9766a947`; expected failure was confirmed: missing `BRANCH=worker/sample-task`, exit 1. This proves the original publisher omission. Fix now explicitly allows `worker/*`, preserving legacy prefixes and unknown-namespace filtering. PR #526 is open as DRAFT. Current exact head `4450bbd616103a7019ba9a20c9f71b403f42c8a4`, base main `63bc07f8d3bc6bfc751b187ee77241b8a910c852`, three intended paths only. Post-fix `bash -n` and the synthetic publisher regression harness remain NOT RUN; owner was given a bounded detached-worktree command. VMware validation not run.
+
+
+
+## #525 exact-head validation complete — 1 Jan 2027
+
+Owner completed focused and exact-head VMware validation for [PR #526](https://github.com/NOMORE-M/crypto-ai-trader/pull/526):
+
+- Candidate head: `d513b49ff037f730eaebb1f050ff022d96741528`; exact base main: `63bc07f8d3bc6bfc751b187ee77241b8a910c852`.
+- Pre-fix focused regression on `6aa2fb1038a610f40ebebfe9bf21508a9766a947` failed as expected (missing `BRANCH=worker/sample-task`); post-fix `bash -n` and `bash scripts/test_publish_vm_results.sh` passed.
+- Owner no-merge run `20270101T062537Z-69696`: exact main and candidate refs matched expected/actual SHA. Both full suites reported 1,242 passed, 1 skipped; Ruff, mypy, all independent runner stages, fail-closed harness and publisher harness passed; `STAGE_FAILURE_COUNT=0`, `ALL_STAGES=PASS`, `ALL_BRANCHES=PASS`.
+- Independent status: `VM_TEST_EXIT=0`; `RESULTS_PUBLISH_EXIT=0`. W1 report published at [vm-results commit efbd20fd70477e16fcca433c3797f8fb2c0a65d6](https://github.com/NOMORE-M/crypto-ai-trader/commit/efbd20fd70477e16fcca433c3797f8fb2c0a65d6), with the worker block's exact expected/actual SHA and all PASS stages.
+- Report tree remains exactly `VM Results W1.txt` and `VM Results W2.txt`; W2 blob is unchanged (`f737b4c5568e1c729df7d34eeaaf51411aca4f74`), and only W1 was appended.
+- Candidate diff remains limited to publisher, its synthetic harness and one 9-line change record. PR #526 remains open/draft until ready/merge pinned to the exact tested head.
+
+Safety exclusions unchanged: no product/runtime/trading changes, no market data, holdout access, training, calibration, promotion, testnet or live activity. #523 remains research-lead-owned/blocked; #335 and #359 remain deferred. No successor task activated pending research-lead backlog closeout.
