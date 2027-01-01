@@ -1490,6 +1490,8 @@ def _validate_selection_provenance(
             raise SelectionBlocked("candidate_trial_outcome_missing")
         if outcome.disposition not in {"COMPLETED", "RETAINED"}:
             raise SelectionBlocked("candidate_trial_outcome_must_be_completed_or_retained")
+        if outcome.evidence_origin != "SYNTHETIC_FIXTURE":
+            raise SelectionBlocked("market_and_unknown_evidence_are_locked_until_separate_authorisation")
         if not registration.finalist_eligible:
             raise SelectionBlocked("registered_trial_is_not_finalist_eligible")
         if (
