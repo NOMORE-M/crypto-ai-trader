@@ -1,3 +1,34 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (post-#525)
+
+This section supersedes the older dated checkpoints below. Refresh live GitHub refs before taking any write action.
+
+## Worker-1 disposition
+
+- Worker-1 completed issue #525 / PR #526, fixing the report publisher's approved `worker/*` namespace and regression tests.
+- PR #526 was squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 is CLOSED / COMPLETED; the source task branch was auto-deleted.
+- Exact owner VMware run `20270101T062537Z-69696` tested main `63bc07f8d3bc6bfc751b187ee77241b8a910c852` and candidate `d513b49ff037f730eaebb1f050ff022d96741528`. Both passed all stages with zero failures; full pytest was 1,242 passed / 1 skipped on each branch; `ALL_BRANCHES=PASS`.
+- Published evidence commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes the exact `worker/*` candidate record. `VM Results W2.txt` remained byte-identical; vm-results tree remains two files.
+- Worker-1 live state is STANDBY, with no active task, branch or PR. Do not assign another task until research-lead backlog closeout is complete.
+
+## Remaining open PR inventory
+
+1. **PR #523 — research-lead-owned, NOT MERGE-READY.** Head `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`; current main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; compare diverged 17 ahead / 6 behind; GitHub reports mergeable=false. It still edits `.github/workflows/quality.yml` and `.github/workflows/record-merge-history.yml`, which conflict with current main `AGENTS.md` §7. Prior Actions evidence skipped the Python matrix; no exact-head VMware acceptance is recorded. Research-lead comment `8282076675` says not to merge as-is. Decide whether the non-workflow efficiency changes remain worth carrying; if yes, remove prohibited workflow edits, reconcile current main without force-push and obtain required exact-head validation. Otherwise close unmerged with a documented retirement reason and preserve branch/history. Do not transfer to worker-1.
+2. **PR #335 — DEFERRED / OPEN / UNMERGED.** Head `06d2489000532b677e3f8c803d298bd9d4ebfc3f`; current main compare diverged 14 ahead / 224 behind. Existing decision forbids commits, sync, rebase or merge until explicit owner reprioritisation. Preserve branch and history; next review only if the owner separately prioritises label/legacy-import compatibility work.
+3. **PR #359 — DEFERRED / OPEN / UNMERGED.** Head `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`; current main compare diverged 9 ahead / 199 behind. Linked issue #345 is CLOSED / NOT_PLANNED. Existing decision says preserve PR and branch unchanged; no commits, rebase, validation, merge or closure absent explicit reprioritisation. Next review only after a separate LONG-only execution-path priority decision.
+
+## Remaining control-plane cleanup blocker
+
+- Owner comment `8241322508` explicitly directs removal of only remote identity ref `ai/member/worker-2`, after preserving its retirement audit. Verified audit: `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`, blob `b625363443dbfdfc4bb867881b41105b55cea198`.
+- Live remote listing still shows `ai/member/worker-2`. It is not an active identity and must not be used. Preserve every `w2/*` task branch.
+- This session's GitHub connector has no delete-ref operation. The remaining operation requires an authenticated checkout: verify remote SHA equals the retired head recorded in the archive, run `git push origin --delete ai/member/worker-2`, then verify absence using `git ls-remote --heads origin ai/member/worker-2`. Do not claim deletion before the final absence check.
+
+## Sequence and stop condition
+
+1. Resolve PR #523 (repair into a policy-compliant, current-main PR with exact validation, or retire it with evidence).
+2. Complete the separately owner-authorised deletion of only `ai/member/worker-2`.
+3. Reconcile every linked issue, open PR, stale branch and explicit deferred item. #335/#359 remain deferred unless the owner changes those decisions.
+4. Keep worker-1 STANDBY. Do not start a feature, research experiment or repository reorganisation. The src/tests/scripts organisation pass remains post-queue and deferred until every active, queued, deferred and parked item is DONE or explicitly retired.
+
 # CURRENT RESEARCH-LEAD CHECKPOINT — 31 December 2026
 
 This block supersedes stale PR head/status details in the historical notes below. Refresh GitHub refs before acting.
