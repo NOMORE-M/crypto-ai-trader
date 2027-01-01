@@ -1,3 +1,17 @@
+# Current active task — SCORECARD-487-STAGE2 (1 January 2027)
+
+**Status: ACTIVE / implementation not yet begun.** Research-lead release: [issue #487 comment 8273122928](https://github.com/NOMORE-M/crypto-ai-trader/issues/487#issuecomment-8273122928). Owner sequencing: [comment 8273163658](https://github.com/NOMORE-M/crypto-ai-trader/issues/487#issuecomment-8273163658).
+
+- Task branch: `worker/qt-scorecard-ledger-stage2`, created from exact live main/baseline `718e9433f548bb95ea9fdd4af86cba703e411b26`. No follow-on PR exists yet. PR #521 is already merged; do not reopen it.
+- Worker identity state is now ACTIVE for this task. The shared queue is research-lead-owned and was not edited.
+- Branch creation is the only repository change so far. There is no repository checkout or worktree in this execution environment. `git ls-remote https://github.com/NOMORE-M/crypto-ai-trader.git` failed with `Could not resolve host: github.com`; the prescribed Git resolver was read but could not be executed because it requires that checkout/fetch.
+- No source/test/doc files changed. No tests, Ruff, mypy, shell checks or VMware validation have run. This is NOT acceptance evidence.
+- Next: in the assigned checkout/worktree, run the current `ai/team` resolver (`whoami`, then `task`), verify the live branch and SHA, and implement only the released scorecard/ledger interface, synthetic regressions, contract docs and one <=10-line change record.
+- Six partitions must remain distinct: `train`, `probability_calibration_fit`, `threshold_fit`, `validation_audit`, `temporal_test`, `unseen_instrument_test`. Selection stays on `threshold_fit`; no market rows, candidate selection, fitting or holdout access. Keep validation unopened/SEALED and both test holdouts SEALED with no access records.
+- After #487 Stage 2 is completed and closed out, do not activate another task until the research lead reconciles the remaining GitHub backlog as directed in comment 8273163658.
+
+---
+
 # Sole Implementation Worker Handoff
 
 ## Completed task: #484 — immutable Q_t trial ledger and validation firewall
