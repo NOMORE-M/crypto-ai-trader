@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** ACTIVE
+**Status:** STANDBY
 
 ## Role
 
@@ -26,22 +26,21 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 ## Current task and serial queue
 
-**Current assignment: `LONGONLY-359` — remove residual SHORT order construction from the LONG-only Spot application.** Status: ACTIVE.
+**No active assignment.** Status: STANDBY. The research lead has not released a successor task.
 
-- Existing PR: [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359), reopened task issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345).
-- Existing branch: `w2/long-only-order-builder-20261225`. This is a legacy `w2/*` prefix and is now owned by this sole implementation worker under the current `ai/team` roster. It does not represent a second worker.
-- Current main: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
-- Code-sync merge commit: `bb51471fccd3c9f7243086f58eb753272b0a9d0f`; current PR head after coordination checkpoint clarifications and the required test-fixture timestamp fix: `e0ff2518725a91230ab77d4970cd70100075fd02`. The two-parent merge preserves task head `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6` and pinned main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8` as parents. Compare is 13 commits ahead / 0 behind; merge base is pinned main. The earlier focused run at `351f869aff382a5f3d542b404a9586482e726413` found one TypeError caused by omitted `order_submitted_at` in the new test fixture; both calls were fixed at the current head and require retesting.
-- Main synchronization is complete and pushed normally; exact diff against pinned main is restricted to the five authorized PR paths. No force-push or history rewrite. The worktree is clean. Post-sync tests and exact-head VMware validation remain pending; no PASS is claimed.
-- Scope remains the existing five PR paths only: `src/crypto_trader/learning_application.py`, `tests/test_learning_application.py`, README, the existing W2 coordination page and one change note. Update stale former-W2 language only as needed within those paths.
-- Required behavior: every non-LONG decision returns no order; only a valid LONG decision with `maximum_entry_unit_cost` may construct a BUY. Preserve legacy `TradeDirection.SHORT` parsing, historical `OutcomeLabel.direction`, persisted decision text, SQLite/registry rows and diagnostics. No schema migration, label reinterpretation, SHORT strategy/forecast or BUY-to-cover path.
-- Required regressions: legacy SHORT (including `supports_short=True`) cannot construct an order; NO_TRADE remains no order; valid capped LONG remains a BUY. Preserve all existing tests.
-- Acceptance: focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware no-merge validation on the final synced SHA. Do not merge until that exact head has VMware PASS and GitHub reports the PR mergeable.
-- Safety: paper/synthetic only. No owner data/runtime, market-data access, quote capture, replay/backfill, training, calibration/threshold selection, promotion, testnet or live trading.
+**Last completed task: LONGONLY-359 — residual SHORT order-construction removal.**
 
-**Last completed task:** #525 / PR #526, merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8). Exact owner VMware run `20270101T062537Z-69696` passed main and candidate; each had 1,242 pytest passed / 1 skipped, all stages PASS, zero failures, aggregate ALL_BRANCHES PASS. Published worker evidence at `vm-results` commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6`. PR #526 and issue #525 are closed/completed; its source branch was deleted.
+- PR [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) was squash-merged into `main` at `118e5d1da8040a738d871269697becbf2666c73c`, pinned to tested candidate head `e0ff2518725a91230ab77d4970cd70100075fd02`.
+- Issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) is CLOSED / COMPLETED. The source branch `w2/long-only-order-builder-20261225` was automatically deleted after merge.
+- Exact owner VMware run `20270101T145746Z-85225` passed both pinned refs: main `d3f1f2869b6745b0e03d58169a2dca7a586b49f8` and candidate `e0ff2518725a91230ab77d4970cd70100075fd02`. Both had matching expected/actual SHAs, `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`, and aggregate `ALL_BRANCHES=PASS`.
+- Full pytest: main 1,242 passed / 1 skipped; candidate 1,244 passed / 1 skipped. Focused application module: 180 passed. Changed-path Ruff, strict mypy, diff check, shell syntax, fail-closed runner harness and publisher harness all passed.
+- Worker-1 report published at [vm-results commit c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9](https://github.com/NOMORE-M/crypto-ai-trader/commit/c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9).
+- Delivered exactly five authorised paths. Preserved historical `TradeDirection.SHORT` parsing, persisted direction text, retrospective labels and diagnostics; new application orders are LONG-only and capped BUY.
+- Paper/synthetic only. No owner data/runtime, market-data reads, replay/backfill, training, calibration/threshold fitting, promotion, testnet or live activity.
 
-**Deferred and untouched:** #335 / PR #335 remains DEFERRED. Do not sync, rebase, edit, validate, merge or close it without a separate owner reprioritisation. Work is strictly serial; no second implementation branch or worktree is authorised.
+**Deferred and untouched:** #335 / PR #335 remains DEFERRED. Do not sync, rebase, edit, validate, merge or close it without separate owner reprioritisation.
+
+**Queue:** No successor is activated. The research lead owns the shared queue and will issue the next assignment. Do not self-assign follow-on work.
 
 ## Routine authority
 
