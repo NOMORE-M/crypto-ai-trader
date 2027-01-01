@@ -1,9 +1,13 @@
 # Q_t research trial ledger and validation firewall — v1
 
-**Status:** research-governance contract, version 1  
-**Owner:** Worker 2 (with W1-owned issue specifications indexed, not implemented)  
-**Issue:** [#484](https://github.com/NOMORE-M/crypto-ai-trader/issues/484)  
-**Implementation:** `src/crypto_trader/q_t_trial_ledger.py`  
+**Status:** research-governance contract, version 1
+
+**Owner:** Worker 2 (with W1-owned issue specifications indexed, not implemented)
+
+**Issue:** [#484](https://github.com/NOMORE-M/crypto-ai-trader/issues/484)
+
+**Implementation:** `src/crypto_trader/q_t_trial_ledger.py`
+
 **Issue-spec index:** `docs/research/20261228-w2-q-t-trial-ledger.json`
 
 ## 1. Purpose and non-claims
