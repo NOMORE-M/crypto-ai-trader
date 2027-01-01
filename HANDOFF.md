@@ -18,16 +18,14 @@ This section supersedes the older dated checkpoints below. Refresh live GitHub r
 
 ## Remaining control-plane cleanup blocker
 
-- Owner comment `8241322508` explicitly directs removal of only remote identity ref `ai/member/worker-2`, after preserving its retirement audit. Verified audit: `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`, blob `b625363443dbfdfc4bb867881b41105b55cea198`.
-- Live remote listing still shows `ai/member/worker-2`. It is not an active identity and must not be used. Preserve every `w2/*` task branch.
-- This session's GitHub connector has no delete-ref operation. The remaining operation requires an authenticated checkout: verify remote SHA equals the retired head recorded in the archive, run `git push origin --delete ai/member/worker-2`, then verify absence using `git ls-remote --heads origin ai/member/worker-2`. Do not claim deletion before the final absence check.
+- Owner deleted only remote identity ref `ai/member/worker-2` on 1 Jan 2027. The authenticated push returned `- [deleted]`; the subsequent `ls-remote` returned no output; independent GitHub branch search returned zero matches. The archive was updated to record this: `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`, blob `a21ae9fb140afc0e28d86132290dc23b15cca44f`.
+- Retired identity-ref cleanup is DONE. All `w2/*` task branches were preserved.
 
 ## Sequence and stop condition
 
 1. Resolve PR #523 (repair into a policy-compliant, current-main PR with exact validation, or retire it with evidence).
-2. Complete the separately owner-authorised deletion of only `ai/member/worker-2`.
-3. Reconcile every linked issue, open PR, stale branch and explicit deferred item. #335/#359 remain deferred unless the owner changes those decisions.
-4. Keep worker-1 STANDBY. Do not start a feature, research experiment or repository reorganisation. The src/tests/scripts organisation pass remains post-queue and deferred until every active, queued, deferred and parked item is DONE or explicitly retired.
+2. Reconcile every linked issue, open PR, stale branch and explicit deferred item. #335/#359 remain deferred unless the owner changes those decisions.
+3. Keep worker-1 STANDBY. Do not start a feature, research experiment or repository reorganisation. The src/tests/scripts organisation pass remains post-queue and deferred until every active, queued, deferred and parked item is DONE or explicitly retired.
 
 # CURRENT RESEARCH-LEAD CHECKPOINT — 31 December 2026
 
