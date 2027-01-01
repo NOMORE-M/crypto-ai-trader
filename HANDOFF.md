@@ -230,3 +230,10 @@ Safety exclusions unchanged: no product/runtime/trading changes, no market data,
 - Cleanup: source branch auto-deleted by GitHub. No unrelated branches/worktrees deleted; VM branch cleanup ran in dry-run mode.
 - Remaining limitations: none within #525 scope. #523 remains research-lead-owned and blocked; #335 and #359 remain deferred.
 - Worker-1 status: STANDBY. No successor task activated; wait for research-lead backlog disposition. Shared `ai/team:QUEUE.md` was not modified.
+
+
+## Control-plane closeout observation — 2 Jan 2027
+
+A fresh GitHub ref check now finds no remote branch named `ai/member/worker-2` (direct ref lookup returns 404; branch search returns no match). The retirement archive remains present at `ai/team:archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md` and records the retired identity's last observed head `0683dc1adfe96d93acb36bafb64b5dd329b70ae3`. A separate branch search confirms `ai/member/worker-1` remains and the legacy task branch `w2/long-only-order-builder-20261225` remains; no `w2/*` task branch was removed in this check. The earlier queue statement that the worker-2 identity ref still exists is therefore stale and should be reconciled by the research lead in `ai/team:QUEUE.md`.
+
+Worker-1 remains STANDBY with no task released. PR #523 remains research-lead-owned, OPEN and NOT MERGE-READY (head `f2c3018e6ecc5f99f05c1c2c80523ddb979d5f4c`, GitHub `mergeable=false`). No work was taken on #523, #335 or #359; no successor task or roadmap phase was activated.
