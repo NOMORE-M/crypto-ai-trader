@@ -497,6 +497,7 @@ def _frontier(
 def _provenance(
     *candidate_ids: str,
     dispositions: dict[str, str] | None = None,
+    evidence_origins: dict[str, str] | None = None,
     registration_overrides: dict[str, dict[str, object]] | None = None,
     omitted_outcomes: frozenset[str] = frozenset(),
     ledger_overrides: dict[str, object] | None = None,
@@ -522,6 +523,9 @@ def _provenance(
                 evidence_ref=f"synthetic-result-{registration.trial_id}",
                 result_manifest_id=f"synthetic-result-manifest-{registration.trial_id}",
                 metric_summary_fingerprint=f"synthetic-metric-fingerprint-{registration.trial_id}",
+                evidence_origin=(evidence_origins or {}).get(
+                    registration.candidate_id, "SYNTHETIC_FIXTURE"
+                ),  # type: ignore[arg-type]
             ),
         )
     if ledger_overrides:
@@ -1115,6 +1119,17 @@ def test_selection_rejects_every_ineligible_ledger_disposition(disposition: str)
         select_mission_constrained_candidate(
             (baseline, candidate), provenance=provenance
         )
+
+
+def test_selection_remains_locked_to_synthetic_fixture_outcomes() -> None:
+    candidate = _frontier("one")
+    for origin in ("MARKET", "UNKNOWN"):
+        provenance = _provenance("one", evidence_origins={"one": origin})
+        with pytest.raises(
+            SelectionBlocked,
+            match="market_and_unknown_evidence_are_locked_until_separate_authorisation",
+        ):
+            select_mission_constrained_candidate((candidate,), provenance=provenance)
 
 
 def test_selection_rejects_missing_outcome_and_wrong_issue_or_owner() -> None:
