@@ -99,9 +99,9 @@ This resolves the member from the current Git branch and displays its current ro
 
 <!-- PROGRAMME-STATUS -->
 - **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
-- **Active task:** PR #510 / issue #507 — restore protection for partial LONG BUY inventory before residual BUY refresh/expiry. Research lead released worker-1 on 1 January 2027; #519 and #495 are complete. #484 is queued after #507 acceptance.
-- **Queued/deferred work:** #484 follows the ordered execution-safety tasks; #327 follows PR #523 disposition; #335 and #359 remain deferred. The three-directory documentation/reorganisation milestone is post-queue only.
-- **Open PR count:** 5 (#523, #510, #359, #335, #327). OPEN or reopened is not merge approval. Preserve existing branch history.
+- **Active task:** LONGONLY-359 / PR #359 / issue #345 — reconcile residual SHORT order construction from the LONG-only Spot application. Research lead released worker-1 on 1 January 2027; see the active checkpoint in [docs/coordination/W2.md](docs/coordination/W2.md).
+- **Queued/deferred work:** No successor implementation task is queued. The research lead will maintain the queue after LONGONLY-359. Preserve parked PR #335 and do not self-assign follow-on work. The three-directory documentation/reorganisation milestone remains post-queue only.
+- **PR status:** OPEN or reopened is not merge approval. Preserve existing branch history and follow the live GitHub state and canonical ai/team queue.
 - **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
 - **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
 - **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
