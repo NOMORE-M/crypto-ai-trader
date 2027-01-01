@@ -9939,3 +9939,27 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20270101T051746Z-53522
+UTC_TIMESTAMP=2027-01-01T05:17:46Z
+REPORT_WORKER=worker-1
+VM_COMMAND=bash scripts/vm_test.sh --no-merge main worker/qt-scorecard-ledger-stage2
+INVOCATION_MAIN_SHA=718e9433f548bb95ea9fdd4af86cba703e411b26
+PRECHECK_STATUS=FAIL
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=NOT_REPORTED
+BRANCH=RUN_NOT_STARTED
+EXPECTED_SHA=not-reported
+ACTUAL_SHA=not-reported
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=1
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=1
+STAGE_VM_TEST_COMMAND=FAIL
+STAGE_VM_TEST_COMMAND_DETAIL=no_branch_section_in_log
+DIAGNOSTICS_BEGIN
+No branch section was found in the retained VM log.
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
