@@ -2,7 +2,7 @@
 
 **Status:** research-only metric and synthetic scorecard contract; no market selection or performance result.
 **Owner:** Worker 1.
-**Issue:** [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487), Stage 1.
+**Issue:** [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487), Stage 1 metric contract and Stage 2 ledger-backed provenance integration.
 **Implementation:** `scripts/qt_actionability_scorecard.py`.
 **Synthetic regressions:** `scripts/test_qt_actionability_scorecard.py`.
 
