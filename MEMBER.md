@@ -26,16 +26,22 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 ## Current task and serial queue
 
-No implementation task is currently active. The most recently completed task is [#484 / PR #484](https://github.com/NOMORE-M/crypto-ai-trader/pull/484), the immutable Q_t trial ledger and validation firewall.
+**Current assignment: `LONGONLY-359` — remove residual SHORT order construction from the LONG-only Spot application.** Status: ACTIVE.
 
-- Candidate head: `b8de3d752754804fcbec2bb94548709d8afe1f94`; exact baseline main at validation: `0088487cfcdcaee71b01c0b1089320bca5119ab3`.
-- Owner VMware run `20270101T041808Z-44218`: both exact refs reported `ALL_STAGES=PASS`, zero stage failures, and `ALL_BRANCHES=PASS`. The report was published to `vm-results` at commit `aaa2297cb003a7631ba623d5e4b448bb138d543f`.
-- PR #484 was squash-merged, pinned to the candidate head, as `718e9433f548bb95ea9fdd4af86cba703e411b26`. GitHub confirms `main` is identical to the merge commit, PR #484 is closed/merged, and the task branch was auto-deleted.
-- The four delivered paths were the trial-governance contract, the trial registry JSON, the pure ledger helper, and its synthetic tests. No candidate comparison, market-data evaluation, calibration/threshold fitting, holdout inspection, training, replay, testnet, or live activity occurred; temporal and unseen-instrument tests remain sealed.
+- Existing PR: [#359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359), reopened task issue [#345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345).
+- Existing branch: `w2/long-only-order-builder-20261225`. This is a legacy `w2/*` prefix and is now owned by this sole implementation worker under the current `ai/team` roster. It does not represent a second worker.
+- Current main: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`.
+- Current PR head: `db403aec71f791dc4a53de7ce4d9ea85daf6f9b6`; compare is 9 commits ahead / 199 behind, diverged, with merge base `9db7353b2fd03bf0dfd70d2d6a2ee89447d2170a`.
+- No source change, sync or validation has been performed under this release. First step: fetch current main and merge it normally into the existing branch, preserving all nine task commits. Never force-push or rewrite history. If the patch is already superseded or cannot be reconciled narrowly, stop and report exact evidence rather than expanding scope.
+- Scope remains the existing five PR paths only: `src/crypto_trader/learning_application.py`, `tests/test_learning_application.py`, README, the existing W2 coordination page and one change note. Update stale former-W2 language only as needed within those paths.
+- Required behavior: every non-LONG decision returns no order; only a valid LONG decision with `maximum_entry_unit_cost` may construct a BUY. Preserve legacy `TradeDirection.SHORT` parsing, historical `OutcomeLabel.direction`, persisted decision text, SQLite/registry rows and diagnostics. No schema migration, label reinterpretation, SHORT strategy/forecast or BUY-to-cover path.
+- Required regressions: legacy SHORT (including `supports_short=True`) cannot construct an order; NO_TRADE remains no order; valid capped LONG remains a BUY. Preserve all existing tests.
+- Acceptance: focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware no-merge validation on the final synced SHA. Do not merge until that exact head has VMware PASS and GitHub reports the PR mergeable.
+- Safety: paper/synthetic only. No owner data/runtime, market-data access, quote capture, replay/backfill, training, calibration/threshold selection, promotion, testnet or live trading.
 
-**Next queued task:** `DOCS-327`, branch `docs/agents-research-lead-worker-assignments-20261223`, PR #327. Do not start it until research-lead-owned PR #523 has a final disposition and the research lead confirms whether any #327 requirements remain unmet. The shared `ai/team` queue is research-lead owned and has not been changed by this worker update.
+**Last completed task:** #525 / PR #526, merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8). Exact owner VMware run `20270101T062537Z-69696` passed main and candidate; each had 1,242 pytest passed / 1 skipped, all stages PASS, zero failures, aggregate ALL_BRANCHES PASS. Published worker evidence at `vm-results` commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6`. PR #526 and issue #525 are closed/completed; its source branch was deleted.
 
-Other queued/deferred tasks remain unchanged. Work stays strictly sequential, and only the research lead updates shared team policy or queue state.
+**Deferred and untouched:** #335 / PR #335 remains DEFERRED. Do not sync, rebase, edit, validate, merge or close it without a separate owner reprioritisation. Work is strictly serial; no second implementation branch or worktree is authorised.
 
 ## Routine authority
 
