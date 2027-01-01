@@ -48,7 +48,7 @@ A `TrialRegistration` fixes, under a stable unique `trial_id`:
 - GitHub issue number/URL and W1/W2/shared ownership lane;
 - candidate identity, parameterisation identity, trial kind and registration basis;
 - preregistration timestamp and candidate formula/schema version;
-- model form, exact feature set, horizon/tau scope and eligible physical-Q event population;
+- model form, exact feature set, declared horizon/tau scope and eligible physical-Q event population ID/fingerprint;
 - label version and exact label-configuration fingerprint;
 - primary metric, comparator IDs, intended subgroups, expected direction and falsification conditions;
 - the lexicographic selection rule, frozen LONG entry gate and report-template identity;
@@ -59,11 +59,11 @@ A `TrialRegistration` fixes, under a stable unique `trial_id`:
 
 An issue-spec entry is not sufficient to run a trial. Before an executable
 registration is recorded, each partition needs a distinct immutable manifest ID,
-timezone-aware start/end window and point-in-time input fingerprint. Row IDs,
-physical Q episode IDs, complete UTC days and ISO weeks are recorded when
-available. Each identity is unique across the six partitions. Empty support can
-be represented by a frozen manifest and must result in NOT EVALUABLE rather than
-being filled or silently pooled.
+timezone-aware start/end window and point-in-time input fingerprint. A scorecard
+selection additionally requires non-empty row IDs, physical Q episode IDs,
+complete UTC days and ISO weeks in every partition. Each identity is unique
+across the six partitions. Empty or incomplete support remains NOT EVALUABLE and
+cannot be selected or silently pooled.
 
 The helper rejects a second registration with the same `trial_id`, rejects
 cross-study rows, and rejects additions after any outcome or exposure has been
@@ -72,9 +72,12 @@ outcome is recorded. A changed formula, parameterisation, scaler, model, label
 contract or selection policy is a new trial ID; duplicate and superseded
 references must point to earlier registered trials.
 
-`registration_fingerprint` hashes the complete immutable registration. This
-is an integrity fingerprint, not proof that caller-supplied IDs or external
-data are authentic.
+`registration_fingerprint` hashes the complete immutable registration;
+`trial_ledger_fingerprint` hashes registrations, outcomes and exposure state.
+Both are integrity fingerprints, not proof that caller-supplied IDs or external
+data are authentic. Registration records also freeze the exact H/tau cell pairs
+and an eligible physical-Q population fingerprint, separately from the
+human-readable population ID and broad scope description.
 
 ## 3. Frozen split protocol
 
@@ -142,7 +145,11 @@ synthetic grid.
 
 ## 5. Outcomes, nulls and dependence
 
-Each registered trial receives at most one immutable `TrialOutcome`:
+Each registered trial receives at most one immutable `TrialOutcome`. Its
+caller-attested `evidence_origin` is `UNKNOWN`, `SYNTHETIC_FIXTURE` or
+`MARKET`; this label is not external authentication. The scorecard integration
+currently permits selection only from `SYNTHETIC_FIXTURE` outcomes, never from
+market or unknown origin:
 
 - `COMPLETED` or `RETAINED`;
 - `NULL`, `REJECTED`, `FAILED` or `ABANDONED`;
@@ -204,8 +211,10 @@ source data and returned ledger state are not stored by this package.
 `docs/research/20261228-w2-q-t-trial-ledger.json` contains 21 issue-linked
 specifications: four historical protocol imports (#479, #482, #494, #495), 16
 queued candidate/method hypotheses, and one closed NOT_PLANNED specification-only
-record (#516). The queued entries include W1-owned
-issues for index completeness only; W2 does not edit W1 source or tests.
+record (#516). The registry preserves the legacy W1/W2 issue lanes as
+historical specification metadata. Current implementation ownership and serial
+task assignment are defined by the live `ai/team` control plane; worker-1 is
+the sole implementation worker.
 
 W2's queued hypotheses include causal support/resistance and structure (#462),
 median/weighted relative taker-flow and range expansion alternatives (#470),
@@ -239,14 +248,13 @@ procedure or a substitute for the event-level dependence model.
 ## 9. Acceptance and boundaries
 
 Synthetic tests cover stable IDs and fingerprints, immutable registration/
-outcomes, fixed family B, six-split disjointness, TRAIN-to-calibrator
-chronology, paired population equality, all eight non-comparable dispositions
-rejected without consuming SEALED validation, disposition count reporting,
-validation consumption after eligible candidate comparison, single-
-finalist audit, frozen report/model/policy/threshold/entry-gate identity, and
-one-shot sealed holdout access.
+outcomes, exact population fingerprints and H/tau cells, fixed family B,
+six-partition disjointness, paired manifests and input fingerprints, TRAIN-to-
+calibrator chronology, all eight ineligible dispositions rejected without
+consuming SEALED validation, validation consumption after eligible comparison,
+single-finalist audit, frozen policy/report identity and sealed holdout access.
 
-This is W2-owned pure research governance code/tests/docs only. No market
+This is pure research-governance code/tests/docs only. No market
 data, owner data/runtime/store/credentials, archive/backfill, public API calls,
 model training, calibration fit, real-data threshold selection, replay,
 OOS/economic evaluation, feature/schema promotion, testnet or live activity.

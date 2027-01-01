@@ -2,7 +2,7 @@
 
 **Status:** research-only metric and synthetic scorecard contract; no market selection or performance result.
 **Owner:** Worker 1.
-**Issue:** [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487), Stage 1.
+**Issue:** [#487](https://github.com/NOMORE-M/crypto-ai-trader/issues/487), Stage 1 metric contract and Stage 2 ledger-backed provenance integration.
 **Implementation:** `scripts/qt_actionability_scorecard.py`.
 **Synthetic regressions:** `scripts/test_qt_actionability_scorecard.py`.
 
@@ -12,7 +12,7 @@ A successful early warning and a successful executable entry are different outco
 
 This scorecard is a pure reporting/selection utility over already-resolved evidence. It does not build labels, inspect candles, produce forecasts, train or calibrate a model, collect quotes, simulate fills, access an owner store, or integrate into production inference/decision/execution.
 
-Stage 1 uses synthetic fixtures only. No outcome-bearing market rows, candidate rankings, threshold comparisons, validation inspection or model/feature decisions are authorised. Stage 2 remains blocked until W2 #484's immutable trial ledger and validation firewall are merged and integrated.
+Stage 1 delivered the research-only metric contract and synthetic arithmetic regressions. Stage 2 integrates its provenance gate with the now-merged #484 immutable trial ledger. Both stages remain synthetic/interface-only: no outcome-bearing market rows, empirical candidate rankings, threshold comparisons, validation inspection or model/feature decisions are authorised.
 
 ## 2. Authoritative input contracts
 
@@ -140,11 +140,13 @@ The zero-loss constraint is a lead-approved design rule for the synthetic contra
 
 ## 9. Trial/split gate and staged availability
 
-Every selection function requires verified trial/split provenance, a distinct preregistered trial ID for every candidate, one explicit `frozen_baseline_candidate_id` present in the same comparison, the exact shared population fingerprint, and `selection_partition=threshold_fit`. This matches [Q_t four-state probability calibration split v1](qt_probability_calibration.md): probability_calibration_fit fits the calibrator, threshold_fit selects the operating policy, validation_audit is a one-shot audit, and temporal/unseen-instrument test remains sealed.
+Every selection function now requires a `TrialSplitProvenance` wrapping an actual immutable `TrialLedger`, plus one ledger-bound frontier per candidate. Call `bind_candidate_frontier_to_trial()` with the registered trial ID; it derives the registration fingerprint from the actual `TrialRegistration`. Selection re-resolves each ID, checks the candidate/issue/owner identity and recorded `TrialOutcome`, and requires `COMPLETED` or `RETAINED`. Caller-supplied status strings and the issue-spec JSON are not executable ledger evidence. This matches [Q_t four-state probability calibration split v1](qt_probability_calibration.md): `probability_calibration_fit` fits a calibrator only if separately authorised; `threshold_fit` is the only policy-selection partition; `validation_audit` is a one-shot audit; temporal and unseen-instrument tests remain sealed.
 
-Stage 1 permits only synthetic-fixture provenance. It rejects market-origin inputs, an unopened/consumed validation state mismatch, any opened temporal test, calibration_fit used as the selection partition, absent/unverified provenance, duplicate trial IDs or different candidate populations. This is a hard guard, not a request to attach caller-provided strings to market rows.
+Stage 2 is interface/provenance and synthetic-test integration only. The ledger must contain unique registrations and exactly one recorded outcome per registration; every frontier ID must resolve uniquely, match its registered candidate, and carry the current registration fingerprint. The executable registration must be for issue #487 / owner lane W1, freeze the exact candidate H/tau cell, the shared eligible physical-Q population fingerprint and label contract, and contain all six complete, pairwise non-overlapping partitions. Compared candidates must match every partition's manifest ID, row IDs, episode IDs, UTC days/weeks, time window and point-in-time input fingerprint.
 
-Stage 2 remains blocked until W2 #484 and the corresponding immutable trial ledger/firewall are merged to main and integrated. Do not inspect market rows, rank candidates, choose an operating threshold, open validation or unseal temporal/unseen tests in Stage 1.
+Selection is fixed to `threshold_fit`; `probability_calibration_fit` remains a distinct potential calibrator-fit partition and is not used for policy selection. The actual ledger must remain validation `SEALED` with no validation access records, no finalist freeze, and no temporal/unseen holdout access records. Only `COMPLETED`/`RETAINED` dispositions with caller-attested `SYNTHETIC_FIXTURE` origin can pass this integration gate. `SYNTHETIC_ONLY`, `FAILED`, `NULL`, `REJECTED`, `ABANDONED`, `DUPLICATE`, `SUPERSEDED`, `NOT_EVALUABLE`, `MARKET` and `UNKNOWN` origins are blocked. The ledger remains caller-attested, not a security boundary or external data authentication.
+
+No market rows, candidate selection/comparison, model or calibrator fitting, threshold tuning, validation inspection or holdout access is authorised by Stage 2. #347 still admits zero eligible exact-identity Q_t rows; any future market evaluation needs a separate release. Keep B=0.1/day, family-union semantics, EQ < 1/3, all-in BUY cap and UNKNOWN handling unchanged.
 
 ## 10. Empirical boundary and safety
 

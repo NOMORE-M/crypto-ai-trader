@@ -9,7 +9,7 @@ candles, generate forecasts, fit models, or select production thresholds.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
@@ -26,6 +26,14 @@ from crypto_trader.q_t_onset_observability import (
     QTOnsetSupportStatus,
     QTTargetOnsetType,
     classify_qt_target_onset,
+)
+from crypto_trader.q_t_trial_ledger import (
+    TRIAL_PARTITIONS,
+    TrialLedger,
+    TrialOutcome,
+    TrialPartition,
+    TrialRegistration,
+    registration_fingerprint,
 )
 
 SCORECARD_ID = "q_t_warning_actionability_scorecard_v1"
@@ -589,6 +597,8 @@ class CandidateQualityFrontier:
     population_fingerprint: str
     metrics: CandidateScorecardMetrics
     family_false_alert: FamilyFalseAlertEvidence
+    trial_id: str | None = None
+    registration_fingerprint: str | None = None
 
     @property
     def family_budget_status(self) -> FamilyBudgetStatus:
@@ -597,22 +607,34 @@ class CandidateQualityFrontier:
 
 @dataclass(frozen=True, slots=True)
 class TrialSplitProvenance:
-    """Required pre-registration/split gate for every selection routine.
+    """Ledger-backed selection context; caller status strings are not evidence."""
 
-    Stage 1 permits only synthetic fixtures. Stage 2 must bind this contract
-    to the merged #484 immutable trial ledger before market selection exists.
-    """
-
-    verification_status: Literal["VERIFIED", "UNVERIFIED"]
-    evidence_origin: Literal["SYNTHETIC_FIXTURE", "MARKET"]
-    trial_ledger_manifest_id: str
-    partition_manifest_id: str
-    selection_partition: Literal["threshold_fit"]
-    population_fingerprint: str
-    candidate_trial_ids: tuple[tuple[str, str], ...]
+    ledger: TrialLedger
     frozen_baseline_candidate_id: str
-    validation_audit_state: Literal["UNOPENED", "CONSUMED"]
-    temporal_test_state: Literal["SEALED", "OPENED"]
+    selection_partition: Literal["threshold_fit"] = "threshold_fit"
+
+
+def bind_candidate_frontier_to_trial(
+    frontier: CandidateQualityFrontier,
+    ledger: TrialLedger,
+    trial_id: str,
+) -> CandidateQualityFrontier:
+    """Bind a scorecard frontier to one actual immutable registration identity."""
+    if not isinstance(ledger, TrialLedger):
+        raise SelectionBlocked("typed_immutable_trial_ledger_required")
+    if not isinstance(trial_id, str) or not trial_id.strip():
+        raise SelectionBlocked("candidate_trial_id_required")
+    matches = tuple(item for item in ledger.registrations if item.trial_id == trial_id)
+    if len(matches) != 1:
+        raise SelectionBlocked("candidate_trial_id_must_resolve_to_one_registration")
+    registration = matches[0]
+    if registration.candidate_id != frontier.candidate_id:
+        raise SelectionBlocked("candidate_id_does_not_match_registered_trial")
+    return replace(
+        frontier,
+        trial_id=trial_id,
+        registration_fingerprint=registration_fingerprint(registration),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1337,54 +1359,205 @@ def build_candidate_quality_frontier(
     )
 
 
+def _partition_manifest_signature(
+    partitions: Sequence[TrialPartition],
+) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        (
+            partition.name,
+            partition.manifest_id,
+            partition.row_ids,
+            partition.episode_ids,
+            partition.utc_days,
+            partition.iso_weeks,
+            partition.start_at,
+            partition.end_at,
+            partition.point_in_time_input_fingerprint,
+        )
+        for partition in partitions
+    )
+
+
+def _validate_complete_trial_partitions(registration: TrialRegistration) -> None:
+    partitions = registration.partitions
+    if any(not isinstance(partition, TrialPartition) for partition in partitions):
+        raise SelectionBlocked("typed_trial_partition_required")
+    if tuple(partition.name for partition in partitions) != TRIAL_PARTITIONS:
+        raise SelectionBlocked("all_six_frozen_trial_partitions_are_required_in_order")
+    if len({partition.manifest_id for partition in partitions}) != len(TRIAL_PARTITIONS):
+        raise SelectionBlocked("six_partition_manifest_ids_must_be_distinct")
+
+    seen_rows: set[str] = set()
+    seen_episodes: set[str] = set()
+    seen_days: set[date] = set()
+    seen_weeks: set[tuple[int, int]] = set()
+    previous_end: datetime | None = None
+    for partition in partitions:
+        if (
+            not partition.row_ids
+            or not partition.episode_ids
+            or not partition.utc_days
+            or not partition.iso_weeks
+            or not partition.manifest_id.strip()
+            or not partition.point_in_time_input_fingerprint.strip()
+            or partition.start_at is None
+            or partition.end_at is None
+        ):
+            raise SelectionBlocked(
+                "each_partition_requires_rows_episodes_days_weeks_window_and_input_fingerprint"
+            )
+        if partition.start_at.tzinfo is None or partition.end_at.tzinfo is None:
+            raise SelectionBlocked("partition_windows_must_be_timezone_aware")
+        if partition.start_at >= partition.end_at or (
+            previous_end is not None and previous_end > partition.start_at
+        ):
+            raise SelectionBlocked("partition_time_windows_must_be_chronological_and_disjoint")
+        if (
+            seen_rows.intersection(partition.row_ids)
+            or seen_episodes.intersection(partition.episode_ids)
+            or seen_days.intersection(partition.utc_days)
+            or seen_weeks.intersection(partition.iso_weeks)
+        ):
+            raise SelectionBlocked("partition_rows_episodes_days_and_weeks_must_not_overlap")
+        seen_rows.update(partition.row_ids)
+        seen_episodes.update(partition.episode_ids)
+        seen_days.update(partition.utc_days)
+        seen_weeks.update(partition.iso_weeks)
+        previous_end = partition.end_at
+
+
 def _validate_selection_provenance(
     candidates: Sequence[CandidateQualityFrontier],
     provenance: TrialSplitProvenance | None,
 ) -> None:
-    if provenance is None or provenance.verification_status != "VERIFIED":
-        raise SelectionBlocked("verified_trial_split_provenance_required")
-    if (
-        not provenance.trial_ledger_manifest_id
-        or not provenance.partition_manifest_id
-        or not provenance.population_fingerprint
-    ):
-        raise SelectionBlocked("trial_ledger_and_partition_manifest_ids_required")
+    if not isinstance(provenance, TrialSplitProvenance):
+        raise SelectionBlocked("ledger_backed_trial_split_provenance_required")
+    ledger = provenance.ledger
+    if not isinstance(ledger, TrialLedger):
+        raise SelectionBlocked("typed_immutable_trial_ledger_required")
     if provenance.selection_partition != "threshold_fit":
         raise SelectionBlocked("selection_must_use_threshold_fit_partition")
-    if provenance.validation_audit_state != "UNOPENED":
-        raise SelectionBlocked("validation_audit_must_remain_unopened_during_selection")
-    if provenance.temporal_test_state != "SEALED":
-        raise SelectionBlocked("temporal_test_must_remain_sealed")
-    if provenance.evidence_origin != "SYNTHETIC_FIXTURE":
-        raise SelectionBlocked("market_selection_locked_until_issue_484_stage_2")
+    if ledger.finalist_freeze is not None:
+        raise SelectionBlocked("selection_registry_is_already_frozen")
+    if ledger.validation_state != "SEALED" or ledger.validation_accesses:
+        raise SelectionBlocked("validation_audit_must_remain_sealed_and_unopened_during_selection")
+    if ledger.holdout_accesses:
+        raise SelectionBlocked(
+            "temporal_and_unseen_instrument_tests_must_remain_sealed_without_access_records"
+        )
+
+    registrations = ledger.registrations
+    outcomes = ledger.outcomes
+    if not registrations or any(not isinstance(item, TrialRegistration) for item in registrations):
+        raise SelectionBlocked("registered_trial_records_required")
+    if any(not isinstance(item, TrialOutcome) for item in outcomes):
+        raise SelectionBlocked("typed_recorded_trial_outcomes_required")
+    registration_ids = tuple(item.trial_id for item in registrations)
+    outcome_ids = tuple(item.trial_id for item in outcomes)
+    if len(set(registration_ids)) != len(registration_ids):
+        raise SelectionBlocked("duplicate_registered_trial_ids_are_not_allowed")
+    if len(set(outcome_ids)) != len(outcome_ids):
+        raise SelectionBlocked("duplicate_trial_outcomes_are_not_allowed")
+    if set(outcome_ids) != set(registration_ids):
+        raise SelectionBlocked("every_registered_trial_requires_exactly_one_recorded_outcome")
+    if ledger.study_id is None or any(
+        registration.study_id != ledger.study_id for registration in registrations
+    ):
+        raise SelectionBlocked("ledger_study_id_must_match_every_registered_trial")
+
     candidate_ids = tuple(item.candidate_id for item in candidates)
     if not candidates or len(set(candidate_ids)) != len(candidate_ids):
         raise SelectionBlocked("unique_candidate_frontiers_required")
-    first = candidates[0]
-    for item in candidates:
-        if (
-            item.population_fingerprint != provenance.population_fingerprint
-            or item.population_fingerprint != first.population_fingerprint
-            or (item.horizon_name, item.tau_id) != (first.horizon_name, first.tau_id)
-        ):
-            raise SelectionBlocked(
-                "candidates_must_share_one_exact_population_and_h_tau"
-            )
-    trial_ids = dict(provenance.candidate_trial_ids)
-    trial_values = tuple(trial_ids.values())
-    if len(trial_ids) != len(provenance.candidate_trial_ids):
-        raise SelectionBlocked("candidate_trial_ids_must_be_unique")
-    if len(set(trial_values)) != len(trial_values):
+    trial_ids = tuple(item.trial_id for item in candidates)
+    if any(not isinstance(value, str) or not value.strip() for value in trial_ids):
+        raise SelectionBlocked("every_candidate_frontier_requires_a_registered_trial_id")
+    if len(set(trial_ids)) != len(trial_ids):
         raise SelectionBlocked("candidate_trial_ids_must_be_distinct")
-    if set(trial_ids) != set(candidate_ids) or any(
-        not isinstance(value, str) or not value.strip() for value in trial_values
-    ):
-        raise SelectionBlocked("every_candidate_requires_a_preregistered_trial_id")
     if (
         not isinstance(provenance.frozen_baseline_candidate_id, str)
         or provenance.frozen_baseline_candidate_id not in candidate_ids
     ):
         raise SelectionBlocked("frozen_baseline_candidate_must_be_in_trial_comparison")
+
+    registrations_by_id = {item.trial_id: item for item in registrations}
+    outcomes_by_id = {item.trial_id: item for item in outcomes}
+    paired_registrations: list[TrialRegistration] = []
+    first = candidates[0]
+    first_registration: TrialRegistration | None = None
+    for item in candidates:
+        if (
+            item.population_fingerprint != first.population_fingerprint
+            or (item.horizon_name, item.tau_id) != (first.horizon_name, first.tau_id)
+        ):
+            raise SelectionBlocked("candidates_must_share_one_exact_population_and_h_tau")
+        registration = registrations_by_id.get(item.trial_id or "")
+        if registration is None:
+            raise SelectionBlocked("candidate_trial_id_does_not_resolve_to_registered_trial")
+        outcome = outcomes_by_id.get(item.trial_id or "")
+        if outcome is None:
+            raise SelectionBlocked("candidate_trial_outcome_missing")
+        if outcome.disposition not in {"COMPLETED", "RETAINED"}:
+            raise SelectionBlocked("candidate_trial_outcome_must_be_completed_or_retained")
+        if outcome.evidence_origin != "SYNTHETIC_FIXTURE":
+            raise SelectionBlocked(
+                "market_and_unknown_evidence_are_locked_until_separate_authorisation"
+            )
+        if not registration.finalist_eligible:
+            raise SelectionBlocked("registered_trial_is_not_finalist_eligible")
+        if (
+            registration.issue_number != 487
+            or registration.issue_url != "https://github.com/NOMORE-M/crypto-ai-trader/issues/487"
+            or registration.owner_lane != "W1"
+        ):
+            raise SelectionBlocked("registered_trial_issue_or_owner_does_not_match_scorecard_487")
+        if registration.candidate_id != item.candidate_id:
+            raise SelectionBlocked("candidate_id_does_not_match_registered_trial")
+        if (
+            registration.event_population_fingerprint != item.population_fingerprint
+            or not registration.event_population_id
+            or not registration.event_population_fingerprint
+            or registration.horizon_tau_cells != ((item.horizon_name, item.tau_id),)
+        ):
+            raise SelectionBlocked(
+                "registered_population_fingerprint_or_exact_h_tau_scope_mismatch"
+            )
+        if (
+            not item.registration_fingerprint
+            or item.registration_fingerprint != registration_fingerprint(registration)
+        ):
+            raise SelectionBlocked("candidate_registration_fingerprint_missing_or_mismatched")
+        _validate_complete_trial_partitions(registration)
+        paired_registrations.append(registration)
+        if first_registration is None:
+            first_registration = registration
+
+    assert first_registration is not None
+    first_signature = _partition_manifest_signature(first_registration.partitions)
+    for registration in paired_registrations[1:]:
+        scalar_fields = (
+            "study_id",
+            "event_population_id",
+            "event_population_fingerprint",
+            "label_version",
+            "label_config_fingerprint",
+            "horizon_tau_scope",
+            "horizon_tau_cells",
+            "primary_metric",
+            "false_alert_budget_per_day",
+            "false_alert_unit",
+            "selection_rule",
+        )
+        if any(
+            getattr(registration, name) != getattr(first_registration, name)
+            for name in scalar_fields
+        ):
+            raise SelectionBlocked(
+                "candidates_must_share_population_label_h_tau_and_selection_contracts"
+            )
+        if _partition_manifest_signature(registration.partitions) != first_signature:
+            raise SelectionBlocked(
+                "candidates_must_share_all_six_exact_partition_manifests_and_input_fingerprints"
+            )
 
 
 def _selection_candidates(

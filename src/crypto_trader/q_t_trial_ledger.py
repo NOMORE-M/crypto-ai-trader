@@ -69,6 +69,7 @@ ValidationState = Literal[
     "CONSUMED_AS_DEVELOPMENT",
 ]
 ValidationMode = Literal["SINGLE_FINALIST_AUDIT", "COMPARATIVE_DEVELOPMENT"]
+EvidenceOrigin = Literal["UNKNOWN", "SYNTHETIC_FIXTURE", "MARKET"]
 
 
 class TrialLedgerError(ValueError):
@@ -215,6 +216,8 @@ class TrialRegistration:
     calibrator_artifact_id: str | None
     partitions: tuple[TrialPartition, ...]
     dependence_group_id: str
+    event_population_fingerprint: str
+    horizon_tau_cells: tuple[tuple[str, str], ...]
     finalist_eligible: bool = True
     duplicate_of_trial_id: str | None = None
     supersedes_trial_id: str | None = None
@@ -230,6 +233,7 @@ class TrialRegistration:
             "model_form",
             "horizon_tau_scope",
             "event_population_id",
+            "event_population_fingerprint",
             "label_version",
             "label_config_fingerprint",
             "primary_metric",
@@ -315,6 +319,19 @@ class TrialRegistration:
                 "feature_transform_fingerprint",
                 _required_text(self.feature_transform_fingerprint, "feature_transform_fingerprint"),
             )
+
+        cells = tuple(self.horizon_tau_cells)
+        normalized_cells: list[tuple[str, str]] = []
+        for cell in cells:
+            if not isinstance(cell, tuple) or len(cell) != 2:
+                raise TrialLedgerError("horizon_tau_cells must contain exact (H, tau_id) pairs.")
+            normalized_cells.append((
+                _required_text(cell[0], "horizon_name"),
+                _required_text(cell[1], "tau_id"),
+            ))
+        if not normalized_cells or len(set(normalized_cells)) != len(normalized_cells):
+            raise TrialLedgerError("horizon_tau_cells must be non-empty and unique.")
+        object.__setattr__(self, "horizon_tau_cells", tuple(normalized_cells))
 
         object.__setattr__(self, "feature_set", _unique_text(self.feature_set, "feature_set"))
         object.__setattr__(
@@ -415,6 +432,7 @@ class TrialOutcome:
     evidence_ref: str | None = None
     result_manifest_id: str | None = None
     metric_summary_fingerprint: str | None = None
+    evidence_origin: EvidenceOrigin = "UNKNOWN"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "trial_id", _required_text(self.trial_id, "trial_id"))
@@ -423,6 +441,8 @@ class TrialOutcome:
             "DUPLICATE", "SYNTHETIC_ONLY", "SUPERSEDED", "NOT_EVALUABLE",
         }:
             raise TrialLedgerError("Unknown trial disposition.")
+        if self.evidence_origin not in {"UNKNOWN", "SYNTHETIC_FIXTURE", "MARKET"}:
+            raise TrialLedgerError("Unknown trial outcome evidence origin.")
         object.__setattr__(self, "recorded_at", _utc(self.recorded_at, "recorded_at"))
         object.__setattr__(self, "summary", _required_text(self.summary, "summary"))
         if self.evidence_ref is not None:
@@ -534,6 +554,20 @@ def registration_fingerprint(registration: TrialRegistration) -> str:
     return sha256(payload.encode("utf-8")).hexdigest()
 
 
+def trial_ledger_fingerprint(ledger: TrialLedger) -> str:
+    """Return a stable SHA-256 fingerprint of the complete immutable ledger state."""
+
+    if not isinstance(ledger, TrialLedger):
+        raise TrialLedgerError("A typed TrialLedger is required for ledger fingerprinting.")
+    payload = json.dumps(
+        asdict(ledger),
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _registry_fingerprint(registrations: Sequence[TrialRegistration]) -> str:
     rows = [
         (registration.trial_id, registration_fingerprint(registration))
@@ -630,6 +664,8 @@ def _assert_paired_registration_population(
         scalar_fields = (
             "study_id",
             "event_population_id",
+            "event_population_fingerprint",
+            "horizon_tau_cells",
             "label_version",
             "label_config_fingerprint",
             "horizon_tau_scope",

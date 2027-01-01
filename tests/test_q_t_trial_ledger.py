@@ -23,6 +23,7 @@ from crypto_trader.q_t_trial_ledger import (
     register_trial,
     registration_fingerprint,
     summarize_trial_ledger,
+    trial_ledger_fingerprint,
 )
 
 PREREGISTERED_AT = datetime(2026, 12, 27, 5, 15, tzinfo=UTC)
@@ -81,6 +82,8 @@ def _registration(
         "feature_set": (candidate_id,),
         "horizon_tau_scope": "frozen-28-cell-family",
         "event_population_id": "eligible-q-episode-population-v1",
+        "event_population_fingerprint": "eligible-q-episode-population-sha256",
+        "horizon_tau_cells": (("1h", "fixed_45m"),),
         "label_version": "q_t_v5",
         "label_config_fingerprint": "label-config-sha256",
         "primary_metric": "family-budget-then-definitely-early-recall",
@@ -739,3 +742,79 @@ def test_summary_counts_synthetic_null_and_unresolved_trials_without_independenc
     assert summary.synthetic_only_count == 1
     assert summary.unresolved_registered_trial_count == 1
     assert summary.groups_with_multiple_trials == 1
+
+
+def test_exact_h_tau_cells_and_population_fingerprint_are_required() -> None:
+    with pytest.raises(TrialLedgerError, match="event_population_fingerprint must be non-empty"):
+        _registration(event_population_fingerprint="")
+    with pytest.raises(TrialLedgerError, match="horizon_tau_cells must be non-empty and unique"):
+        _registration(horizon_tau_cells=())
+    with pytest.raises(TrialLedgerError, match="horizon_tau_cells must be non-empty and unique"):
+        _registration(horizon_tau_cells=(("1h", "fixed_45m"), ("1h", "fixed_45m")))
+
+
+def test_paired_trials_require_exact_population_fingerprint_and_h_tau_cells() -> None:
+    first = _registration(trial_id="trial-001", candidate_id="candidate-a")
+    changed_population = _registration(
+        trial_id="trial-002",
+        candidate_id="candidate-b",
+        event_population_fingerprint="different-population-fingerprint",
+    )
+    ledger = _complete_outcomes(_register_all(first, changed_population))
+    with pytest.raises(TrialLedgerError, match="same event, label, H/tau"):
+        record_validation_comparison(
+            ledger,
+            ("trial-001", "trial-002"),
+            "shared-validation_audit",
+            OUTCOME_AT + timedelta(minutes=1),
+            "different-population-fingerprint",
+        )
+
+    changed_scope = _registration(
+        trial_id="trial-003",
+        candidate_id="candidate-c",
+        horizon_tau_cells=(("4h", "fixed_45m"),),
+    )
+    ledger = _complete_outcomes(_register_all(first, changed_scope))
+    with pytest.raises(TrialLedgerError, match="same event, label, H/tau"):
+        record_validation_comparison(
+            ledger,
+            ("trial-001", "trial-003"),
+            "shared-validation_audit",
+            OUTCOME_AT + timedelta(minutes=1),
+            "different-h-tau-scope",
+        )
+
+
+def test_trial_outcome_evidence_origin_is_explicit_and_validated() -> None:
+    with pytest.raises(TrialLedgerError, match="Unknown trial outcome evidence origin"):
+        TrialOutcome(
+            "trial-001",
+            "COMPLETED",
+            OUTCOME_AT,
+            "invalid origin fixture",
+            evidence_origin="UNVERIFIED",  # type: ignore[arg-type]
+        )
+    assert TrialOutcome(
+        "trial-001",
+        "COMPLETED",
+        OUTCOME_AT,
+        "unknown origin remains explicit",
+    ).evidence_origin == "UNKNOWN"
+
+
+def test_complete_ledger_fingerprint_is_stable_and_tracks_immutable_state() -> None:
+    registration = _registration()
+    ledger = _register_all(registration)
+    initial = trial_ledger_fingerprint(ledger)
+    assert initial == trial_ledger_fingerprint(ledger)
+    completed = record_trial_outcome(
+        ledger,
+        TrialOutcome(
+            registration.trial_id,
+            "COMPLETED",
+            OUTCOME_AT,
+            "Synthetic fixture only.",
+        ),
+    )
+    assert trial_ledger_fingerprint(completed) != initial
