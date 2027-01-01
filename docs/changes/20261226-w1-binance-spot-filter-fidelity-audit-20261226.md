@@ -1,0 +1,8 @@
+- **Issue #432:** refreshed the #422 audit against current main; paper-versus-Binance filter fidelity remains APPROXIMATION WITH GAPS.
+- **Adapter fix RESOLVED:** PR #428 gates MARKET reference acquisition and notional validation by independent applicability flags; regression exercises `reference_price=None` when both are false.
+- **Remaining findings:** LIMIT max / MARKET max are gaps; generic MARKET minimum, reference basis and MARKET_LOT_SIZE remain approximations; unknown filter completeness remains a gap.
+- **W2 design:** PR #438 merged a design-only timestamped filter-evidence contract; H-W1-to-W2-015 / H-W2-to-W1-016 keep generic `Instrument` unchanged and require separate implementation authorisation.
+- **Verdict:** SAFE only for generic LIMIT minimum semantics; overall APPROXIMATION WITH GAPS; no claim of venue-equivalent paper execution.
+- **Files:** audit, W1/W2 handoff, W1 coordination and this fragment only; no source, tests, README or CHANGE_HISTORY edits.
+- **Validation:** docs-only; no Python tests, Ruff or mypy run. Owner VMware exact-current-main/head `--no-merge` remains required.
+- **Safety:** source/synthetic review only; no live/testnet, authenticated calls, owner data, credentials, capture, training, replay, OOS/economic evaluation or promotion; #94 HOLD / NOT ACCEPTED, TOWNS locked.

@@ -67,17 +67,19 @@ Open the dashboard locally at [http://127.0.0.1:8765](http://127.0.0.1:8765). It
 
 ## Quality checks
 
-Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Follow [AGENTS.md](AGENTS.md) for the worker lanes, exact-head merge gate and owner command.
+Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions.
 
-The standard local quality stages are:
+The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+
+## AI team identity
+
+Roles, authority, current assignments, member queues and handoffs are stored in Git on [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) and the per-member branches listed there. From an assigned work/identity branch, any AI member can run:
 
 ```bash
-ruff check src tests
-mypy
-pytest --cov=crypto_trader --cov-report=term-missing
+git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command supplied for the current task. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+This resolves the member from the current Git branch and displays its current role/task. From an unassigned branch such as `main`, add `--member <id>` after `whoami`. The resolver is read-only; task work remains on the existing PR branches. `vm-results` stays dedicated to append-only validation reports.
 
 ## Project documentation
 
@@ -93,19 +95,15 @@ The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads i
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Worker 2 status — surge timing and point-in-time evaluation
+## Programme status — project-wide quality repair
 
-<!-- W2-STATUS -->
-### Worker 2 status — current
-
-- **P1 point-in-time surge execution replay DONE:** [PR #343](https://github.com/NOMORE-M/crypto-ai-trader/pull/343) is merged. Owner VMware validated the exact tested head with `ALL_BRANCHES=PASS`; the supplied summary did not include suite totals. The implementation and fixtures are synthetic-only; no market-performance or OOS result is claimed.
-- **P1 bounded corporate-action cohort proposal MERGED:** [PR #352](https://github.com/NOMORE-M/crypto-ai-trader/pull/352) is merged after exact-head VMware validation and W1's non-blocking identity/timestamp review. bStocks/tokenised securities are excluded from the first ordinary-crypto Spot Q_t cohort; no exact historical members currently meet the complete source-coverage standard. Issue #347 remains open for research-lead disposition.
-- **P1 early-surge forecast design DONE (design only):** [PR #353](https://github.com/NOMORE-M/crypto-ai-trader/pull/353) is merged. W1's timestamp clarifications are merged in [PR #354](https://github.com/NOMORE-M/crypto-ai-trader/pull/354); research-lead docs follow-up [PR #356](https://github.com/NOMORE-M/crypto-ai-trader/pull/356) remains open and unmerged. No production/model implementation, training or historical evaluation is authorized.
-- **H-W1-to-W2-007 quote-snapshot liquidity fix DONE:** [PR #355](https://github.com/NOMORE-M/crypto-ai-trader/pull/355) is merged. The synthetic evaluator prevents reusing one exact-instrument quote observation in an order; the production matcher is unchanged.
-- **P2 LONG-only order construction ACTIVE:** [PR #359](https://github.com/NOMORE-M/crypto-ai-trader/pull/359) for [issue #345](https://github.com/NOMORE-M/crypto-ai-trader/issues/345) removes the residual legacy SHORT-to-SELL order path while preserving historical SHORT readers and stored records. Exact-head owner VMware validation is pending.
-- **W2-8 live-readiness checklist DONE:** [docs/live_readiness.md](docs/live_readiness.md) is merged as an evidence register. It does not mean the live gate is passed or authorize live trading.
-- **C7 dead-code scan BLOCKED:** Vulture was unavailable in the permitted sandbox and DNS prevented installation/retrieval. No Vulture scan or dead-code deletion is claimed.
-- **C8 learning-label extraction PARKED:** [PR #335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) remains open. Do not resume until the research lead explicitly re-prioritises it.
-- **D1 documentation consolidation DONE:** [PR #348](https://github.com/NOMORE-M/crypto-ai-trader/pull/348) merged the README landing-page refresh, change-history consolidation, and dated archives.
-- **Evidence/live boundary:** issue [#94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94) remains OPEN / NOT ACCEPTED. Keep training disabled, paper mode enabled, live trading disabled and credentials blank.
-<!-- /W2-STATUS -->
+<!-- PROGRAMME-STATUS -->
+- **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
+- **Active task:** LONGONLY-359 / PR #359 / issue #345 — reconcile residual SHORT order construction from the LONG-only Spot application. Research lead released worker-1 on 1 January 2027; see the active checkpoint in [docs/coordination/W2.md](docs/coordination/W2.md).
+- **Queued/deferred work:** No successor implementation task is queued. The research lead will maintain the queue after LONGONLY-359. Preserve parked PR #335 and do not self-assign follow-on work. The three-directory documentation/reorganisation milestone remains post-queue only.
+- **PR status:** OPEN or reopened is not merge approval. Preserve existing branch history and follow the live GitHub state and canonical ai/team queue.
+- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
+- **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
+- **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for its current task and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
+<!-- /PROGRAMME-STATUS -->
