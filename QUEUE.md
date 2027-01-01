@@ -88,6 +88,17 @@ This is a post-queue maintenance milestone, not an active task and not permissio
 - The owner may change priorities at any time; the research lead records the change here and in affected issue/PR instructions.
 
 
+## Owner direction — finish existing GitHub work before the next phase (1 Jan 2027)
+
+The owner has reaffirmed that repository-wide GitHub cleanup and completion of existing work take priority over starting the next phase.
+
+- `SCORECARD-487-STAGE2` is the sole released implementation task. Finish its full acceptance, exact-head validation, PR/issue reconciliation and branch cleanup before considering anything else.
+- **No automatic queue advance after #487 Stage 2.** Do not activate a new feature, implementation task, refactor, research experiment or roadmap phase until the research lead has completed a repository-wide open-work closeout and the owner-visible queue records that closeout.
+- The closeout must account for every extant open PR and its linked issues, including blocked, deferred and parked work. Each item must be merged with required evidence, or explicitly closed/retired with a reason, or left explicitly deferred by an owner/research-lead decision with its preservation/next-review condition recorded. No item may be silently abandoned or treated as complete merely because it is stale.
+- Current known open PRs: #523 is research-lead-owned and BLOCKED / NOT MERGE-READY pending resolution of its policy conflict and validation gaps; #335 and #359 remain DEFERRED / preserved under their existing decisions. Do not assign these to worker-1 or alter their dispositions without a deliberate recorded decision.
+- Reconcile linked issue states, duplicate/orphan follow-ups, stale branches, obsolete queue entries, and exact validation evidence before declaring the GitHub backlog clean. Preserve history and avoid unnecessary branch churn.
+- The post-queue repository reorganisation remains later still: it begins only after all active, queued, deferred and parked items are DONE or explicitly retired. This owner direction does not relax any safety, validation, branch-ownership or no-force-push rule.
+
 ## 1 Jan 2027 closeout update
 
 Issue #495 is DONE / CLOSED after the four-file replay archive was attached and independently inspected. Archive retention and statistical interpretation are recorded in comments `8269987350`, `8260292796` and `8261272194`. No additional simulation occurred. #510/#507 and #484 have subsequently completed and merged; see the completion records below.
