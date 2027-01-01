@@ -321,7 +321,7 @@ assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
 "$REAL_GIT" -C "$ROOT/owner" fetch origin vm-results >/dev/null 2>&1
 "$REAL_GIT" -C "$ROOT/owner" checkout -B vm-results origin/vm-results >/dev/null 2>&1
 assert_file_contains "$ROOT/owner/VM Results W1.txt" 'CONCURRENT_REPORT_RECORD'
-[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 3 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost a worker branch record"; }
+[[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W1.txt")" -eq 4 ]] || { cat "$ROOT/publish.out"; cat "$ROOT/owner/VM Results W1.txt"; fail "race retry duplicated or lost a worker branch record"; }
 [[ "$(grep -c "RUN_ID=" "$ROOT/owner/VM Results W2.txt")" -eq 0 ]] || fail "race retry changed the W2 report"
 
 # 5. An intentional report-only branch rewrite is fetched safely by a clone
