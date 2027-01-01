@@ -213,3 +213,20 @@ Owner completed focused and exact-head VMware validation for [PR #526](https://g
 - Candidate diff remains limited to publisher, its synthetic harness and one 9-line change record. PR #526 remains open/draft until ready/merge pinned to the exact tested head.
 
 Safety exclusions unchanged: no product/runtime/trading changes, no market data, holdout access, training, calibration, promotion, testnet or live activity. #523 remains research-lead-owned/blocked; #335 and #359 remain deferred. No successor task activated pending research-lead backlog closeout.
+
+
+## Final disposition — VM-RESULTS-WORKER-BRANCH / issue #525 — 1 Jan 2027
+
+**DONE.**
+
+- PR [#526](https://github.com/NOMORE-M/crypto-ai-trader/pull/526) squash-merged pinned to tested candidate head `d513b49ff037f730eaebb1f050ff022d96741528`.
+- Merge commit: `d3f1f2869b6745b0e03d58169a2dca7a586b49f8). Verified remote `main` HEAD equals this commit; PR #526 is CLOSED / MERGED; source branch `worker/vm-results-worker-branch-reporting` is absent remotely; issue #525 is CLOSED / COMPLETED.
+- Exact owner VMware run `20270101T062537Z-69696` tested main `63bc07f8d3bc6bfc751b187ee77241b8a910c852` and candidate `d513b49ff037f730eaebb1f050ff022d96741528`. Both emitted matching EXPECTED/ACTUAL SHAs, `STAGE_FAILURE_COUNT=0`, `ALL_STAGES=PASS`; aggregate `ALL_BRANCHES=PASS`. Full pytest: 1,242 passed / 1 skipped on each ref.
+- Independent status: `VM_TEST_EXIT=0`; `RESULTS_PUBLISH_EXIT=0`. Published report commit [efbd20fd70477e16fcca433c3797f8fb2c0a65d6](https://github.com/NOMORE-M/crypto-ai-trader/commit/efbd20fd70477e16fcca433c3797f8fb2c0a65d6) contains the exact worker record; W1 alone was appended, W2 blob remained unchanged, and the report tree contains exactly two files.
+- Pre-fix regression was reproduced (missing worker record); post-fix publisher harness and shell syntax passed. The synthetic harness covers passing/failing worker blocks, exact SHAs/stages, unapproved namespace filtering, publication push failure and bounded race retry.
+- Diff remained exactly three paths: publisher, its regression harness, and one 9-line change record. No unrelated paths, workflows, product/runtime or trading changes.
+- Research/results: no market or out-of-sample results produced. No market data, training, calibration, holdout access, promotion, testnet or live activity.
+- Handoffs: issue #525 and PR #526 record the exact-head run and merge; no cross-worker handoff required.
+- Cleanup: source branch auto-deleted by GitHub. No unrelated branches/worktrees deleted; VM branch cleanup ran in dry-run mode.
+- Remaining limitations: none within #525 scope. #523 remains research-lead-owned and blocked; #335 and #359 remain deferred.
+- Worker-1 status: STANDBY. No successor task activated; wait for research-lead backlog disposition. Shared `ai/team:QUEUE.md` was not modified.
