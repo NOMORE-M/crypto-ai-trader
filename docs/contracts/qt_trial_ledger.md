@@ -179,10 +179,14 @@ threshold, entry gate and report template; then call `record_validation_audit`
 exactly once for that finalist and the exact registered validation manifest.
 
 **Validation used to compare candidates:** call `record_validation_comparison`
-with at least two completed, exactly paired candidates. This changes the state
-to `CONSUMED_AS_DEVELOPMENT`. A later call cannot claim an untouched one-shot
-validation audit. Freeze one finalist after the comparison, but describe
-validation as development data, not as a final audit.
+with at least two exactly paired candidates, each with a recorded `COMPLETED` or
+`RETAINED` disposition. `NULL`, `REJECTED`, `FAILED`, `ABANDONED`,
+`SYNTHETIC_ONLY`, `NOT_EVALUABLE`, `DUPLICATE` and `SUPERSEDED` outcomes remain
+in the ledger and summary, but are ineligible for comparison; rejection occurs
+before access, leaving validation `SEALED`. A valid comparison changes the
+state to `CONSUMED_AS_DEVELOPMENT`. A later call cannot claim an untouched
+one-shot validation audit. Freeze one finalist after the comparison, but
+describe validation as development data, not as a final audit.
 
 Temporal and unseen-instrument tests remain sealed until the finalist and all
 policy/report fingerprints are frozen and validation has either been audited
@@ -197,16 +201,20 @@ source data and returned ledger state are not stored by this package.
 
 ## 7. Trial-spec registry and ordering
 
-`docs/research/20261228-w2-q-t-trial-ledger.json` contains 20 issue-linked
-specifications: four historical protocol imports (#479, #482, #494, #495) and
-16 queued candidate/method hypotheses. The queued entries include W1-owned
+`docs/research/20261228-w2-q-t-trial-ledger.json` contains 21 issue-linked
+specifications: four historical protocol imports (#479, #482, #494, #495), 16
+queued candidate/method hypotheses, and one closed NOT_PLANNED specification-only
+record (#516). The queued entries include W1-owned
 issues for index completeness only; W2 does not edit W1 source or tests.
 
 W2's queued hypotheses include causal support/resistance and structure (#462),
 median/weighted relative taker-flow and range expansion alternatives (#470),
 snapshot/persistent top-of-book imbalance and ask-depletion diagnostics (#476),
 UTC/New York local activity normalization (#477), same-venue BTC/peer lead-lag
-context (#478), and downside-shock concentration (#481). W1-owned entries
+context (#478), and downside-shock concentration (#481). A separate
+specification-only record captures the training-only natural-prevalence
+reference / fixed forecast-age diagnostic from #516, which is closed
+NOT_PLANNED. W1-owned entries
 include the dual warning/actionability scorecard (#487), buy-pressure/price-
 response absorption (#486), sequential warning persistence (#454) and train-
 only median/IQR scaling (#455). Their issue-level dependencies remain
@@ -232,8 +240,9 @@ procedure or a substitute for the event-level dependence model.
 
 Synthetic tests cover stable IDs and fingerprints, immutable registration/
 outcomes, fixed family B, six-split disjointness, TRAIN-to-calibrator
-chronology, paired population equality, null/rejected/failed/abandoned
-dispositions, validation consumption after candidate comparison, single-
+chronology, paired population equality, all eight non-comparable dispositions
+rejected without consuming SEALED validation, disposition count reporting,
+validation consumption after eligible candidate comparison, single-
 finalist audit, frozen report/model/policy/threshold/entry-gate identity, and
 one-shot sealed holdout access.
 

@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 
 from crypto_trader.q_t_trial_ledger import (
-    FAMILY_FALSE_ALERT_BUDGET_PER_DAY,
     FALSE_ALERT_UNIT,
+    FAMILY_FALSE_ALERT_BUDGET_PER_DAY,
     TRIAL_PARTITIONS,
     TrialLedger,
     TrialLedgerError,
@@ -24,7 +24,6 @@ from crypto_trader.q_t_trial_ledger import (
     registration_fingerprint,
     summarize_trial_ledger,
 )
-
 
 PREREGISTERED_AT = datetime(2026, 12, 27, 5, 15, tzinfo=UTC)
 OUTCOME_AT = datetime(2026, 12, 28, 1, 0, tzinfo=UTC)
@@ -211,10 +210,8 @@ def test_partition_windows_must_be_chronological_and_non_overlapping() -> None:
 
 
 def test_partition_week_manifest_must_match_complete_utc_days() -> None:
-    partitions = list(_partitions())
-    partitions[0] = replace(partitions[0], iso_weeks=((2026, 3),))
-    with pytest.raises(TrialLedgerError, match="exactly describe"):
-        _registration(partitions=tuple(partitions))
+    with pytest.raises(TrialLedgerError, match="iso_weeks must exactly describe"):
+        replace(_partitions()[0], iso_weeks=((2026, 3),))
 
 
 
@@ -397,6 +394,100 @@ def test_comparison_requires_at_least_two_trials_and_all_outcomes() -> None:
             OUTCOME_AT,
             "validation-output",
         )
+
+
+
+def test_paired_validation_comparison_allows_retained_disposition() -> None:
+    first = _registration(trial_id="trial-001", candidate_id="candidate-a")
+    second = _registration(trial_id="trial-002", candidate_id="candidate-b")
+    ledger = _register_all(first, second)
+    ledger = record_trial_outcome(
+        ledger,
+        TrialOutcome("trial-001", "COMPLETED", OUTCOME_AT, "completed candidate"),
+    )
+    ledger = record_trial_outcome(
+        ledger,
+        TrialOutcome(
+            "trial-002",
+            "RETAINED",
+            OUTCOME_AT + timedelta(seconds=1),
+            "retained candidate",
+        ),
+    )
+
+    compared = record_validation_comparison(
+        ledger,
+        ("trial-001", "trial-002"),
+        "shared-validation_audit",
+        OUTCOME_AT + timedelta(minutes=1),
+        "completed-and-retained-comparison",
+    )
+
+    assert compared.validation_state == "CONSUMED_AS_DEVELOPMENT"
+    assert summarize_trial_ledger(compared).completed_count == 2
+
+
+@pytest.mark.parametrize(
+    ("disposition", "summary_field"),
+    [
+        ("FAILED", "failed_count"),
+        ("NULL", "null_count"),
+        ("REJECTED", "rejected_count"),
+        ("ABANDONED", "abandoned_count"),
+        ("SYNTHETIC_ONLY", "synthetic_only_count"),
+        ("NOT_EVALUABLE", "not_evaluable_count"),
+        ("DUPLICATE", "duplicate_count"),
+        ("SUPERSEDED", "superseded_count"),
+    ],
+)
+def test_validation_comparison_rejects_noncomparable_dispositions_without_consuming_validation(
+    disposition: str,
+    summary_field: str,
+) -> None:
+    first = _registration(trial_id="trial-001", candidate_id="candidate-a")
+    second = _registration(trial_id="trial-002", candidate_id="candidate-b")
+
+    if disposition == "DUPLICATE":
+        second = replace(
+            second,
+            candidate_id=first.candidate_id,
+            parameterisation_id=first.parameterisation_id,
+            duplicate_of_trial_id=first.trial_id,
+        )
+    elif disposition == "SUPERSEDED":
+        second = replace(second, supersedes_trial_id=first.trial_id)
+
+    ledger = _register_all(first, second)
+    ledger = record_trial_outcome(
+        ledger,
+        TrialOutcome("trial-001", "COMPLETED", OUTCOME_AT, "completed comparator"),
+    )
+    ledger = record_trial_outcome(
+        ledger,
+        TrialOutcome(
+            "trial-002",
+            disposition,  # type: ignore[arg-type]
+            OUTCOME_AT + timedelta(seconds=1),
+            f"{disposition.lower()} candidate outcome",
+        ),
+    )
+
+    with pytest.raises(TrialLedgerError, match="Only COMPLETED or RETAINED"):
+        record_validation_comparison(
+            ledger,
+            ("trial-001", "trial-002"),
+            "shared-validation_audit",
+            OUTCOME_AT + timedelta(minutes=1),
+            "must-not-consume-validation",
+        )
+
+    assert ledger.validation_state == "SEALED"
+    assert ledger.validation_accesses == ()
+    summary = summarize_trial_ledger(ledger)
+    assert summary.attempted_trial_count == 2
+    assert getattr(summary, summary_field) == 1
+    assert summary.validation_access_count == 0
+    assert summary.validation_comparison_access_count == 0
 
 
 def test_paired_validation_comparison_requires_exact_same_split_population() -> None:

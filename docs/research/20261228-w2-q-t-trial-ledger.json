@@ -2,7 +2,7 @@
   "schema_version": 1,
   "registry_id": "qt-research-trial-ledger-20261228-v1",
   "study_id": "qt-four-state-early-warning-research",
-  "snapshot_date": "2026-12-28",
+  "snapshot_date": "2027-01-01",
   "source_repository": "NOMORE-M/crypto-ai-trader",
   "source_issue": "https://github.com/NOMORE-M/crypto-ai-trader/issues/484",
   "purpose": "Versioned issue-spec registry and execution firewall for all queued Q_t candidate and methodology trials. The JSON backlog is not an executable trial registration until exact row/episode/day/week and point-in-time input manifests are frozen.",
@@ -43,7 +43,7 @@
     "prospective_specs": "Queued issue specifications are captured in this versioned registry now. They are protocol-level preregistrations only; they cannot be executed until exact split manifests and point-in-time input fingerprints are frozen in TrialRegistration.",
     "executable_api": "src/crypto_trader/q_t_trial_ledger.py requires all six partition manifests, timezone-aware start/end windows, disjoint row/episode/day/week IDs and point-in-time input fingerprints. It records outcomes and exposure state immutably in caller-held ledger values; it does not provide durable database storage or verify external attestations."
   },
-  "trial_count": 20,
+  "trial_count": 21,
   "historical_protocol_imports": 4,
   "prospective_queued_specs": 16,
   "trial_records": [
@@ -1193,6 +1193,69 @@
       ],
       "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
       "provenance_note": "Issue-level research specification captured in this versioned ledger. This is not a substitute for the executable immutable TrialRegistration with actual frozen split manifests, row/episode IDs, UTC days/weeks and point-in-time input fingerprints."
+    },
+    {
+      "trial_id": "QT-516-TRAIN-PREVALENCE-LANDMARK-001",
+      "issue_number": 516,
+      "issue_url": "https://github.com/NOMORE-M/crypto-ai-trader/issues/516",
+      "issue_created_at": "2026-12-27T23:29:45Z",
+      "owner_lane": "W2",
+      "candidate_id": "train-only-natural-prevalence-baseline-and-fixed-forecast-age-landmarks",
+      "parameterisation_id": "unique-q-episode-train-prior-fixed-age-scorecard-v1",
+      "trial_kind": "CALIBRATION",
+      "registration_basis": "PROSPECTIVE_PRE_REGISTERED",
+      "candidate_formula_version": "issue-516-v1",
+      "model_form": "Existing four-state Q_t model with the frozen scalar temperature; the natural-prevalence prior is a reference forecast, not a new model head or calibrator.",
+      "feature_set": [
+        "existing_four_state_probability_simplex",
+        "train_only_natural_prevalence_reference",
+        "fixed_forecast_age_landmark_diagnostics"
+      ],
+      "horizon_tau_scope": "Each exact (H, tau_id) cell; no cross-cell pooling or independent treatment of overlapping Q episodes.",
+      "event_population_id": "Existing eligible physical Q episode population, with one outcome label per unique q_episode_id and unchanged four-state label semantics.",
+      "label_version": "Existing frozen four-state Q_t label contract; exact config fingerprint required at execution.",
+      "label_config_fingerprint": null,
+      "primary_metric": "For each exact H/tau and predeclared forecast-age landmark, report multiclass Brier for the model and training-only prevalence reference on identical eligible episodes and episode weights; BSS = 1 - BS_model / BS_train_prevalence. Report log loss, reliability, support and coverage separately.",
+      "false_alert_constraint": {
+        "value": "0.1",
+        "unit": "unique_q_episode_id_per_complete_eligible_cohort_utc_day"
+      },
+      "comparator_ids": [
+        "existing_scalar_four_state_temperature",
+        "training_only_natural_prevalence_reference"
+      ],
+      "intended_subgroups": [
+        "exact_H",
+        "exact_tau_id",
+        "forecast_age_[0,5m)",
+        "forecast_age_[5m,15m)",
+        "forecast_age_[15m,30m)",
+        "forecast_age_30m_plus",
+        "four_state_outcome"
+      ],
+      "expected_direction": "Quantify proper-score skill relative to a frozen TRAIN-only natural-prevalence forecast and describe probability quality by fixed forecast age; no performance claim or policy change.",
+      "falsification_conditions": "Return NOT_EVALUABLE if exact TRAIN q_episode_id membership/labels/label configuration cannot be verified; if the #489 feature-time origin is unavailable; if matched validation support differs; or if censoring/interval support is unidentified. A zero TRAIN class leaves baseline Brier defined but baseline log loss infinite/NOT_EVALUABLE; do not smooth from validation.",
+      "selection_rule": "No additional calibration fit or outcome-informed landmark selection. Derive the prior from unique physical q_episode_id labels in verified TRAIN only; evaluate model and prior on identical eligible validation episode/origin support. Choose landmark opportunities from feature-time chronology alone, without target-touch or timeliness filtering. Preserve the one-finalist validation audit; repeated candidate comparisons consume validation as development. Temporal/unseen tests remain sealed.",
+      "entry_gate": "Frozen LONG Spot entry gate, EQ < 1/3 and all-in BUY cost cap remain unchanged; no entry/alert policy decision in this diagnostic trial.",
+      "model_artifact_identity": null,
+      "model_version": null,
+      "training_data_cutoff": null,
+      "feature_transform_fingerprint": null,
+      "calibration_method": "Existing scalar four-state temperature unchanged; natural-prevalence vector is a TRAIN-only comparator, not a fitted calibration layer. No extra class/time calibration parameters.",
+      "calibrator_artifact_id": null,
+      "class_support_policy_id": "Require distinct physical Q episode support and class counts per exact H/tau and age landmark. Absent/ambiguous classes and unsupported strata are NOT_EVALUABLE under existing rules.",
+      "report_template_id": "qt-trial-scorecard-v1",
+      "partition_manifest_status": "NOT_YET_FROZEN_FOR_EXECUTION",
+      "partition_manifest_ids": null,
+      "outcome": null,
+      "registry_status": "CLOSED_NOT_PLANNED_SPEC_ONLY",
+      "dependency_issues": [
+        "#465",
+        "#489",
+        "#484"
+      ],
+      "dependence_group_id": "qt-research-search-shared-label-and-episode-family",
+      "provenance_note": "Issue #516 was closed NOT_PLANNED. This record is retained solely to account for the requested calibration/reference and forecast-age hypothesis family. It is a specification only, not an executed trial, market-data result or permission to open validation/temporal/unseen partitions. Exact TRAIN membership and structural origin must be proven before any future execution."
     }
   ],
   "limitations": [
@@ -1201,5 +1264,6 @@
     "No candidate is selected or promoted by this registry; no model is trained or calibrated and no market data is opened.",
     "The EWT/Fano bound remains PROVISIONAL. Arbitrary dependence remains NOT_EVALUABLE. Do not relax B=0.1/day or use the synthetic #495 grid to choose a more permissive budget or support floor.",
     "Owner W1 issues are indexed to meet the shared trial-governance requirement only; Worker 2 makes no W1 source, test or coordination-file edits."
-  ]
+  ],
+  "closed_not_planned_specs": 1
 }

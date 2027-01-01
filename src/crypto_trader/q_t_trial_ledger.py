@@ -8,12 +8,13 @@ market outcomes.
 """
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from hashlib import sha256
-import json
-from typing import Literal, Sequence
+from typing import Literal
 
 TRIAL_PARTITIONS = (
     "train",
@@ -665,7 +666,7 @@ def record_validation_comparison(
     accessed_at: datetime,
     evidence_ref: str,
 ) -> TrialLedger:
-    """Mark validation as consumed when two or more candidates are compared on it."""
+    """Consume validation only for completed/retained paired candidate comparisons."""
 
     if ledger.finalist_freeze is not None or ledger.validation_state != "SEALED":
         raise TrialLedgerError("Validation is not available for another comparison.")
@@ -678,10 +679,14 @@ def record_validation_comparison(
     known: list[TrialRegistration] = []
     for trial_id in selected_ids:
         registration = _registration_for(ledger, trial_id)
-        _outcome_for(ledger, trial_id)
+        outcome = _outcome_for(ledger, trial_id)
+        if outcome.disposition not in {"COMPLETED", "RETAINED"}:
+            raise TrialLedgerError(
+                "Only COMPLETED or RETAINED outcomes are eligible for validation comparison; "
+                f"trial {trial_id} has {outcome.disposition}."
+            )
         if access_time < registration.preregistered_at:
             raise TrialLedgerError("Validation access cannot predate preregistration.")
-        outcome = _outcome_for(ledger, trial_id)
         if access_time < outcome.recorded_at:
             raise TrialLedgerError("Validation comparison cannot predate candidate-fit results.")
         known.append(registration)
@@ -726,6 +731,8 @@ def freeze_finalist(
         raise TrialLedgerError("Every registered trial needs a recorded disposition before freeze.")
     registration = _registration_for(ledger, trial_id)
     outcome = _outcome_for(ledger, trial_id)
+    if not registration.finalist_eligible or outcome.disposition not in {"COMPLETED", "RETAINED"}:
+        raise TrialLedgerError("Only an eligible completed/retained trial can be the finalist.")
     if registration.report_template_id != report_template_id:
         raise TrialLedgerError("Report template differs from its pre-registered identity.")
     if (
@@ -736,8 +743,6 @@ def freeze_finalist(
         raise TrialLedgerError(
             "A finalist requires result evidence, a result manifest and a metric fingerprint."
         )
-    if not registration.finalist_eligible or outcome.disposition not in {"COMPLETED", "RETAINED"}:
-        raise TrialLedgerError("Only an eligible completed/retained trial can be the finalist.")
     freeze_time = _utc(frozen_at, "frozen_at")
     if freeze_time < outcome.recorded_at:
         raise TrialLedgerError("Finalist freeze cannot predate its recorded outcome.")
