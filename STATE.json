@@ -94,7 +94,7 @@
       "order": 9,
       "id": "LONGONLY-359",
       "pr": 359,
-      "branch": "w2/long-only-order-builder-20261228",
+      "branch": "w2/long-only-order-builder-20261225",
       "status": "ACTIVE",
       "title": "Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT record readers and validate exact synced head."
     }
