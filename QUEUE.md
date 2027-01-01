@@ -6,7 +6,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | LABEL-335: behavior-preserving extraction of historical outcome labelling | `w2/c8-learning-labels-extraction-20261224` (legacy ref) | #335 | ACTIVE — owner continuation after #359 completion released next serial task; current main `118e5d1…`, branch `06d2489…`, 14 ahead / 225 behind; normal main sync required; preserve legacy labels and imports |
+| Sole implementation worker | LABEL-335: behavior-preserving extraction of historical outcome labelling | `w2/c8-learning-labels-extraction-20261224` (legacy ref) | #335 | ACTIVE — owner continuation after #359 completion released next serial task; current main `118e5d1…`, branch `b66d573…`, 15 ahead / 0 behind; merge commit `b66d573a6a3c3d590dcd931c54f2e538046bc26f`; exact-head validation pending; preserve legacy labels and imports |
 | Research lead | AI-TEAM-007: monitor LABEL-335 integration and preserve compatibility/safety boundaries | `ai/team` | #335 | ACTIVE — LONGONLY-359 is DONE; LABEL-335 released to the sole worker-1; no parallel task or data access |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
@@ -24,7 +24,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 7 | Implement #487 Stage 2: bind scorecard selection provenance to the immutable #484 trial ledger and six frozen split manifests; no market selection | `worker/qt-scorecard-ledger-stage2` | #487 / PR #524 | DONE — PR #524 squash-merged at `63bc07f8d3bc6bfc751b187ee77241b8a910c852`, issue #487 closed/completed; exact-current-head VMware run `20270101T052922Z-60801` passed main and candidate (`ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); candidate-report omission remains documented and is the bounded follow-up in #525 |
 | 8 | VM-RESULTS-WORKER-BRANCH — add `worker/*` branch evidence to the owner-run report publisher with fail-closed regression coverage | `worker/vm-results-worker-branch-reporting` | #525 / PR #526 | DONE — PR #526 squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 CLOSED / COMPLETED; exact-head owner VMware run `20270101T062537Z-69696` passed both main and candidate (1,242 pytest passed / 1 skipped each, `ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); published report commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes worker branch evidence; W2 report blob unchanged; task branch deleted |
 | 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | DONE — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`; run `20270101T145746Z-85225`: both refs ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS; candidate 1,244 passed / 1 skipped; #345 completed; source branch deleted |
-| 10 | Behavior-preserving extraction of historical outcome labels into `learning_labels.py`; preserve legacy imports and persisted semantics | `w2/c8-learning-labels-extraction-20261224` | #335 | ACTIVE — owner continuation released this next serial task; main `118e5d1da8040a738d871269697becbf2666c73c`, branch `06d2489000532b677e3f8c803d298bd9d4ebfc3f`, 14 ahead / 225 behind; normal main merge first; exact-head VMware PASS required |
+| 10 | Behavior-preserving extraction of historical outcome labels into `learning_labels.py`; preserve legacy imports and persisted semantics | `w2/c8-learning-labels-extraction-20261224` | #335 | ACTIVE — owner continuation released this next serial task; main `118e5d1da8040a738d871269697becbf2666c73c`, branch `b66d573a6a3c3d590dcd931c54f2e538046bc26f`, 15 ahead / 0 behind; two-parent merge `b66d573a6a3c3d590dcd931c54f2e538046bc26f` includes pinned main; exact-head VMware PASS required |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -176,3 +176,11 @@ This block supersedes earlier entries that show #523 as active or not merge-read
 - Exact-head acceptance requires tests, Ruff, strict mypy, full pytest and owner VMware no-merge PASS on the same final SHA. Previous head Ruff I001/F401 and VMware FAIL are historical failures, not acceptance evidence.
 - Keep all data/trading gates unchanged. No owner data, market data, quote capture, replay/backfill, training, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; #347 still has zero admitted exact historical ordinary-crypto Q_t rows.
 - Reviewer remains optional and read-only. There is only one implementation worker and one active implementation branch.
+
+
+## 1 Jan 2027 — LABEL-335 main synchronization
+
+- Normal two-parent merge commit: `b66d573a6a3c3d590dcd931c54f2e538046bc26f`; first parent is the preserved task head `06d2489000532b677e3f8c803d298bd9d4ebfc3f`, second parent is pinned main `118e5d1da8040a738d871269697becbf2666c73c`. No force-push, rebase rewrite or cherry-pick.
+- Live compare after sync: 15 ahead / 0 behind; merge base is `118e5d1da8040a738d871269697becbf2666c73c`. GitHub reports PR #335 mergeable; no code-quality or VMware acceptance is implied.
+- Conflicts were confined to README and W2 coordination documentation. Main-side project/status history was retained; source and application-test changes were combined from non-overlapping edits. Exact scope remains seven paths.
+- Next: inspect the merged source/test diff, run characterization and compatibility regressions, changed-path Ruff, strict mypy and full pytest; then request exact-head owner VMware no-merge validation. Do not merge PR #335 until every required stage passes.
