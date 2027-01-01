@@ -1121,6 +1121,14 @@ def test_selection_rejects_every_ineligible_ledger_disposition(disposition: str)
         )
 
 
+def test_retained_synthetic_ledger_outcome_remains_selection_eligible() -> None:
+    candidate = _frontier("retained")
+    provenance = _provenance("retained", dispositions={"retained": "RETAINED"})
+    result = select_mission_constrained_candidate((candidate,), provenance=provenance)
+    assert result.status is SelectionStatus.SELECTED
+    assert result.selected_candidate_id == "retained"
+
+
 def test_selection_remains_locked_to_synthetic_fixture_outcomes() -> None:
     candidate = _frontier("one")
     for origin in ("MARKET", "UNKNOWN"):
