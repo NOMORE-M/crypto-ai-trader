@@ -1380,10 +1380,10 @@ def _partition_manifest_signature(
 
 def _validate_complete_trial_partitions(registration: TrialRegistration) -> None:
     partitions = registration.partitions
-    if tuple(partition.name for partition in partitions) != TRIAL_PARTITIONS:
-        raise SelectionBlocked("all_six_frozen_trial_partitions_are_required_in_order")
     if any(not isinstance(partition, TrialPartition) for partition in partitions):
         raise SelectionBlocked("typed_trial_partition_required")
+    if tuple(partition.name for partition in partitions) != TRIAL_PARTITIONS:
+        raise SelectionBlocked("all_six_frozen_trial_partitions_are_required_in_order")
     if len({partition.manifest_id for partition in partitions}) != len(TRIAL_PARTITIONS):
         raise SelectionBlocked("six_partition_manifest_ids_must_be_distinct")
 
@@ -1444,14 +1444,14 @@ def _validate_selection_provenance(
 
     registrations = ledger.registrations
     outcomes = ledger.outcomes
-    registration_ids = tuple(item.trial_id for item in registrations)
-    outcome_ids = tuple(item.trial_id for item in outcomes)
     if not registrations or any(not isinstance(item, TrialRegistration) for item in registrations):
         raise SelectionBlocked("registered_trial_records_required")
-    if len(set(registration_ids)) != len(registration_ids):
-        raise SelectionBlocked("duplicate_registered_trial_ids_are_not_allowed")
     if any(not isinstance(item, TrialOutcome) for item in outcomes):
         raise SelectionBlocked("typed_recorded_trial_outcomes_required")
+    registration_ids = tuple(item.trial_id for item in registrations)
+    outcome_ids = tuple(item.trial_id for item in outcomes)
+    if len(set(registration_ids)) != len(registration_ids):
+        raise SelectionBlocked("duplicate_registered_trial_ids_are_not_allowed")
     if len(set(outcome_ids)) != len(outcome_ids):
         raise SelectionBlocked("duplicate_trial_outcomes_are_not_allowed")
     if set(outcome_ids) != set(registration_ids):
