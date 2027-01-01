@@ -130,7 +130,7 @@ STAGE_REPOSITORY_RUFF=$worker_status
 RUN_STAGE=MYPY COMMAND=mypy
 STAGE_MYPY=$worker_status
 RUN_STAGE=FULL_PYTEST COMMAND=pytest
-FAILED tests/test_worker_fixture.py::test_worker_failure - AssertionError: worker fixture failure
+$([[ "$worker_status" == "FAIL" ]] && printf '%s\\n' 'FAILED tests/test_worker_fixture.py::test_worker_failure - AssertionError: worker fixture failure')
 STAGE_FULL_PYTEST=$worker_status
 STAGE_FAILURE_COUNT=$([[ "$worker_status" == "PASS" ]] && echo 0 || echo 3)
 ALL_STAGES=$worker_status
