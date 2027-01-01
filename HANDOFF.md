@@ -35,8 +35,9 @@ The frozen statistical interpretation is unchanged: 220 seeded rows / 219 unique
 
 ## Queue and safety
 
-- #495 is DONE; no implementation branch/worktree is active. No new task is active pending an explicit research-lead release.
-- #510 remains PARKED until #495 disposition and explicit research-lead release. #484 remains queued behind #495/#507 prerequisites; #327 depends on #523 disposition.
+- #495 is DONE / CLOSED after GitHub artifact retention.
+- #507 / PR #510 is RELEASED and ACTIVE on `w2/partial-entry-protection-recovery-order-20261228`; current recorded head `b2b781582f35fe9b7a58f0579834d49f030ea0d0`. First gate is normal merge of current main `37772ed0b24a2d8ea78f7980600ffea86f890c25` into this branch, with no force-push. Resolve README/W2 coordination overlap and recheck the five-path scope before new exact-head validation.
+- #484 remains queued until #507 is accepted; #327 depends on #523 disposition.
 - Preserve all 37 under-covered scenarios and the adverse cluster case. Do not tune the estimator, alter support floors, relax B=0.1/day, or treat pooled coverage as a guarantee.
 - No market data, owner data/runtime, model training, calibration fitting, threshold/candidate selection, promotion, testnet or live activity.
 
