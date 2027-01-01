@@ -4,14 +4,12 @@
 
 - **Branch:** `w2/c8-learning-labels-extraction-20261224` (legacy name; the sole worker-1 now owns this `w2/*` branch).
 - **Current main:** `118e5d1da8040a738d871269697becbf2666c73c`.
-- **Existing PR branch head:** `06d2489000532b677e3f8c803d298bd9d4ebfc3f`.
+- **Existing PR branch head:** `b66d573a6a3c3d590dcd931c54f2e538046bc26f`.
 - **Compare:** 14 ahead / 225 behind; diverged. Merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
 - **Current repository evidence:** `src/crypto_trader/learning_labels.py` is absent from main; `OutcomeLabel` and label implementation remain in `learning_application.py`. The extraction is still outstanding.
-- **First action:** fetch current origin/main and merge it normally into this existing branch. Preserve all 14 task commits. No force-push, rewrite or cherry-pick. Review merge conflicts and the full seven-path diff before changing code; stop on any label-semantics conflict or scope expansion.
-- **Scope:** preserve the existing PR and seven paths only. Characterize current results, move label records/validation/diagnostics and LONG exit simulation into `learning_labels.py`, and retain public/legacy exports from `learning_application.py`.
-- **Compatibility:** preserve surge fingerprint, next-open entry, adverse-first stop order, excursions, direction parsing, historical OutcomeLabel semantics and persisted rows. No label/model/feature/schema/calibration/strategy changes.
-- **Acceptance:** deterministic characterization and compatibility tests, changed-path Ruff, strict mypy, full pytest, diff/scope review and exact-head owner VMware no-merge PASS on the same final SHA. The old branch's F401/I001 and VMware FAIL are historical, not acceptance evidence. Do not merge before the final synced head is clean, VMware PASS and mergeable.
-- **Safety:** no owner data/runtime, market data, quote capture, replay/backfill, training, promotion, testnet or live trading.
+- **Sync completed:** normal two-parent merge commit `b66d573a6a3c3d590dcd931c54f2e538046bc26f`; parents are original task head `06d2489000532b677e3f8c803d298bd9d4ebfc3f` and pinned main `118e5d1da8040a738d871269697becbf2666c73c`.
+- **Current compare:** 15 ahead / 0 behind; GitHub reports the PR mergeable. The seven-path scope is unchanged.
+- **Next action:** inspect the complete post-sync diff and characterize the extraction; run tests, changed-path Ruff, strict mypy and full pytest. Stop on behavior drift or scope expansion; then request exact-head owner VMware no-merge validation.
 
 ## Last completed task — LONGONLY-359
 
