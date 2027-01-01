@@ -5228,6 +5228,7 @@ async def test_application_order_builder_rejects_legacy_short_and_no_trade() -> 
         short_capable,
         ticker,
         legacy_short,
+        order_submitted_at=application.clock.now_utc(),
     ) is None
 
     no_trade = replace(
@@ -5240,6 +5241,7 @@ async def test_application_order_builder_rejects_legacy_short_and_no_trade() -> 
         short_capable,
         ticker,
         no_trade,
+        order_submitted_at=application.clock.now_utc(),
     ) is None
     await trading.close()
     application.close()
