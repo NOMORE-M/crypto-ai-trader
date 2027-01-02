@@ -67,7 +67,10 @@ def test_alternating_high_low_noise_can_still_trigger_two_of_three() -> None:
     assert persistence.alert.bar_index == 2
     first_cell = persistence.cell_scans[0][1]
     assert first_cell.alert is not None
-    assert first_cell.alert.available_at == episode.cells[0].bars[2].forecast_available_at
+    assert (
+        first_cell.alert.available_at
+        == episode.cells[0].bars[2].forecast_available_at
+    )
 
 
 def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
@@ -90,7 +93,10 @@ def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
     assert persistence.alert is not None
     assert reference.alert.bar_index == 1
     assert persistence.alert.bar_index == 2
-    assert persistence.alert.available_at == episode.cells[0].bars[2].forecast_available_at
+    assert (
+        persistence.alert.available_at
+        == episode.cells[0].bars[2].forecast_available_at
+    )
     assert persistence.alert.available_at > reference.alert.available_at
 
 
@@ -207,7 +213,10 @@ def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     persistence = report["policies"][POLICY_PERSISTENCE]
 
     assert persistence["false_unique_physical_episode_count"] == 2
-    assert persistence["observed_family_alert_episode_count_including_censored_or_unknown"] == 2
+    assert (
+        persistence["observed_family_alert_episode_count_including_censored_or_unknown"]
+        == 2
+    )
     assert persistence["duplicate_cell_alerts_suppressed"] == 54
 
 
@@ -247,7 +256,8 @@ def test_sparse_events_preserve_full_day_denominator_and_event_recall() -> None:
 
 
 
-def test_missing_early_episode_stays_in_full_denominator_and_recall_not_evaluable() -> None:
+def test_missing_early_episode_stays_in_full_denominator_and_recall_not_evaluable(
+) -> None:
     scenario = _scenario("missing_stale_gap_invalid_support")
     episode = scenario.episodes[0]
     early_episode = replace(
