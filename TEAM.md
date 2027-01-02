@@ -48,7 +48,7 @@ Commands:
 - `whoami`: compact startup identity, active task/PR/branch and live SHAs.
 - `task`: full selected member state, role profile and latest handoff.
 - `handoff`: only the selected member's latest resume note.
-- `policy`: shared team contract, policy and global queue.
+- `policy`: shared team contract, policy and cross-member dependency register.
 - `team`: full roster and all member states.
 - `validate`: current main VMware-validation and quality-repair procedures.
 
