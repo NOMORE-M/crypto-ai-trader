@@ -24,7 +24,7 @@ from crypto_trader.surge_evaluation import (
 
 
 def _load_evidence_run_module():
-    module_path = Path(__file__).resolve().parents[1] / "scripts" / "evidence_run.py"
+    module_path = Path(__file__).resolve().parents[1] / "scripts" / "evidence" / "evidence_run.py"
     spec = importlib.util.spec_from_file_location("_repo_evidence_run", module_path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load evidence runner module from {module_path}")
