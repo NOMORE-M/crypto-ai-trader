@@ -737,6 +737,35 @@ def test_authority_parent_directory_mode_is_fail_closed(
         auth.check_emergency_stop()
 
 
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-01-01T00:00:00",
+        "2026-01-01T11:00:00+11:00",
+        "2026-01-01T00:00:00-05:00",
+    ],
+)
+def test_signed_timestamps_must_be_explicit_utc(
+    timestamp: str,
+) -> None:
+    with pytest.raises(auth.EvidenceAuthorizationError, match="explicitly UTC"):
+        auth._parse_utc(timestamp, "signed_timestamp")
+
+
+def test_trust_files_with_writable_modes_are_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority, *_ = _fixture(tmp_path, monkeypatch)
+    root = authority / auth.ROOT_ENVELOPE
+    root.chmod(0o640)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="mode 0440"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
+
+
 def test_owner_protected_files_have_read_only_modes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
