@@ -178,26 +178,355 @@ The connected GitHub toolset has no branch/ref deletion action. The remaining si
 Suggested single batch cleanup (each remote ref is deleted only if it still has the audited exact SHA):
 
 ```bash
-git push \\
-  --force-with-lease=refs/heads/docs/agents-surge-only-mission-20261223:0dcbe5ffccdb89f8415588da57770c634c5b6a7a \\
-  --force-with-lease=refs/heads/w2/closeout-pr420-fill-side-handoff-20261226:778ca8b5a0c8c72505e7599f0b53e8b5c34d31c4 \\
-  --force-with-lease=refs/heads/w2/d1-docs-status-20261225:34626c1afbdee9079a2424feb047ab784154c791 \\
-  --force-with-lease=refs/heads/w2/family-false-alert-bound-stress-20261227:aed3c461514ac5b0370fc2cb45dfa53a30756b97 \\
-  --force-with-lease=refs/heads/w2/review-w1-persisted-order-identity-20261225:53f978aaee334178a55b16de2d2e9b2417cc4a3b \\
-  --force-with-lease=refs/heads/w2/three-way-qt-calibration-split-20261227:15b836f42966737dc8bb197da1cc2c845f4701f1 \\
-  origin \\
-  :refs/heads/docs/agents-surge-only-mission-20261223 \\
-  :refs/heads/w2/closeout-pr420-fill-side-handoff-20261226 \\
-  :refs/heads/w2/d1-docs-status-20261225 \\
-  :refs/heads/w2/family-false-alert-bound-stress-20261227 \\
-  :refs/heads/w2/review-w1-persisted-order-identity-20261225 \\
+git push \
+  --force-with-lease=refs/heads/docs/agents-surge-only-mission-20261223:0dcbe5ffccdb89f8415588da57770c634c5b6a7a \
+  --force-with-lease=refs/heads/w2/closeout-pr420-fill-side-handoff-20261226:778ca8b5a0c8c72505e7599f0b53e8b5c34d31c4 \
+  --force-with-lease=refs/heads/w2/d1-docs-status-20261225:34626c1afbdee9079a2424feb047ab784154c791 \
+  --force-with-lease=refs/heads/w2/family-false-alert-bound-stress-20261227:aed3c461514ac5b0370fc2cb45dfa53a30756b97 \
+  --force-with-lease=refs/heads/w2/review-w1-persisted-order-identity-20261225:53f978aaee334178a55b16de2d2e9b2417cc4a3b \
+  --force-with-lease=refs/heads/w2/three-way-qt-calibration-split-20261227:15b836f42966737dc8bb197da1cc2c845f4701f1 \
+  origin \
+  :refs/heads/docs/agents-surge-only-mission-20261223 \
+  :refs/heads/w2/closeout-pr420-fill-side-handoff-20261226 \
+  :refs/heads/w2/d1-docs-status-20261225 \
+  :refs/heads/w2/family-false-alert-bound-stress-20261227 \
+  :refs/heads/w2/review-w1-persisted-order-identity-20261225 \
   :refs/heads/w2/three-way-qt-calibration-split-20261227
 
-test -z "$(git ls-remote --heads origin \\
-  refs/heads/docs/agents-surge-only-mission-20261223 \\
-  refs/heads/w2/closeout-pr420-fill-side-handoff-20261226 \\
-  refs/heads/w2/d1-docs-status-20261225 \\
-  refs/heads/w2/family-false-alert-bound-stress-20261227 \\
-  refs/heads/w2/review-w1-persisted-order-identity-20261225 \\
-  refs/heads/w2/three-way-qt-calibration-split-20261227)\"
+test -z "$(git ls-remote --heads origin \
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+d
+o
+c
+s
+/
+a
+g
+e
+n
+t
+s
+-
+s
+u
+r
+g
+e
+-
+o
+n
+l
+y
+-
+m
+i
+s
+s
+i
+o
+n
+-
+2
+0
+2
+6
+1
+2
+2
+3
+ 
+\
+,
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+w
+2
+/
+c
+l
+o
+s
+e
+o
+u
+t
+-
+p
+r
+4
+2
+0
+-
+f
+i
+l
+l
+-
+s
+i
+d
+e
+-
+h
+a
+n
+d
+o
+f
+f
+-
+2
+0
+2
+6
+1
+2
+2
+6
+ 
+\
+,
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+w
+2
+/
+d
+1
+-
+d
+o
+c
+s
+-
+s
+t
+a
+t
+u
+s
+-
+2
+0
+2
+6
+1
+2
+2
+5
+ 
+\
+,
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+w
+2
+/
+f
+a
+m
+i
+l
+y
+-
+f
+a
+l
+s
+e
+-
+a
+l
+e
+r
+t
+-
+b
+o
+u
+n
+d
+-
+s
+t
+r
+e
+s
+s
+-
+2
+0
+2
+6
+1
+2
+2
+7
+ 
+\
+,
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+w
+2
+/
+r
+e
+v
+i
+e
+w
+-
+w
+1
+-
+p
+e
+r
+s
+i
+s
+t
+e
+d
+-
+o
+r
+d
+e
+r
+-
+i
+d
+e
+n
+t
+i
+t
+y
+-
+2
+0
+2
+6
+1
+2
+2
+5
+ 
+\
+,
+ 
+ 
+r
+e
+f
+s
+/
+h
+e
+a
+d
+s
+/
+w
+2
+/
+t
+h
+r
+e
+e
+-
+w
+a
+y
+-
+q
+t
+-
+c
+a
+l
+i
+b
+r
+a
+t
+i
+o
+n
+-
+s
+p
+l
+i
+t
+-
+2
+0
+2
+6
+1
+2
+2
+7
+)
+"
 ```
