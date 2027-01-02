@@ -60,6 +60,8 @@ def _envelope(
 
 def _write(path: Path, data: bytes, mode: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.chmod(0o600)
     path.write_bytes(data)
     path.chmod(mode)
 
@@ -335,7 +337,7 @@ def test_missing_authority_material_is_fail_closed(
             repo_root=tmp_path, case_id="towns-case", start_utc=START,
             end_utc=END, max_symbols=100,
         )
-        with pytest.raises(auth.EvidenceAuthorizationError, match="nonce ledger"):
+        with pytest.raises(auth.EvidenceAuthorizationError, match="[Nn]once ledger"):
             auth.finalize_evidence_authorization(
                 context, cohort_manifest_sha256=COHORT_DIGEST,
                 forecast_manifest_sha256=FORECAST_DIGEST,
