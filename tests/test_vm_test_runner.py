@@ -41,6 +41,8 @@ def test_vm_test_runner_emits_compact_exact_head_summary() -> None:
 
     assert "VM_W2_RUNNER_OVERRIDE" not in source
     assert "VM_BRANCH_RUNNER_OVERRIDE" not in source
+    assert 'branch_runner="$VM_MAIN_RUNNER_OVERRIDE"' in source
+    assert 'branch_runner="$worktree_path/scripts/validation/run_tests.sh"' in source
     assert "SUMMARY_LINES=()" in source
     assert 'SUMMARY_LINES+=("PASS: $branch at $actual_head")' in source
     assert 'SUMMARY_LINES+=("FAIL: $branch at $actual_head")' in source
