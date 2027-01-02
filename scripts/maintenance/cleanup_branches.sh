@@ -73,7 +73,16 @@ fi
 is_protected_branch() {
     local branch="$1"
     case "$branch" in
-        main|vm-results|ai/team|ai/member/*|worker/*|        ai/repo-efficiency-20261230|        docs/agents-research-lead-worker-assignments-20261223|        w2/bidirectional-surge-event-observations-20261225)
+        main|vm-results|ai/team|ai/member/*|worker/*)
+            return 0
+            ;;
+        ai/repo-efficiency-20261230)
+            return 0
+            ;;
+        docs/agents-research-lead-worker-assignments-20261223)
+            return 0
+            ;;
+        w2/bidirectional-surge-event-observations-20261225)
             return 0
             ;;
         *)
