@@ -202,3 +202,19 @@ test -z "$(git ls-remote --heads origin \
   refs/heads/w2/three-way-qt-calibration-split-20261227
 )"
 ```
+
+
+## AI-TEAM-009 CLOSEOUT — remote branch hygiene complete (2 Jan 2027)
+
+- Owner completed the six-ref SHA-leased deletion batch after the earlier successful removal of `w2/closeout-qt-labeler-fill-review-20261226`.
+- Fresh live GitHub branch inventory confirms all seven approved removals are absent:
+  - `docs/agents-surge-only-mission-20261223` — `0dcbe5ffccdb89f8415588da57770c634c5b6a7a`
+  - `w2/closeout-pr420-fill-side-handoff-20261226` — `778ca8b5a0c8c72505e7599f0b53e8b5c34d31c4`
+  - `w2/d1-docs-status-20261225` — `34626c1afbdee9079a2424feb047ab784154c791`
+  - `w2/family-false-alert-bound-stress-20261227` — `aed3c461514ac5b0370fc2cb45dfa53a30756b97`
+  - `w2/review-w1-persisted-order-identity-20261225` — `53f978aaee334178a55b16de2d2e9b2417cc4a3b`
+  - `w2/three-way-qt-calibration-split-20261227` — `15b836f42966737dc8bb197da1cc2c845f4701f1`
+- The complete live inventory is exactly 10 refs: permanent `main`, `vm-results`, `ai/team`, `ai/member/owner`, `ai/member/research-lead`, `ai/member/worker-1`, `ai/member/reviewer`; preserved historical `ai/repo-efficiency-20261230` (#523), `docs/agents-research-lead-worker-assignments-20261223` (#327), and `w2/bidirectional-surge-event-observations-20261225` (#377). The #377 ref remains protected by its explicit historical-preservation decision.
+- Live GitHub inventory: **zero open PRs**. The five open issues are #334 (mission board), #454 and #486 (research follow-ups; synthetic/design deliverables are done but empirical progression is gated), #94 (Stage A HOLD / Stage B BLOCKED), and #376 (P0 owner trust-governance hold). These are not five active implementation assignments.
+- AI-TEAM-009 is DONE. Research lead and worker-1 remain STANDBY; no implementation successor or repository-reorganisation phase is released.
+- Owner operating directive (2 Jan 2027): complete and reconcile existing work before opening new progress. Maintain the one-worker serial workflow; do not create tasks merely to keep the worker busy. Reassess only when the owner changes a gate or authorises a new, bounded task. Keep paper-only, training-disabled and live-disabled controls unchanged.
