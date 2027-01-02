@@ -2613,7 +2613,7 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Summary: Reworked VMware validation to run environment preflight, repository Ruff, mypy, full pytest and optional suites as independent stages, preserve every stage result, and return non-zero if any required stage fails. Updated the wrapper to execute each exact detached branch's own runner, support explicit candidate-runner overrides for main and non-main targets, and require `ALL_STAGES=PASS` before reporting branch success. Added seven deterministic shell status-propagation scenarios and wrapper-selection regression guards. Exact-head owner validation confirms the W1 harness passes while repository Ruff, mypy and full pytest failures remain visible; no repository-wide PASS is claimed.
 
 ## PR #530 — refactor: consolidate repository layout and script ownership (2 January 2027)
-- Merged (UTC): pending.
-- Merge commit: pending.
+- Merged (UTC): pending
+- Merge commit: pending
 - Pull request: [#530](https://github.com/NOMORE-M/crypto-ai-trader/pull/530)
 - Summary: Consolidated executable scripts into purpose-owned runtime, validation, maintenance, evidence and research locations; moved all script tests under pytest/shell test directories; established one fail-closed quality runner and exact-ref VMware orchestrator; removed the W2-only runner and retired pinned wrapper; separated SQLite and false-alert CLIs from their reusable libraries; moved the local application start command to `scripts/runtime/run_application.py`; and published a canonical command catalogue. Preserved importable compatibility APIs, existing persisted data/schema contracts, paper-only/live-disabled/training-disabled safeguards, and the TOWNS hard-lock. No workflow YAML, owner-local data or trading behavior changed. Exact-head VMware validation remains pending.
