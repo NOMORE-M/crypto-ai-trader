@@ -36,7 +36,7 @@ claims.
 
 The current issue #94 is OPEN / NOT ACCEPTED and there is no admitted cohort,
 so data-readiness acceptance is not presently available. A future signed
-readiness statement must bind the exact #94 acceptance, #347 cohort decision,
+readiness statement must bind the exact #94 acceptance and separate #94 cohort decision,
 population ID, UTC interval, evidence digest and cohort-manifest digest. A
 separate task statement then authorizes one exact run. Closing #94 alone never
 authorizes a run.
