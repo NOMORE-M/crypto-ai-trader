@@ -243,7 +243,7 @@ def _scan_cell(
             triggered = score >= threshold
         elif policy == POLICY_PERSISTENCE:
             recent = eligible[-3:]
-            triggered = len(recent) == 3 and sum(
+            triggered = len(recent) >= 2 and sum(
                 item.score is not None and item.score >= threshold
                 for item in recent
             ) >= 2
@@ -525,6 +525,9 @@ def _policy_summary(
         "duplicate_cell_alerts_suppressed": duplicate_alerts_suppressed,
         "conservative_lead_minutes_p50": _nearest_rank_decimal(
             lead_minutes, Decimal("0.50")
+        ),
+        "conservative_lead_minutes_p75": _nearest_rank_decimal(
+            lead_minutes, Decimal("0.75")
         ),
         "conservative_lead_minutes_p90": _nearest_rank_decimal(
             lead_minutes, Decimal("0.90")
