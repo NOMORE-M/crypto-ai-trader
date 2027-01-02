@@ -12,23 +12,33 @@ publisher must never relabel failed tests as green.
 
 For a task PR, run the exact current `main` ref and exact task branch in
 validation-only mode. Substitute the branch from the live PR and member
-`STATE.json`; never use a remembered branch name or an old task checkpoint.
+`STATE.json`; refresh the current main SHA immediately before running.
 
-```
+```bash
 clear
 BRANCH="worker/your-exact-task-slug"
-VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"
+MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+VM_COMMAND="VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main $BRANCH"
+LOG_FILE="$(mktemp /tmp/crypto-ai-trader-vm.XXXXXX.log)"
+VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1
+VM_TEST_EXIT=$?
+cat "$LOG_FILE"
+bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"
+PUBLISH_EXIT=$?
+printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
 ```
 
-For the base ref, the environment variable explicitly selects the same single
-candidate runner because pre-merge `main` still has the old path. The candidate
-ref uses its own `scripts/validation/run_tests.sh`. Both run in isolated
-detached worktrees; validation does not merge, delete branches or publish a report. Preserve
-the complete output and test exit status. Do not use
-Use the generic exact-branch command above for every task; there is no separate
-branch-pinned owner wrapper. The result
-must show exact EXPECTED/ACTUAL SHA equality, a `PASS:` line for the current
-branch, and `ALL_BRANCHES=PASS` before it is accepted.
+The base ref uses the same single candidate runner because pre-merge `main`
+still has the old path. The candidate ref uses its own
+`scripts/validation/run_tests.sh`. Both execute in isolated detached worktrees.
+The validation command does not merge or delete branches. The separate
+publisher records both PASS and FAIL results; publisher success never changes
+a failed test into a pass. The temporary log remains under `/tmp`.
+
+Acceptance requires exact EXPECTED/ACTUAL SHA equality, a `PASS:` line for
+both `main` and the candidate, `ALL_BRANCHES=PASS`, and a successful report
+publication. Preserve and review the full output. Do not use a separate
+branch-pinned validation wrapper.
 
 There is one implementation worker. When `scripts/validation/publish_vm_results.sh` is
 run after validation, it appends `main` plus the selected task-branch records
