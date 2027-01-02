@@ -10880,3 +10880,86 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20270102T140424Z-163673
+UTC_TIMESTAMP=2027-01-02T14:04:24Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/towns-trust-001-20270102
+INVOCATION_MAIN_SHA=ff1c6d395d06c8e32e423064dab711dc63deea3a
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=FAIL
+BRANCH=main
+EXPECTED_SHA=ff1c6d395d06c8e32e423064dab711dc63deea3a
+ACTUAL_SHA=ff1c6d395d06c8e32e423064dab711dc63deea3a
+FINAL_BRANCH_RESULT=PASS
+BRANCH_RUNNER_EXIT_STATUS=0
+ALL_STAGES=PASS
+STAGE_FAILURE_COUNT=0
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=PASS
+STAGE_MYPY=PASS
+STAGE_FULL_PYTEST=PASS
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=PASS
+STAGE_SHELL_CLEANUP_REGRESSION=PASS
+STAGE_SHELL_PUBLISHER_REGRESSION=PASS
+DIAGNOSTICS_BEGIN
+=========================== short test summary info ============================
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
+============================================================
+RUN_ID=20270102T140424Z-163673
+UTC_TIMESTAMP=2027-01-02T14:04:24Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/towns-trust-001-20270102
+INVOCATION_MAIN_SHA=ff1c6d395d06c8e32e423064dab711dc63deea3a
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=FAIL
+BRANCH=worker/towns-trust-001-20270102
+EXPECTED_SHA=69b874a2657604d34e95891e5467dee26c3edb1f
+ACTUAL_SHA=69b874a2657604d34e95891e5467dee26c3edb1f
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=1
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=3
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:2
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=PASS
+STAGE_SHELL_CLEANUP_REGRESSION=PASS
+STAGE_SHELL_PUBLISHER_REGRESSION=PASS
+STAGE_SHELL_PUBLISHER_REGRESSION=PASS
+DIAGNOSTICS_BEGIN
+src/crypto_trader/evidence_authorization.py:26: error: Cannot find implementation or library stub for module named "cryptography.exceptions"  [import-not-found]
+src/crypto_trader/evidence_authorization.py:27: error: Cannot find implementation or library stub for module named "cryptography.hazmat.primitives.asymmetric.ed25519"  [import-not-found]
+src/crypto_trader/evidence_authorization.py:27: note: See https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports
+src/crypto_trader/evidence_authorization.py:1025: error: Name "Sequence" is not defined  [name-defined]
+src/crypto_trader/evidence_authorization.py:1054: error: "AuthorizationPermit" has no attribute "authorization_sha256"  [attr-defined]
+src/crypto_trader/evidence_authorization.py:1058: error: "AuthorizationPermit" has no attribute "authorization_sha256"  [attr-defined]
+src/crypto_trader/evidence_authorization.py:1070: error: Name "Sequence" is not defined  [name-defined]
+tests/test_evidence_authorization.py:13: in <module>
+E   ModuleNotFoundError: No module named 'cryptography'
+tests/test_evidence_run.py:37: in <module>
+tests/test_evidence_run.py:33: in _load_evidence_run_module
+scripts/evidence/evidence_run.py:31: in <module>
+src/crypto_trader/evidence_authorization.py:26: in <module>
+E   ModuleNotFoundError: No module named 'cryptography'
+=========================== short test summary info ============================
+ERROR tests/test_evidence_authorization.py
+ERROR tests/test_evidence_run.py
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+ERROR tests/test_evidence_authorization.py
+ERROR tests/test_evidence_run.py
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
