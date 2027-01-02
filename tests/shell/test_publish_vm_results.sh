@@ -3,7 +3,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PUBLISHER="$SCRIPT_DIR/publish_vm_results.sh"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+PUBLISHER="$REPO_ROOT/scripts/validation/publish_vm_results.sh"
 if [[ ! -f "$PUBLISHER" ]]; then
     echo "FAIL: publisher script missing" >&2
     exit 1
@@ -170,7 +171,7 @@ run_publisher() {
             --log "$log" \
             --test-exit "$test_exit" \
             --main-sha "$main_sha" \
-            --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
+            --command 'bash scripts/validation/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
             --precheck-status PASS
     ) > "$output" 2>&1; then
         cat "$output" >&2
@@ -314,7 +315,7 @@ chmod +x "$ROOT/fakebin/git"
     VM_RESULTS_RACE_MARKER="$ROOT/raced.once" \
     VM_RESULTS_LOCAL_BASE="$ROOT/local" \
         bash "$PUBLISHER" --log "$ROOT/vm_test.log" --test-exit 0 --main-sha "$MAIN_SHA" \
-        --command 'bash scripts/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
+        --command 'bash scripts/validation/vm_test.sh --no-merge main w1/sample-branch w2/sample-branch worker/sample-task' \
         --precheck-status PASS
 ) > "$ROOT/publish.out" 2>&1 || { cat "$ROOT/publish.out" >&2; exit 1; }
 assert_file_contains "$ROOT/publish.out" 'RESULTS_PUBLISH=PASS'
@@ -355,28 +356,17 @@ report_tree_files="$("$REAL_GIT" -C "$ROOT/owner" ls-tree -r --name-only origin/
 expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.txt')"
 [[ "$report_tree_files" == "$expected_report_tree_files" ]] || fail "rewritten vm-results branch contains unexpected paths"
 
-# 6. Tmux safety: the canonical owner command is intentionally one short
-#    invocation. The wrapper owns exact-SHA checks and independent statuses.
-VM_VALIDATION_FILE="$SCRIPT_DIR/../docs/coordination/VM_VALIDATION.md"
-OWNER_VALIDATION_SCRIPT="$SCRIPT_DIR/owner_quality_validation.sh"
+# 6. The runbook contains one exact-branch, validation-only command and
+#    makes no reference to a retired branch-pinned validation wrapper.
+VM_VALIDATION_FILE="$REPO_ROOT/docs/coordination/VM_VALIDATION.md"
 [[ -f "$VM_VALIDATION_FILE" ]] || fail "VM validation instructions are missing"
-[[ -f "$OWNER_VALIDATION_SCRIPT" ]] || fail "owner quality validation wrapper is missing"
-awk 'BEGIN { fence=sprintf("%c%c%c",96,96,96) } /^## 5[.] THE OWNER.S TEST COMMAND$/{inside=1;next} inside && substr($0,1,3)==fence {if (!seen) {seen=1; next} else exit} seen {print}' "$VM_VALIDATION_FILE" > "$TMP_ROOT/owner-command.txt"
-[[ "$(head -n 1 "$TMP_ROOT/owner-command.txt")" == "clear" ]] ||
-    fail "owner command does not start with clear"
-if grep -Eq '(^|[;&|[:space:]])(set[[:space:]]+-e|exit|exec|logout)([[:space:];&|]|$)' "$TMP_ROOT/owner-command.txt"; then
-    fail "owner command contains a tmux-terminating directive"
+grep -Fq 'bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"' "$VM_VALIDATION_FILE" ||
+    fail "VM runbook does not use the canonical exact-branch validator"
+grep -Fq 'BRANCH="worker/your-exact-task-slug"' "$VM_VALIDATION_FILE" ||
+    fail "VM runbook does not declare the branch substitution"
+if grep -Fq 'owner_quality_validation.sh' "$VM_VALIDATION_FILE"; then
+    fail "VM runbook still refers to the retired #521-pinned wrapper"
 fi
-grep -Fq 'bash scripts/owner_quality_validation.sh' "$TMP_ROOT/owner-command.txt" ||
-    fail "owner command does not invoke the validation wrapper"
-grep -Fq 'bash scripts/vm_test.sh --no-merge main "$BRANCH"' "$OWNER_VALIDATION_SCRIPT" ||
-    fail "validation wrapper does not run main and the exact worker branch with --no-merge"
-grep -Fq 'if bash scripts/publish_vm_results.sh' "$OWNER_VALIDATION_SCRIPT" ||
-    fail "validation wrapper does not call publisher in a status-safe if branch"
-grep -Fq 'PUBLISH_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
-    fail "validation wrapper does not capture publisher exit status"
-grep -Fq 'VM_TEST_EXIT=$?' "$OWNER_VALIDATION_SCRIPT" ||
-    fail "validation wrapper does not capture test exit status"
 if grep -Eq 'git[[:space:]].*push.*(--force|[[:space:]]-f([[:space:]]|$))' "$PUBLISHER"; then
     fail "publisher contains a force-push command"
 fi
