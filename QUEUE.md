@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | No active implementation task | — | — | STANDBY — LABEL-335 / PR #335 completed and merged as `aff95a108ad910ef51e442644c6e594ff05356c7`; exact candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a` passed owner VMware run `20270102T035909Z-116725` (`ALL_STAGES=PASS`, zero stage failures, `ALL_BRANCHES=PASS`); no successor task released |
-| Research lead | AI-TEAM-007: close LABEL-335 integration and maintain evidence boundaries | `ai/team` | #335 / #94 | DONE — exact-head VMware PASS and PR #335 merged; no successor implementation task released; #94 hold remains |
+| Sole implementation worker | SEQALERT-454-SYNTHETIC — synthetic-only first-crossing vs two-of-three persistence falsification | `worker/seq-alert-persistence-synthetic-20270102` (create from pinned main on pickup) | — / #454 | QUEUED — released by research-lead comment 8298922621; no branch or PR created yet; no market, owner-data, parameter-selection or production-detector work |
+| Research lead | No active task | `ai/team` | — | STANDBY — AI-TEAM-007 / LABEL-335 DONE; release recorded for worker-1 SEQALERT-454-SYNTHETIC |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -25,6 +25,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 8 | VM-RESULTS-WORKER-BRANCH — add `worker/*` branch evidence to the owner-run report publisher with fail-closed regression coverage | `worker/vm-results-worker-branch-reporting` | #525 / PR #526 | DONE — PR #526 squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 CLOSED / COMPLETED; exact-head owner VMware run `20270101T062537Z-69696` passed both main and candidate (1,242 pytest passed / 1 skipped each, `ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); published report commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes worker branch evidence; W2 report blob unchanged; task branch deleted |
 | 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | DONE — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`; run `20270101T145746Z-85225`: both refs ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS; candidate 1,244 passed / 1 skipped; #345 completed; source branch deleted |
 | 10 | Behavior-preserving extraction of historical outcome labels into `learning_labels.py`; preserve legacy imports and persisted semantics | `w2/c8-learning-labels-extraction-20261224` | #335 | DONE — exact tested candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`, baseline main `118e5d1da8040a738d871269697becbf2666c73c`; owner VMware run `20270102T035909Z-116725`: both refs `ALL_STAGES=PASS`, zero stage failures, `ALL_BRANCHES=PASS`; PR squash-merged as `aff95a108ad910ef51e442644c6e594ff05356c7`; issue closed; task branch deleted |
+| 11 | SEQALERT-454-SYNTHETIC — deterministic synthetic falsification of frozen single-bar first-crossing vs predeclared two-of-three persistence; no production detector or policy winner | `worker/seq-alert-persistence-synthetic-20270102` (create from main `aff95a108ad910ef51e442644c6e594ff05356c7`) | #454; new PR only after implementation | RELEASED / QUEUED 2 Jan 2027 by research-lead comment 8298922621; synthetic-only; two fixed policies; same frozen crossing threshold and B=0.1; CUSUM/e-process excluded; no calibration, threshold or candidate selection |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -195,3 +196,13 @@ This block supersedes earlier entries that show #523 as active or not merge-read
 - **Priority review history:** the earlier research-lead deferral note preceded the exact-head VMware run and merge. That deferred/open status is superseded by this completed result; no reactivation or further work on #335 is required.
 - **Worker-1:** STANDBY. There is no next implementation task released. Do not self-assign parked documentation, cleanup, owner-data, replay, training or live work; wait for a mission-priority queue release.
 - **Evidence boundary:** #94 remains OPEN / NOT ACCEPTED; #347 admits zero exact historical ordinary-crypto Q_t rows. EWT/Fano remains PROVISIONAL; arbitrary dependence and unsupported cohorts remain NOT_EVALUABLE; B=0.1 unique false physical episodes per complete eligible-cohort UTC day is unchanged. Paper-only, training-disabled, live-disabled safeguards remain mandatory.
+
+
+## 2 Jan 2027 — SEQALERT-454-SYNTHETIC release
+
+- Owner continuation instruction on 2 Jan 2027 was interpreted narrowly as authorization for a synthetic-only falsification task under existing open issue #454. Research-lead release comment: 8298922621. No new issue or PR was created.
+- Worker-1 is QUEUED for `SEQALERT-454-SYNTHETIC`, branch to create as `worker/seq-alert-persistence-synthetic-20270102` from exact current main `aff95a108ad910ef51e442644c6e594ff05356c7`. Worker-1 owns branch creation and all implementation; no branch/PR exists at release time.
+- Exact comparison: frozen single-bar first-crossing reference versus the already-defined two-of-three completed-eligible-bar persistence comparator, same unchanged threshold and actual availability of the second qualifying bar. No CUSUM because its increments/boundary are not frozen; no e-process/e-detector.
+- Exercise deterministic synthetic sparse/dense and clustered regimes, the 28 H/tau diagnostic views, physical Q-episode deduplication, B=0.1 false physical episodes per complete eligible UTC scan day, lead/delay and one-bar miss costs. One first alert per physical `q_episode_id`; no backdating or within-episode re-arm.
+- No production signal/feature/model/label/schema/decision/risk/trading change, no policy winner selection, threshold/calibration fitting, validation/test access, market/owner data, quote capture, replay/backfill, training, promotion, testnet or live action. Synthetic rates are not real-world guarantees or market-performance evidence.
+- Acceptance: deterministic output, adversarial regression tests, explicit per-scenario denominators, focused checks/Ruff/mypy/full pytest, exact-head owner VMware no-merge validation, and merge only under main AGENTS.md §6.
