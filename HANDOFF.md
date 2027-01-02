@@ -401,3 +401,11 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - The VMware command must be launched from the local candidate checkout `worker/repo-layout-cleanup-20270102`, not from `main`, because the validator entrypoint itself is new to the candidate. The orchestrator creates detached worktrees to test both base and candidate. It does not reset, clean, stash or overwrite the active checkout.
 - Exact owner command is documented in `docs/coordination/VM_VALIDATION.md`; its core invocation is `VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/repo-layout-cleanup-20270102`. The separate publisher appends to W1 report only. Test and publication statuses are captured separately.
 - No executable tests/Ruff/mypy/VMware result is claimed for this candidate yet. Keep PR draft until exact expected/actual SHAs match, both refs PASS, ALL_BRANCHES=PASS and publisher exit is 0.
+
+
+### REPO-LAYOUT-529 — safe checkout and final exact-head checkpoint
+
+- Final candidate head `a39d4dd08cb7000314eebcda4c79ae5a61ca351b`; main base `57e8bdc0df040159d30fa49108b962e9c93781a7`; PR #530 remains DRAFT / OPEN / mergeable.
+- Live compare: 130 ahead / 0 behind; 45 files changed (+2,559 / -3,321).
+- The VM validation block now fetches the candidate ref, switches only if Git can do so without conflict, fast-forwards only, verifies local HEAD equals the exact remote branch head, then runs the two-ref no-merge validator and publisher with separate exit capture. On any checkout conflict it prints `VALIDATION=NOT_RUN` and stops; it uses no reset, clean, stash, force-push or local file deletion.
+- Run the exact code block in `docs/coordination/VM_VALIDATION.md` from the existing owner checkout. Current tests/Ruff/mypy/VMware validation are NOT RUN on this candidate. Keep PR draft until expected/actual refs match, both refs PASS, `ALL_BRANCHES=PASS`, and report publication exits 0.
