@@ -435,3 +435,13 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Preserve `APP_PAPER_ORDER_NOTIONAL` exactly and keep paper LONG Spot execution/risk/exit behavior unchanged. Do not access owner-local data, database, registry, credentials, model artifacts, paper ledger or catalogue. No training/bootstrap/backfill, market data/replay, calibration, threshold selection, promotion, testnet/live or workflow edits.
 - Required acceptance: focused tests, Ruff, strict mypy, full pytest, shell regressions, then exact-main/exact-candidate owner VMware no-merge PASS and successful W1 report publication. Merge only under current main `AGENTS.md` §6.
 - Current implementation checks have not yet been run. Continue by tracing the config definitions, default runtime composition, scheduler creation and manual queue guard before writing the smallest targeted change.
+
+
+## SAFE-DEFAULTS-001 — implementation / draft PR checkpoint (2 January 2027)
+
+- PR [#532](https://github.com/NOMORE-M/crypto-ai-trader/pull/532) is DRAFT / OPEN against main `512f071f33e6f0ece88c7d352438d20193156e57`.
+- Current task branch head: `67baeaf1f249e37a677b0b0fc7a98bb5cd2ad139` (`worker/safe-defaults-001-20270102`). The final two commits only refine test formatting/type narrowing; any earlier CI run is for a stale head.
+- Seven authorised paths only: `.env.example`, `README.md`, `docs/CHANGE_HISTORY.md`, `src/crypto_trader/dashboard_settings.py`, `src/crypto_trader/learning_application.py`, `tests/test_learning_application.py`, `tests/test_platform.py`.
+- Runtime dataclass/factory defaults and dashboard/.env example defaults now disable scheduled training and history bootstrap when omitted. Explicit environment and dashboard `true` overrides remain available. Paper order notional remains 50.
+- Added fixture-only tests for empty-environment defaults, isolated `LocalApplicationRuntime.from_env` construction with temporary store paths, scheduled cycle suppression, default history-bootstrap scheduler suppression, direct `_queue_manual_training` rejection without HTTP, and explicit dashboard overrides.
+- Implementation and tests are committed, but no pytest/Ruff/mypy/full runner/VMware result has been executed in this assistant session. Refresh repository CI against this exact head, then request the single current-main/exact-candidate VMware no-merge validation command from `docs/coordination/VM_VALIDATION.md`. Keep the PR draft and do not merge until the exact result is PASS and published to W1.
