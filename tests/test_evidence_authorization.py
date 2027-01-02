@@ -10,9 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import pytest
 
 from crypto_trader import evidence_authorization as auth
 
@@ -477,6 +477,79 @@ def test_key_rotation_invalidates_previous_attestations(
             end_utc=END, max_symbols=100,
         )
 
+
+
+
+def test_out_of_band_pin_directory_mode_is_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixture(tmp_path, monkeypatch)
+    auth.OUT_OF_BAND_PIN.parent.chmod(0o770)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="mode 0750"):
+        auth.check_emergency_stop()
+
+
+def test_out_of_band_pin_fingerprint_tampering_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixture(tmp_path, monkeypatch)
+    pin_path = auth.OUT_OF_BAND_PIN
+    pin = json.loads(pin_path.read_text())
+    pin["root_fingerprint_sha256"] = "f" * 64
+    _write(pin_path, json.dumps(pin).encode(), auth.TRUST_FILE_MODE)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="unexpected fields|fingerprint"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
+
+
+def test_revoked_root_key_is_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority, private_key, _readiness, _task = _fixture(tmp_path, monkeypatch)
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    key_id = f"sha256:{hashlib.sha256(public_bytes).hexdigest()}"
+    root = {
+        "schema_version": 1,
+        "repository": REPOSITORY,
+        "issuer": "owner",
+        "key_id": key_id,
+        "public_key_b64": base64.b64encode(public_bytes).decode(),
+        "trust_epoch": 1,
+        "version": 1,
+        "revoked_key_ids": [key_id],
+        "issued_at_utc": _utc(datetime.now(UTC) - timedelta(minutes=1)),
+        "expires_at_utc": _utc(datetime.now(UTC) + timedelta(days=180)),
+    }
+    _write(
+        authority / auth.ROOT_ENVELOPE,
+        _envelope(auth.ROOT_PAYLOAD_TYPE, root, private_key),
+        auth.TRUST_FILE_MODE,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="revoked"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
+
+
+def test_unexpected_attestation_field_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixture(
+        tmp_path,
+        monkeypatch,
+        task_overrides={"allow_live": True},
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="unexpected fields"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
 
 
 def test_stale_signed_nonce_ledger_checkpoint_is_rejected_as_possible_rollback(
