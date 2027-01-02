@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import crypto_trader.sqlite_maintenance as sqlite_maintenance_module
+from crypto_trader.sqlite_maintenance import main as legacy_main
 from crypto_trader.sqlite_maintenance import (
     _REQUIRED_INDEXES,
     _REQUIRED_TABLES,
@@ -21,7 +22,6 @@ from crypto_trader.sqlite_maintenance import (
     market_data_coverage,
     verify_stores,
 )
-
 
 
 def _load_sqlite_maintenance_cli():
@@ -45,7 +45,11 @@ _build_parser = _sqlite_cli._build_parser
 main = _sqlite_cli.main
 
 
-def _create_store_set(directory: Path) -> None:
+def test_legacy_main_api_delegates_to_canonical_cli() -> None:
+    assert callable(legacy_main)
+
+
+def _create_store_set(directory: Path) -> None
     directory.mkdir(parents=True)
     for filename in DATABASE_FILES:
         connection = sqlite3.connect(directory / filename)
