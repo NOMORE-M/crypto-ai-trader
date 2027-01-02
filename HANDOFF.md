@@ -526,3 +526,17 @@ Next: perform the bounded public-source evidence audit and post one disposition 
 - Worker state is now STANDBY; queue item COHORT-B-001 is DONE as a delivered source-evidence task. No code branch/PR created. No next task inferred.
 - Required local identity resolver and local tests were not run: there is no project checkout mounted in this session. No local command/test or VMware validation is claimed.
 
+
+
+## TOWNS-TRUST-001 — task pickup (2 January 2027)
+
+- Canonical release: [issue #376, comment 8307796981](https://github.com/NOMORE-M/crypto-ai-trader/issues/376#issuecomment-8307796981). Owner approved the trust/STOP decisions and released offline code/tests to worker-1 only.
+- Starting main: `ff1c6d395d06c8e32e423064dab711dc63deea3a`. Task branch target: `worker/towns-trust-001-20270102`.
+- Approved directory: `/var/lib/crypto-ai-trader/evidence-authority/`. Runtime code reads this boundary and fails closed. It must not create or mutate the directory. Suggested root:crypto-ai-trader ownership, 0750 directory, 0440 trust files; runner reads only STOP/trust. Owner alone changes the STOP latch.
+- Implement one offline owner Ed25519 root and pinned public fingerprint; versioned/expiring/monotonic trust metadata; DSSE v1 typed statements for separate exact-cohort data-readiness and single-run task authorization; issuer/key revocation; persistent fail-closed STOP; and durable one-shot file-based nonce claims.
+- Validation order: STOP first; then root/trust epoch/signature/issuer/revocation/expiry/audience/runner-commit/permission; then manifest digest and exact scope; then durable exclusive nonce claim; only then guarded side effects. Never trust old env flags or unsigned manifest self-claims.
+- Tests use tmp paths, deterministic synthetic Ed25519 keys and fabricated content only. Cover malformed/missing authority and STOP, STOP override/persistence, non-writability, rotation/revocation, missing/corrupt/rollback-uncertain nonce state, duplicate/concurrent nonces, issuer/scope/signature/replay failures before side effects, every direct helper/entrypoint, and legacy env/manifest bypass attempts.
+- Hard prohibitions: no mutation/provisioning/chmod/chown/write to the actual host authority directory; no real key generation/storage/access; no TOWNS runner or helper invocation; no actual manifest, data, adapter or market network access; no owner runtime, DB/WAL/SHM, settings or credential access; no app start, quote capture, backfill, training/replay/evaluation/promotion, testnet/live. No workflow edits.
+- Merge does not unlock the runner. Owner must separately provision the authority directory, enrol/pin keys offline, verify backup/rollback policy and issue data-readiness/task attestations before any later run.
+- Current repository environment has no mounted checkout, so the prescribed identity resolver and local commands cannot yet execute. No test/VM status is claimed at pickup.
+
