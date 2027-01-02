@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Bounded, read-only TOWNS reference-case evaluator.
 
-The future runner design is limited to public Binance Spot klines and
-precomputed forecasts. It never trains, calibrates, reads the registry or
-owner stores, or submits orders. Real-data execution is currently
-unconditionally hard-locked because no trusted authorization mechanism has
-been approved. Caller-controlled flags and manifest fields are not authority.
+The runner consumes public Binance Spot klines and precomputed forecasts only.
+It never trains, calibrates, reads the registry or owner stores, or submits
+orders. Execution requires the owner-provisioned offline trust authority,
+separate signed readiness/task statements and a consumed one-shot nonce.
+Caller-controlled flags and manifest self-claims are never authority.
 """
 from __future__ import annotations
 
@@ -27,6 +27,29 @@ from crypto_trader.ai_prediction_decision import (
     ModelForecast,
     PredictionFeatures,
     PredictionHorizon,
+)
+from crypto_trader.evidence_authorization import (
+    AuthorizationContext,
+    AuthorizationPermit,
+    EvidenceAuthorizationError,
+)
+from crypto_trader.evidence_authorization import (
+    begin_evidence_authorization as _begin_evidence_authorization,
+)
+from crypto_trader.evidence_authorization import (
+    bind_authorized_run_scope as _bind_authorized_run_scope,
+)
+from crypto_trader.evidence_authorization import (
+    check_emergency_stop as _check_emergency_stop,
+)
+from crypto_trader.evidence_authorization import (
+    finalize_evidence_authorization as _finalize_evidence_authorization,
+)
+from crypto_trader.evidence_authorization import (
+    require_manifest_read_authorization as _require_manifest_read_authorization,
+)
+from crypto_trader.evidence_authorization import (
+    require_run_permit as _require_run_permit,
 )
 from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import (
@@ -60,9 +83,9 @@ MAX_SYMBOLS = 250
 MIN_COHORT_SYMBOLS = 6
 MAX_QUOTE_AGE = timedelta(minutes=10)
 BINANCE_PUBLIC_REST = "https://data-api.binance.vision"
-REAL_DATA_EXECUTION_LOCK_REASON = (
-    "Real-data execution is hard-locked: no approved trust root, authorized issuer, "
-    "or durable one-shot authorization ledger is configured."
+LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON = (
+    "Legacy environment flags and caller-provided claims cannot bypass "
+    "the hard-locked TOWNS runner."
 )
 
 
@@ -123,13 +146,25 @@ def decimal_value(value: object, field_name: str) -> Decimal:
 
 
 def require_evidence_authorization(environ: Mapping[str, str]) -> None:
-    """Keep real-data execution disabled until an approved trust model exists."""
-    # Retain the parameter for call compatibility; never trust caller values.
+    """Reject the legacy flags-only authorization path."""
     _ = environ
-    raise EvidenceRunError(REAL_DATA_EXECUTION_LOCK_REASON)
+    raise EvidenceRunError(LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON)
 
 
-def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> Path:
+def research_path(
+    path_value: str | Path,
+    repo_root: Path,
+    field_name: str,
+    *,
+    authorization_context: AuthorizationContext,
+) -> Path:
+    try:
+        _require_manifest_read_authorization(
+            authorization_context,
+            Path(path_value) if Path(path_value).is_absolute() else repo_root / path_value,
+        )
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     research_root = repo_root / "data" / "research"
     if any(part.is_symlink() for part in (repo_root / "data", research_root) if part.exists()):
         raise EvidenceRunError("Refusing a symlink in the data/research path.")
@@ -153,8 +188,16 @@ def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> P
     return resolved
 
 
-def load_json(path: Path, field_name: str) -> tuple[dict[str, object], str]:
-    require_evidence_authorization(os.environ)
+def load_json(
+    path: Path,
+    field_name: str,
+    *,
+    authorization_context: AuthorizationContext | None = None,
+) -> tuple[dict[str, object], str]:
+    try:
+        _require_manifest_read_authorization(authorization_context, path)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     try:
@@ -759,8 +802,17 @@ async def fetch_public_candles(
     *,
     fetch_start: datetime,
     fetch_end: datetime,
+    permit: AuthorizationPermit | None = None,
 ) -> tuple[dict[str, tuple[Candle, ...]], dict[str, str]]:
-    require_evidence_authorization(os.environ)
+    try:
+        _require_run_permit(
+            permit,
+            instrument_keys=tuple(instrument_key(item) for item in instruments),
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end,
+        )
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     config = MarketIntelligenceConfig(
         rest_base_url=BINANCE_PUBLIC_REST, request_timeout_seconds=20.0,
         max_retries=3, retry_backoff_seconds=1.0,
@@ -773,6 +825,10 @@ async def fetch_public_candles(
         ) -> tuple[str, tuple[Candle, ...] | None, str | None]:
             key = instrument_key(instrument)
             try:
+                try:
+                    _require_run_permit(permit)
+                except EvidenceAuthorizationError as exc:
+                    raise EvidenceRunError(str(exc)) from exc
                 values = tuple(await adapter.get_ohlcv(
                     instrument,
                     BASE_TIMEFRAME,
@@ -780,6 +836,10 @@ async def fetch_public_candles(
                     end_time=fetch_end,
                     limit=1000,
                 ))
+                try:
+                    _require_run_permit(permit)
+                except EvidenceAuthorizationError as exc:
+                    raise EvidenceRunError(str(exc)) from exc
                 if not values:
                     return key, None, "no_candles_returned"
                 if any(
@@ -792,10 +852,16 @@ async def fetch_public_candles(
                 if len({candle.open_time for candle in ordered}) != len(ordered):
                     return key, None, "duplicate_candle_open_time"
                 return key, ordered, None
+            except EvidenceRunError:
+                raise
             except Exception as exc:
                 return key, None, f"{type(exc).__name__}: {exc}"
 
         results = await asyncio.gather(*(fetch_one(item) for item in instruments))
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         found: dict[str, tuple[Candle, ...]] = {}
         failures: dict[str, str] = {}
         for key, candles, error in results:
@@ -814,24 +880,52 @@ def create_output_directory(
     start_utc: datetime,
     end_utc: datetime,
     digest: str,
+    permit: AuthorizationPermit | None = None,
 ) -> Path:
-    require_evidence_authorization(os.environ)
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
+    if permit is None:
+        raise EvidenceRunError("A one-shot authorization permit is required for output.")
+    if (
+        start_utc.tzinfo is None
+        or start_utc.utcoffset() is None
+        or start_utc.astimezone(UTC) != permit.context.start_utc
+        or end_utc.tzinfo is None
+        or end_utc.utcoffset() is None
+        or end_utc.astimezone(UTC) != permit.context.end_utc
+        or digest != permit.context.cohort_manifest_sha256
+    ):
+        raise EvidenceRunError("Output path scope differs from the signed task authorization.")
     data_root = repo_root / "data"
     research_root = data_root / "research"
     for path in (data_root, research_root):
         if path.is_symlink():
             raise EvidenceRunError("Refusing a symlink in data/research output path.")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     research_root.mkdir(parents=True, exist_ok=True)
     case_root = research_root / "towns-case"
     runs_root = case_root / "runs"
     for path in (case_root, runs_root):
         if path.is_symlink():
             raise EvidenceRunError("Refusing a symlink in TOWNS output path.")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     runs_root.mkdir(parents=True, exist_ok=True)
     label = f"{start_utc.strftime('%Y%m%dT%H%MZ')}_{end_utc.strftime('%Y%m%dT%H%MZ')}_{digest[:10]}"
     output = runs_root / label
     if output.exists():
         raise EvidenceRunError(f"Refusing to overwrite existing output: {output}")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     output.mkdir()
     return output
 
@@ -842,8 +936,18 @@ async def run_towns_case(
     max_symbols: int = 100, repo_root: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Path:
-    require_evidence_authorization(os.environ if environ is None else environ)
-    root = (repo_root or Path(__file__).resolve().parents[1]).resolve()
+    # Caller-supplied environment values remain compatibility-only and are
+    # never accepted as an authorization source.
+    _ = environ
+    try:
+        _check_emergency_stop()
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
+    root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+    if start_utc.tzinfo is None or start_utc.utcoffset() is None:
+        raise EvidenceRunError("start_utc must include an explicit timezone.")
+    if end_utc.tzinfo is None or end_utc.utcoffset() is None:
+        raise EvidenceRunError("end_utc must include an explicit timezone.")
     start, end = start_utc.astimezone(UTC), end_utc.astimezone(UTC)
     if start >= end or end - start > MAX_FEATURE_WINDOW:
         raise EvidenceRunError("Feature window must be positive and no longer than 24 hours.")
@@ -858,24 +962,71 @@ async def run_towns_case(
     if isinstance(max_symbols, bool) or not 1 <= max_symbols <= MAX_SYMBOLS:
         raise EvidenceRunError(f"max_symbols must be between 1 and {MAX_SYMBOLS}.")
 
-    cohort_path = research_path(cohort_manifest_path, root, "cohort_manifest")
-    forecast_path = research_path(forecast_manifest_path, root, "forecast_manifest")
-    cohort_manifest, cohort_digest = load_json(cohort_path, "cohort_manifest")
-    forecast_manifest, forecast_digest = load_json(forecast_path, "forecast_manifest")
+    try:
+        authorization_context = _begin_evidence_authorization(
+            repo_root=root,
+            case_id="towns-case",
+            start_utc=start,
+            end_utc=end,
+            max_symbols=max_symbols,
+        )
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
+    cohort_path = research_path(
+        cohort_manifest_path, root, "cohort_manifest",
+        authorization_context=authorization_context,
+    )
+    forecast_path = research_path(
+        forecast_manifest_path, root, "forecast_manifest",
+        authorization_context=authorization_context,
+    )
+    cohort_manifest, cohort_digest = load_json(
+        cohort_path, "cohort_manifest", authorization_context=authorization_context,
+    )
+    forecast_manifest, forecast_digest = load_json(
+        forecast_path, "forecast_manifest", authorization_context=authorization_context,
+    )
     fetch_start = start - QUIET_BASE_DURATION - BAR_DURATION + timedelta(milliseconds=1)
     fetch_end = end + timedelta(hours=24) + BAR_DURATION
     cohort, target_key = validate_cohort_manifest(
         cohort_manifest, start_utc=start, end_utc=end,
         fetch_start=fetch_start, fetch_end=fetch_end, max_symbols=max_symbols,
     )
+    try:
+        permit = _finalize_evidence_authorization(
+            authorization_context,
+            cohort_manifest_sha256=cohort_digest,
+            forecast_manifest_sha256=forecast_digest,
+        )
+        permit = _bind_authorized_run_scope(
+            permit,
+            instrument_keys=tuple(sorted(cohort)),
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end,
+        )
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
 
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     discovery = BinanceSpotAdapter(MarketIntelligenceConfig(
         rest_base_url=BINANCE_PUBLIC_REST, request_timeout_seconds=20.0,
         max_retries=3, retry_backoff_seconds=1.0,
         max_concurrent_requests=5, requests_per_second=5.0,
     ))
     try:
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         discovered = tuple(await discovery.list_instruments("crypto"))
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
     finally:
         await discovery.close()
     by_key = {instrument_key(item): item for item in discovered}
@@ -897,10 +1048,16 @@ async def run_towns_case(
     )
     cohort_instruments = {instrument_key(item): item for item in instruments}
     candles_by_key, fetch_failures = await fetch_public_candles(
-        instruments, fetch_start=fetch_start, fetch_end=fetch_end,
+        instruments, fetch_start=fetch_start, fetch_end=fetch_end, permit=permit,
     )
     if fetch_failures:
-        output = create_output_directory(root, start_utc=start, end_utc=end, digest=cohort_digest)
+        output = create_output_directory(
+            root, start_utc=start, end_utc=end, digest=cohort_digest, permit=permit,
+        )
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         (output / "preflight-failure.json").write_text(
             json.dumps({
                 "status": "INCOMPLETE_PUBLIC_CANDLE_FETCH",
@@ -936,8 +1093,16 @@ async def run_towns_case(
         )
         for item in series
     )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     evaluation_config = SurgeEvaluationConfig()
     row_report = evaluate_surge_universe(series, config=evaluation_config)
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     unavailable_selected_signals = [
         {
             "identity": cohort[row.instrument_key]["identity"],
@@ -949,7 +1114,9 @@ async def run_towns_case(
         if row.model_signal and row.execution_unavailable_reason is not None
     ]
     if unavailable_selected_signals:
-        output = create_output_directory(root, start_utc=start, end_utc=end, digest=cohort_digest)
+        output = create_output_directory(
+            root, start_utc=start, end_utc=end, digest=cohort_digest, permit=permit,
+        )
         failure = {
             "status": "INCOMPLETE_SELECTED_SIGNAL_EXECUTION_EVIDENCE",
             "reason": (
@@ -961,6 +1128,10 @@ async def run_towns_case(
             "cohort_manifest_sha256": cohort_digest,
             "forecast_manifest_sha256": forecast_digest,
         }
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         (output / "preflight-failure.json").write_text(
             json.dumps(json_value(failure), indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
@@ -1024,18 +1195,40 @@ async def run_towns_case(
         split_counts[partition] = sum(
             1 for value in split.assignments.values() if value == partition
         )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     event_report = evaluate_surge_event_episodes(
         scan_only_series, window_cohort,
         tau_variants=default_surge_early_windows(window_cohort.horizons),
         config=evaluation_config,
     )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
 
-    output = create_output_directory(root, start_utc=start, end_utc=end, digest=cohort_digest)
+    output = create_output_directory(
+        root, start_utc=start, end_utc=end, digest=cohort_digest, permit=permit,
+    )
     candle_dir = output / "candles"
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     candle_dir.mkdir()
     for key, values in candles_by_key.items():
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         with (candle_dir / safe_filename(by_key[key].symbol)).open("w", encoding="utf-8") as handle:
             for candle in values:
+                try:
+                    _require_run_permit(permit)
+                except EvidenceAuthorizationError as exc:
+                    raise EvidenceRunError(str(exc)) from exc
                 handle.write(json.dumps(candle_record(candle), sort_keys=True) + "\n")
 
     summary: dict[str, object] = {
@@ -1081,9 +1274,17 @@ async def run_towns_case(
         "event_level_report": event_report,
     }
     serialised = json_value(summary)
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     (output / "summary.json").write_text(
         json.dumps(serialised, indent=2, sort_keys=True) + "\n", encoding="utf-8",
     )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     (output / "summary.md").write_text(render_markdown(serialised), encoding="utf-8")
     return output
 
@@ -1122,7 +1323,7 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     try:
-        require_evidence_authorization(os.environ)
+        _check_emergency_stop()
         args = parse_arguments(sys.argv[1:] if argv is None else argv)
         output = asyncio.run(run_towns_case(
             start_utc=parse_utc_datetime(args.start_utc, "start-utc"),
@@ -1135,7 +1336,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("EVIDENCE_STATUS=COMPLETE")
         print(f"EVIDENCE_OUTPUT={output}")
         return 0
-    except EvidenceRunError as exc:
+    except (EvidenceRunError, EvidenceAuthorizationError) as exc:
         print(f"EVIDENCE_STATUS=BLOCKED: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:

@@ -1,61 +1,61 @@
 # Bounded TOWNS evidence-runner manifest contract
 
-The future runner design consumes two pre-reviewed files from the ignored
-`data/research/` tree. The current code is unconditionally hard-locked, so no
-manifest is read and no real-data run is possible. It does not create either
-manifest, fit a model, run calibration, access the model registry, or infer
-missing evidence. Keep credentials and owner-local stores out of both files.
+The runner consumes two pre-reviewed files from the ignored
+`data/research/` tree, but only after the owner-provisioned trust authority,
+separate signed permissions and one-shot nonce permit are valid. The current
+host authority directory, out-of-band pin and attestations have not been
+provisioned/enrolled; the runner therefore remains HARD-LOCKED. It does not
+create manifests, fit a model, run calibration, access the model registry,
+or infer missing evidence. Keep credentials and owner-local stores out of
+both files. See [TOWNS trust authority](TOWNS_TRUST_AUTHORITY.md).
 
-## Authorization status — HARD-LOCKED
+## Authorization status — HARD-LOCKED pending owner provisioning
 
-Real-data execution is unconditionally disabled. The code-level authorization
-gate always rejects; it does not inspect or trust caller-controlled
-`EVIDENCE` / `ISSUE_94_ACCEPTED` environment variables. Cohort fields such as
-`issue_94_status`, `approval_status`, `approved_by`, timestamps and evidence
-references are untrusted provenance claims, not permission.
+The source now verifies the approved offline trust design, but a code merge
+does not activate it. Real-data execution remains DENIED until all owner-side
+provisioning/enrolment steps are complete and both signed statements exist for
+the exact cohort and requested run.
 
-The current authoritative data-readiness status is issue #94 OPEN / NOT
-ACCEPTED. Issue #347 currently admits no historical exact ordinary-crypto
-instrument under its stated source-evidence standard. In addition, this
-repository has no approved trust root, named authorization issuer or durable
-one-shot authorization-consumption mechanism. Therefore no real-data run is
-permitted, even with both legacy environment flags set to `ON` and
-self-asserted ACCEPTED / APPROVED manifest fields.
+The verifier requires:
+- an owner-pinned Ed25519 public-key fingerprint and exact trust epoch /
+  metadata version, outside the checkout;
+- versioned, expiring, signed root metadata and separate signed
+  data-readiness and one-run task statements;
+- protected host-local trust and STOP paths, and an existing durable
+  append-only nonce ledger;
+- a task permit bound to the exact runner commit, case, manifests, interval,
+  audience, operation, symbol ceiling and current nonce-ledger head.
 
-## Required future authorization design (not implemented)
+The runner rejects missing/malformed/unreadable state, bad signatures,
+unexpected fields, wrong issuer or epoch, revocation, expiry, wrong scope,
+manifest digest mismatch, replay, and any active/ambiguous STOP state. It
+checks STOP before authority and manifest reads, adapter construction,
+public requests, output creation and report writes. It does not trust
+`EVIDENCE=ON`, `ISSUE_94_ACCEPTED=ON`, timestamps or unsigned manifest
+claims.
 
-Two independent permissions are required. Neither implies the other.
+The current issue #94 is OPEN / NOT ACCEPTED and there is no admitted cohort,
+so data-readiness acceptance is not presently available. A future signed
+readiness statement must bind the exact #94 acceptance and separate #94 cohort decision,
+population ID, UTC interval, evidence digest and cohort-manifest digest. A
+separate task statement then authorizes one exact run. Closing #94 alone never
+authorizes a run.
 
-1. **Data-readiness acceptance.** A signed readiness attestation must identify
-   the authoritative issue #94 acceptance decision and the exact issue #347
-   cohort decision. It must bind the cohort manifest SHA-256, exact instrument
-   identities, covered UTC interval, corporate-action / quote / historical
-   symbol-rule provenance and source-reference digests. At verification time,
-   the runner must independently read the public GitHub state for issues #94
-   and #347; #94 must be in its explicitly accepted terminal state, and #347
-   must contain an explicit approval for the same exact cohort digest and
-   interval. A closed issue or a manifest self-claim alone is insufficient.
+No actual host directory provisioning, chmod/chown, real private-key
+generation/storage, manifest creation, runner invocation, public data fetch,
+or owner data access is part of TOWNS-TRUST-001. Tests use temporary paths and
+synthetic keys/data only. The host authority directory, pin, attestations,
+nonce-ledger backup policy and key enrollment remain owner-operated post-merge
+gates. The runner remains hard-locked if any one is missing or uncertain.
 
-2. **Per-task run authorization.** A separate signed, one-shot permit must
-   bind the exact runner commit SHA, case identifier, cohort and forecast
-   manifest SHA-256 digests, requested start/end UTC timestamps, symbol limit,
-   issue references, issuer identity, issued-at time, expiry and unique nonce.
-   The verifier must reject missing, forged, tampered, expired, wrong-scope or
-   previously consumed permits before Binance adapter construction, public
-   market requests, output creation or report writes. The nonce must be
-   consumed atomically in a durable append-only authority; a local marker
-   file that can be deleted or rolled back is not replay protection.
+## Authorization design and operations
 
-**Trust root and issuer are not configured.** Before implementing verification,
-the research lead must explicitly approve the named issuer account(s) and
-roles (including whether data-readiness and per-task approval require separate
-signers), the signature algorithm, the public-key fingerprint(s), key
-rotation/revocation process, authoritative attestation publication location,
-and the durable atomic nonce-consumption authority. Private signing keys must
-remain outside the repository. No key, issuer, signature or replay ledger is
-invented by this change. Until those governance decisions are approved and
-implemented, the unconditional code lock remains in force. Acceptance of
-issue #94 must not automatically authorize every later run.
+The detailed exact file names, parent/file permissions, DSSE payload schemas,
+pinning and rotation, nonce-ledger checkpoint and rollback contract, emergency
+STOP semantics, recovery and verification sequence are maintained in
+[TOWNS trust authority](TOWNS_TRUST_AUTHORITY.md). That document is normative
+for host provisioning and future authority statements; it is not a command to
+provision or invoke anything during implementation.
 
 ## Time window and evidence coverage
 
@@ -127,8 +127,8 @@ Save as JSON beneath `data/research/` and pass it with
 ```
 
 Include at least six and at most 250 unique Binance crypto Spot USDT pairs,
-including the exact `TOWNS/USDT` identity. Each instrument needs separate APPROVED corporate-action, quote-coverage
-and historical symbol-rule evidence. The symbol-rule evidence must prove
+including the exact `TOWNS/USDT` identity. Each instrument needs separate
+APPROVED corporate-action, quote-coverage and historical symbol-rule evidence. The symbol-rule evidence must prove
 that tick size, lot step, minimum quantity and minimum notional were constant
 over the full fetch/outcome interval. The runner replaces current exchangeInfo
 filter values with these reviewed historical values; it does not use today's
