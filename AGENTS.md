@@ -26,7 +26,7 @@ Source ownership:
 - `ai/team:TEAM.md` and `ai/team:POLICY.md` define shared team workflow.
 - `ai/team:QUEUE.md` provides the global sequence; each `ai/member/*:MEMBER.md`, `STATE.json` and `HANDOFF.md` defines that member's identity, current task, queue and resume state.
 - The active GitHub issue/PR holds the task's technical requirements and acceptance criteria.
-- `vm-results` holds append-only validation evidence. The sole worker, `worker-1`, owns both former W1/W2 lanes and may read the two legacy report files as one evidence set; the research lead reads the relevant worker evidence during task disposition.
+- `vm-results` holds append-only validation evidence. The sole worker, `worker-1`, owns both former W1/W2 lanes and may read both legacy report files as one evidence set. New validation records append only to `VM Results W1.txt`; `VM Results W2.txt` is immutable historical evidence. The research lead reads the relevant worker evidence during task disposition.
 - `docs/coordination/CONTINUE.md` and `WORKER_READ_FIRST.md` are compatibility pointers to this control plane, not parallel task queues. Historical worker notes are context only.
 
 When an assignment, branch, task status or handoff changes, the member updates its own identity branch; the research lead updates `ai/team` only for shared roster/policy/global ordering changes. Do not copy the same task details into multiple documents. Keep PR comments to material decisions, findings and final evidence—not repetitive progress narration.
@@ -109,7 +109,7 @@ The active roster and branch ownership are defined only in `ai/team:TEAM.json`. 
 - The worker reproduces one root cause, makes the smallest complete fix and adds/retains regression coverage. Escalate only a real product, contract, security, data-authority or ownership decision.
 - Shared control-plane files on `ai/team` and member identity files remain outside the implementation worker's write ownership. The research lead is the designated writer for shared roster/policy/resolver and broad repository-instruction alignment.
 - The reviewer is optional, read-only and commissioned for high-risk independent review; it is not a second implementation worker and does not own a coding queue.
-- `vm-results` remains append-only. Its two legacy W1/W2 report files are historical output channels for the single worker; `worker-1` may read both and publishes evidence through the documented publisher without rewriting prior records.
+- `vm-results` remains append-only. `worker-1` may read both legacy W1/W2 report files; the publisher appends new records only to `VM Results W1.txt` and leaves `VM Results W2.txt` unchanged as historical evidence.
 - Keep shared-file hunks small, use normal Git synchronization, and never force-push. A worker does not wait on a retired lane or invent a parallel queue.
 
 ## 4. STANDARD TASK LOOP
@@ -119,7 +119,7 @@ The active roster and branch ownership are defined only in `ai/team:TEAM.json`. 
 3. Reproduce one root cause with a focused test or command. Trace the cause before patching.
 4. Make the smallest complete fix and add/retain regression coverage. Run targeted tests/static checks for fast feedback, then the applicable full VMware checks before acceptance.
 5. Inspect your own diff and update your own member `STATE.json` / `HANDOFF.md` at meaningful task, blocker, validation and completion milestones—not per commit.
-6. Publish validation evidence to `vm-results` using the documented publisher and the appropriate legacy report file. Preserve independent test and publication exit codes; never overwrite prior evidence. Missing/stale/wrong-SHA evidence is not PASS.
+6. Publish validation evidence to `vm-results` using the documented publisher, which appends to `VM Results W1.txt` only. Preserve independent test and publication exit codes; never overwrite prior evidence or modify the historical `VM Results W2.txt`. Missing/stale/wrong-SHA evidence is not PASS.
 7. Merge your own PR only when Section 6 and the relevant quality-repair acceptance rules pass. Verify main contains the merge and remove only your completed source branch/worktree.
 8. When the current task reaches DONE or a documented retirement, continue to the next task in your member queue without requiring another prompt.
 
