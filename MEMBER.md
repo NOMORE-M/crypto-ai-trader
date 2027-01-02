@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** STANDBY
+**Status:** ACTIVE — `COHORT-B-001` (public-primary-source cohort evidence; research-only, no code branch/PR required).
 
 ## Role
 
@@ -24,16 +24,17 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current status — STANDBY (2 January 2027)
+## Current status — ACTIVE (2 January 2027)
 
-**Most recently completed assignment:** `SEQALERT-454-SYNTHETIC`.
+**Current assignment:** `COHORT-B-001` on [issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94), released by research lead/owner comment [8307324482](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307324482).
 
-- PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) was squash-merged on 2 January 2027 as `35687222e1e31d6389fee62b2b158a24062b6de5`, pinned to exact tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`. Main is verified at the merge commit; the source branch was automatically deleted.
-- Exact owner VMware run `20270102T055051Z-137560` tested base main `aff95a108ad910ef51e442644c6e594ff05356c7` and candidate `f356b05f8110d089bbd3f872436c623e1b441157`. Focused tests: 20 passed. Candidate full pytest: 1,266 passed / 1 skipped. Repository Ruff, strict mypy, shell regression and all VMware stages passed; zero stage failures; exact pins and report publication passed. Published result: `vm-results` commit `a040e801ad755d0e8d3aacd6f982f69725380128`.
-- Delivered a deterministic synthetic-only comparison of the frozen single-bar first-crossing reference and two-of-three completed-eligible-bar persistence across 14 scenarios, 21 complete UTC days and 28 H/tau diagnostic views. No policy winner, production threshold, CUSUM/e-process, market-performance result or detector deployment was selected or claimed.
-- Issue #454 remains OPEN for later work requiring separate authorisation and the existing #94/#347 data gates. The issue body's proposed successor references #505, #464 and #472 are all currently CLOSED; no successor is released through the live worker queue. Worker-1 is STANDBY pending the research lead's next valid release.
+- Owner approved Option B: a separate, independently sourced Binance Spot research cohort. The historical 542-instrument universe is reference/benchmark context, not a membership gate.
+- Re-assess GRAM/USDT and AERO/USDT as conditional leads only. Verify exact product/asset identity, listing/reopening boundaries, first actual eligible 5-minute candle from Binance public sources, price-basis/event history and whether the full proposed interval has defensible event-history completeness.
+- Add another candidate only with primary-source support. An empty cohort is an acceptable result. No candidate is admitted until research-lead review.
+- Research-only: public sources only. No owner-local files/data, app/runtime, capture, seven-day clock, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS, testnet or live activity.
+- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No code branch or PR is required unless a separate concrete technical defect is established.
+- The required local Git identity resolver is unavailable in this session because no project checkout is mounted; no local test or VMware result is claimed.
 
-**Project gates:** #94 remains OPEN / NOT ACCEPTED; #347 admits zero exact historical ordinary-crypto Q_t rows. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
 
 ## Routine authority
 
