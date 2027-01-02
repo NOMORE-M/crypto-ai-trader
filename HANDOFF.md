@@ -163,3 +163,41 @@ Owner directive: reduce the team to one implementation worker because the split 
 - Hold the other unique unmerged branches pending archive/retirement review. They contain real source/test/research/documentation changes not represented on main; branch names that say “closeout” are not proof that their commits are disposable.
 - One clear delete candidate: `w2/closeout-qt-labeler-fill-review-20261226`, exact head `06de1b29eb96f6954032f8c7464e422ceda9a6c4`. Compare reports 0 ahead / 138 behind main, meaning the tip is already contained in main; no open PR references it.
 - Deletion was not executed: the connected GitHub toolset exposes branch listing/search, GET and ref update, but no Git ref deletion action. This is a legacy worker-owned task ref; research lead does not delete worker-owned branches. Ask the worker/owner to run an exact-SHA leased deletion and verify the ref is absent.
+
+
+## AI-TEAM-009 update — owner confirmed first task-ref deletion and six safe candidates (2 Jan 2027)
+
+Owner ran a SHA-leased deletion for `w2/closeout-qt-labeler-fill-review-20261226` at `06de1b29eb96f6954032f8c7464e422ceda9a6c4`; terminal output returned `[deleted]`, and the chained `git ls-remote` absence check succeeded. Branch inventory fell from 17 to 16.
+
+Six other refs are marked DELETE READY in `ai/team:QUEUE.md` after verifying no open PR and superseding/current-main evidence: `docs/agents-surge-only-mission-20261223`, `w2/closeout-pr420-fill-side-handoff-20261226`, `w2/d1-docs-status-20261225`, `w2/family-false-alert-bound-stress-20261227`, `w2/review-w1-persisted-order-identity-20261225`, and `w2/three-way-qt-calibration-split-20261227`. Their exact SHAs are recorded in the next cleanup command in this handoff and in the queue audit.
+
+Do not delete `w2/bidirectional-surge-event-observations-20261225`: issue #377 is CLOSED / NOT PLANNED and lead comment `8120510330` explicitly preserves it unchanged for historical traceability. Also preserve `ai/repo-efficiency-20261230` (#523) and `docs/agents-research-lead-worker-assignments-20261223` (#327) under prior lead decisions.
+
+The connected GitHub toolset has no branch/ref deletion action. The remaining six deletes require an authenticated owner/member Git push using exact-SHA leases, followed by an `ls-remote` absence check. Worker-1 remains STANDBY and no product task is released.
+
+Suggested single batch cleanup (each remote ref is deleted only if it still has the audited exact SHA):
+
+```bash
+git push \\
+  --force-with-lease=refs/heads/docs/agents-surge-only-mission-20261223:0dcbe5ffccdb89f8415588da57770c634c5b6a7a \\
+  --force-with-lease=refs/heads/w2/closeout-pr420-fill-side-handoff-20261226:778ca8b5a0c8c72505e7599f0b53e8b5c34d31c4 \\
+  --force-with-lease=refs/heads/w2/d1-docs-status-20261225:34626c1afbdee9079a2424feb047ab784154c791 \\
+  --force-with-lease=refs/heads/w2/family-false-alert-bound-stress-20261227:aed3c461514ac5b0370fc2cb45dfa53a30756b97 \\
+  --force-with-lease=refs/heads/w2/review-w1-persisted-order-identity-20261225:53f978aaee334178a55b16de2d2e9b2417cc4a3b \\
+  --force-with-lease=refs/heads/w2/three-way-qt-calibration-split-20261227:15b836f42966737dc8bb197da1cc2c845f4701f1 \\
+  origin \\
+  :refs/heads/docs/agents-surge-only-mission-20261223 \\
+  :refs/heads/w2/closeout-pr420-fill-side-handoff-20261226 \\
+  :refs/heads/w2/d1-docs-status-20261225 \\
+  :refs/heads/w2/family-false-alert-bound-stress-20261227 \\
+  :refs/heads/w2/review-w1-persisted-order-identity-20261225 \\
+  :refs/heads/w2/three-way-qt-calibration-split-20261227
+
+test -z "$(git ls-remote --heads origin \\
+  refs/heads/docs/agents-surge-only-mission-20261223 \\
+  refs/heads/w2/closeout-pr420-fill-side-handoff-20261226 \\
+  refs/heads/w2/d1-docs-status-20261225 \\
+  refs/heads/w2/family-false-alert-bound-stress-20261227 \\
+  refs/heads/w2/review-w1-persisted-order-identity-20261225 \\
+  refs/heads/w2/three-way-qt-calibration-split-20261227)\"
+```
