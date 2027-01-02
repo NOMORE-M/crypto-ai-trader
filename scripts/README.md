@@ -39,18 +39,17 @@ Branch cleanup is never run automatically by the VMware validation command.
 
 ## Evidence
 
-- TOWNS reference-case runner: `bash scripts/evidence/evidence_run.sh --help`.
-  The underlying Python entrypoint is `scripts/evidence/evidence_run.py`.
-  Real-data execution is unconditionally hard-locked under issue #376;
-  do not set bypass flags, create manifests or attempt a run.
+- TOWNS reference-case runner: `scripts/evidence/evidence_run.sh` and
+  `scripts/evidence/evidence_run.py`. Its real-data path is unconditionally
+  hard-locked under issue #376; do not invoke it, set bypass flags, create
+  manifests or attempt a run.
 - Evidence-runner contract: `docs/runbooks/EVIDENCE_RUNNER.md`.
 
 ## Research utilities
 
-- Synthetic buy-pressure response diagnostic:
-  `python scripts/research/buy_pressure_response_diagnostic.py --help`.
-- Q_t actionability scorecard:
-  `python scripts/research/qt_actionability_scorecard.py --help`.
+- Research-only helper modules: `buy_pressure_response_diagnostic.py` and
+  `qt_actionability_scorecard.py` are imported by the scorecard test suite;
+  they are not standalone CLIs.
 - Read-only quote coverage report:
   `python scripts/research/quote_pilot_report.py --help`.
 - Synthetic persistence comparison:
