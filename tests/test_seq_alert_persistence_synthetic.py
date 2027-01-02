@@ -117,7 +117,8 @@ def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() ->
             bars=(
                 replace(trace.bars[0], score=Decimal("0.91")),
                 replace(trace.bars[1], score=Decimal("0.92")),
-                *trace.bars[2:],
+                replace(trace.bars[2], score=Decimal("0.10")),
+                *trace.bars[3:],
             ),
         )
         for trace in episode.cells
