@@ -45,18 +45,13 @@ _build_parser = _sqlite_cli._build_parser
 main = _sqlite_cli.main
 
 
-def test_legacy_main_api_delegates_to_canonical_cli() -> None:
-    assert callable(legacy_main)
-
-
-
 def test_legacy_main_api_retains_cli_help() -> None:
     with pytest.raises(SystemExit) as exc_info:
         legacy_main(["--help"])
     assert exc_info.value.code == 0
 
 
-def _create_store_set(directory: Path) -> None
+def _create_store_set(directory: Path) -> None:
     directory.mkdir(parents=True)
     for filename in DATABASE_FILES:
         connection = sqlite3.connect(directory / filename)
