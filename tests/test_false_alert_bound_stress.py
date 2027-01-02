@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from crypto_trader.false_alert_bound_stress import (
+from crypto_trader.research.false_alert_bound_stress import (
     DEFAULT_CELL_COUNT,
     DEFAULT_SEED,
     SENSITIVITY_BOOTSTRAP_DRAWS,
