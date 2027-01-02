@@ -974,14 +974,6 @@ async def run_towns_case(
     forecast_manifest, forecast_digest = load_json(
         forecast_path, "forecast_manifest", authorization_context=authorization_context,
     )
-    try:
-        permit = _finalize_evidence_authorization(
-            authorization_context,
-            cohort_manifest_sha256=cohort_digest,
-            forecast_manifest_sha256=forecast_digest,
-        )
-    except EvidenceAuthorizationError as exc:
-        raise EvidenceRunError(str(exc)) from exc
     fetch_start = start - QUIET_BASE_DURATION - BAR_DURATION + timedelta(milliseconds=1)
     fetch_end = end + timedelta(hours=24) + BAR_DURATION
     cohort, target_key = validate_cohort_manifest(
@@ -989,6 +981,11 @@ async def run_towns_case(
         fetch_start=fetch_start, fetch_end=fetch_end, max_symbols=max_symbols,
     )
     try:
+        permit = _finalize_evidence_authorization(
+            authorization_context,
+            cohort_manifest_sha256=cohort_digest,
+            forecast_manifest_sha256=forecast_digest,
+        )
         permit = _bind_authorized_run_scope(
             permit,
             instrument_keys=tuple(sorted(cohort)),
@@ -1014,6 +1011,10 @@ async def run_towns_case(
         except EvidenceAuthorizationError as exc:
             raise EvidenceRunError(str(exc)) from exc
         discovered = tuple(await discovery.list_instruments("crypto"))
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
     finally:
         await discovery.close()
     by_key = {instrument_key(item): item for item in discovered}
@@ -1080,8 +1081,16 @@ async def run_towns_case(
         )
         for item in series
     )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     evaluation_config = SurgeEvaluationConfig()
     row_report = evaluate_surge_universe(series, config=evaluation_config)
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     unavailable_selected_signals = [
         {
             "identity": cohort[row.instrument_key]["identity"],
@@ -1174,11 +1183,19 @@ async def run_towns_case(
         split_counts[partition] = sum(
             1 for value in split.assignments.values() if value == partition
         )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     event_report = evaluate_surge_event_episodes(
         scan_only_series, window_cohort,
         tau_variants=default_surge_early_windows(window_cohort.horizons),
         config=evaluation_config,
     )
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
 
     output = create_output_directory(
         root, start_utc=start, end_utc=end, digest=cohort_digest, permit=permit,
