@@ -67,7 +67,7 @@ chmod +x "$FAKE_BIN/gh"
 REMOTE_SAFE_BEFORE="$(git -C "$REPO" ls-remote --heads origin refs/heads/safe-merged | awk '{print $1}')"
 (
     cd "$REPO"
-    PATH="$FAKE_BIN:$PATH" GH_REPO="NOMORE-M/fixture" bash "$CLEANUP_SOURCE"
+    env -u REPO_ROOT PATH="$FAKE_BIN:$PATH" GH_REPO="NOMORE-M/fixture" bash "$CLEANUP_SOURCE"
 ) > "$TMP_ROOT/dry-run.log"
 grep -Fq "BRANCH_CLEANUP_MODE=dry-run" "$TMP_ROOT/dry-run.log"
 grep -Fq "DRY-RUN: would delete remote safe-merged" "$TMP_ROOT/dry-run.log"
@@ -82,7 +82,7 @@ REMOTE_SAFE_AFTER_DRY="$(git -C "$REPO" ls-remote --heads origin refs/heads/safe
 
 (
     cd "$REPO"
-    PATH="$FAKE_BIN:$PATH" GH_REPO="NOMORE-M/fixture" bash "$CLEANUP_SOURCE" --apply
+    env -u REPO_ROOT PATH="$FAKE_BIN:$PATH" GH_REPO="NOMORE-M/fixture" bash "$CLEANUP_SOURCE" --apply
 ) > "$TMP_ROOT/apply.log"
 grep -Fq "BRANCH_CLEANUP_MODE=apply" "$TMP_ROOT/apply.log"
 grep -Fq "DELETED remote safe-merged at exact SHA" "$TMP_ROOT/apply.log"
