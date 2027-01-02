@@ -10611,3 +10611,88 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20270102T085328Z-148468
+UTC_TIMESTAMP=2027-01-02T08:53:28Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/repo-layout-cleanup-20270102
+INVOCATION_MAIN_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=FAIL
+BRANCH=main
+EXPECTED_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+ACTUAL_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=1
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=3
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=PASS
+STAGE_MYPY=PASS
+STAGE_FULL_PYTEST=PASS
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=FAIL
+STAGE_SHELL_RUNNER_REGRESSION_DETAIL=exit_code:127
+STAGE_SHELL_CLEANUP_REGRESSION=FAIL
+STAGE_SHELL_CLEANUP_REGRESSION_DETAIL=exit_code:127
+STAGE_SHELL_PUBLISHER_REGRESSION=FAIL
+STAGE_SHELL_PUBLISHER_REGRESSION_DETAIL=exit_code:127
+STAGE_FULL_PYTEST=PASS
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=FAIL
+STAGE_SHELL_RUNNER_REGRESSION_DETAIL=exit_code:127
+STAGE_SHELL_CLEANUP_REGRESSION=FAIL
+STAGE_SHELL_CLEANUP_REGRESSION_DETAIL=exit_code:127
+STAGE_SHELL_PUBLISHER_REGRESSION=FAIL
+STAGE_SHELL_PUBLISHER_REGRESSION_DETAIL=exit_code:127
+DIAGNOSTICS_BEGIN
+=========================== short test summary info ============================
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
+============================================================
+RUN_ID=20270102T085328Z-148468
+UTC_TIMESTAMP=2027-01-02T08:53:28Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/repo-layout-cleanup-20270102
+INVOCATION_MAIN_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=1
+VM_ALL_BRANCHES_STATUS=FAIL
+BRANCH=worker/repo-layout-cleanup-20270102
+EXPECTED_SHA=a39d4dd08cb7000314eebcda4c79ae5a61ca351b
+ACTUAL_SHA=a39d4dd08cb7000314eebcda4c79ae5a61ca351b
+FINAL_BRANCH_RESULT=FAIL
+BRANCH_RUNNER_EXIT_STATUS=1
+ALL_STAGES=FAIL
+STAGE_FAILURE_COUNT=5
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=FAIL
+STAGE_REPOSITORY_RUFF_DETAIL=exit_code:1
+STAGE_MYPY=FAIL
+STAGE_MYPY_DETAIL=exit_code:1
+STAGE_FULL_PYTEST=FAIL
+STAGE_FULL_PYTEST_DETAIL=exit_code:2
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=PASS
+STAGE_SHELL_CLEANUP_REGRESSION=FAIL
+STAGE_SHELL_CLEANUP_REGRESSION_DETAIL=exit_code:1
+STAGE_SHELL_PUBLISHER_REGRESSION=FAIL
+STAGE_SHELL_PUBLISHER_REGRESSION_DETAIL=exit_code:1
+STAGE_SHELL_PUBLISHER_REGRESSION=FAIL
+STAGE_SHELL_PUBLISHER_REGRESSION_DETAIL=exit_code:1
+DIAGNOSTICS_BEGIN
+src/crypto_trader/research/false_alert_bound_stress.py:942: error: Name "asdict" is not defined  [name-defined]
+src/crypto_trader/sqlite_maintenance.py:1760: error: Returning Any from function declared to return "int"  [no-any-return]
+tests/test_seq_alert_persistence_synthetic.py:22: in <module>
+E   FileNotFoundError: [Errno 2] No such file or directory: '/tmp/crypto-ai-trader-vm-test.WaLJkn/worktrees/worker--repo-layout-cleanup-20270102/scripts/seq_alert_persistence_synthetic.py'
+=========================== short test summary info ============================
+ERROR tests/test_seq_alert_persistence_synthetic.py - FileNotFoundError: [Err...
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY_BEGIN
+ERROR tests/test_seq_alert_persistence_synthetic.py - FileNotFoundError: [Err...
+PYTEST_FAILURE_SUMMARY_END
+============================================================
+
