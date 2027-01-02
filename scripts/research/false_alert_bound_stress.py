@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from crypto_trader.false_alert_bound_stress import (
+from crypto_trader.research.false_alert_bound_stress import (
     DEFAULT_SEED,
     MonteCarloReport,
     _reference_scenarios,
