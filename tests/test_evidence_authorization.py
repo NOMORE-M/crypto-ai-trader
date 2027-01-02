@@ -95,6 +95,8 @@ def _fixture(
     monkeypatch.setattr(auth, "_has_append_only_flag", lambda _fd: True)
 
     authority = tmp_path / "var" / "lib" / "crypto-ai-trader" / "evidence-authority"
+    authority.parent.mkdir(parents=True)
+    authority.parent.chmod(auth.AUTHORITY_DIRECTORY_MODE)
     authority.mkdir(parents=True)
     authority.chmod(auth.AUTHORITY_DIRECTORY_MODE)
     pin_path = tmp_path / "etc" / "crypto-ai-trader" / "evidence-root.pin"
@@ -145,6 +147,7 @@ def _fixture(
             "decision_reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/accepted",
         },
         "cohort_decision": {
+            "issue_number": 347,
             "status": "APPROVED",
             "reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/cohort",
             "population_id": "approved-cohort-v1",
@@ -176,6 +179,7 @@ def _fixture(
         "max_symbols": 100,
         "audience": auth.AUDIENCE,
         "permitted_operation": auth.PERMITTED_OPERATION,
+        "nonce_ledger_head_sha256": auth.ZERO_HASH,
         "nonce": str(uuid.uuid4()),
         "issued_at_utc": _utc(now - timedelta(seconds=20)),
         "expires_at_utc": _utc(now + timedelta(minutes=5)),
@@ -472,6 +476,33 @@ def test_key_rotation_invalidates_previous_attestations(
             repo_root=tmp_path, case_id="towns-case", start_utc=START,
             end_utc=END, max_symbols=100,
         )
+
+
+
+def test_stale_signed_nonce_ledger_checkpoint_is_rejected_as_possible_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, authority, _task = _begin(
+        tmp_path,
+        monkeypatch,
+        task_overrides={"nonce_ledger_head_sha256": "e" * 64},
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="checkpoint"):
+        auth.finalize_evidence_authorization(
+            context,
+            cohort_manifest_sha256=COHORT_DIGEST,
+            forecast_manifest_sha256=FORECAST_DIGEST,
+        )
+    assert (authority / auth.NONCE_LEDGER).read_bytes() == b""
+
+
+def test_authority_parent_directory_mode_is_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority, *_ = _fixture(tmp_path, monkeypatch)
+    authority.parent.chmod(0o770)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="mode 0750"):
+        auth.check_emergency_stop()
 
 
 def test_owner_protected_files_have_read_only_modes(
