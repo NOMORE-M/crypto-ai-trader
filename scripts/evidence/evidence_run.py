@@ -34,7 +34,6 @@ from crypto_trader.evidence_authorization import (
     EvidenceAuthorizationError,
     begin_evidence_authorization as _begin_evidence_authorization,
     bind_authorized_run_scope as _bind_authorized_run_scope,
-    bind_authorized_run_scope as _bind_authorized_run_scope,
     check_emergency_stop as _check_emergency_stop,
     finalize_evidence_authorization as _finalize_evidence_authorization,
     require_manifest_read_authorization as _require_manifest_read_authorization,
@@ -858,6 +857,16 @@ def create_output_directory(
         _require_run_permit(permit)
     except EvidenceAuthorizationError as exc:
         raise EvidenceRunError(str(exc)) from exc
+    if permit is None:
+        raise EvidenceRunError("A one-shot authorization permit is required for output.")
+    if (
+        not start_utc.tzinfo
+        or start_utc.astimezone(UTC) != permit.context.start_utc
+        or not end_utc.tzinfo
+        or end_utc.astimezone(UTC) != permit.context.end_utc
+        or digest != permit.context.cohort_manifest_sha256
+    ):
+        raise EvidenceRunError("Output path scope differs from the signed task authorization.")
     data_root = repo_root / "data"
     research_root = data_root / "research"
     for path in (data_root, research_root):
@@ -954,16 +963,6 @@ async def run_towns_case(
         cohort_manifest, start_utc=start, end_utc=end,
         fetch_start=fetch_start, fetch_end=fetch_end, max_symbols=max_symbols,
     )
-    try:
-        permit = _bind_authorized_run_scope(
-            permit,
-            instrument_keys=tuple(sorted(cohort)),
-            fetch_start_utc=fetch_start,
-            fetch_end_utc=fetch_end,
-        )
-        _require_run_permit(permit)
-    except EvidenceAuthorizationError as exc:
-        raise EvidenceRunError(str(exc)) from exc
     try:
         permit = _bind_authorized_run_scope(
             permit,
