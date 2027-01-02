@@ -33,22 +33,22 @@ Preserve `B=0.1` unique false physical `q_episode_id` episodes per complete elig
 
 ### Live branch audit — 2 January 2027
 
-The repository has 17 remote branches. The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
+The repository has 16 remote branches after the owner deleted one redundant W2 task ref (2 January 2027). The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
 
 | Branch | Main comparison | Audit classification |
 |---|---:|---|
 | `ai/repo-efficiency-20261230` | 17 ahead / 9 behind | KEEP — PR #523 closed unmerged / retired; prior lead decision explicitly preserves branch and commits. |
 | `docs/agents-research-lead-worker-assignments-20261223` | 9 ahead / 231 behind | KEEP — PR #327 closed unmerged / retired; prior lead decision explicitly preserves branch and commits. |
-| `docs/agents-surge-only-mission-20261223` | 1 ahead / 234 behind | HOLD — stale AGENTS.md-only mission clarification; compare/record against current main before any retirement. |
-| `w2/bidirectional-surge-event-observations-20261225` | 20 ahead / 167 behind | HOLD — unique source/test changes remain outside main; no open PR. Review for supersession/out-of-scope disposition before removal. |
-| `w2/closeout-pr420-fill-side-handoff-20261226` | 5 ahead / 146 behind | HOLD — documentation-only closeout/handoff changes remain outside main; verify all handoff obligations are closed before removal. |
-| `w2/closeout-qt-labeler-fill-review-20261226` | 0 ahead / 138 behind | DELETE CANDIDATE — tip is already contained in main; no open PR or unique commits. Await member-owned deletion via an available authenticated Git ref deletion path. |
-| `w2/d1-docs-status-20261225` | 1 ahead / 208 behind | HOLD — one unique historical documentation commit; verify supersession/archive before removal. |
-| `w2/family-false-alert-bound-stress-20261227` | 17 ahead / 96 behind | HOLD — unique research/source/test deliverable is not in main; preserve pending an explicit disposition. |
-| `w2/review-w1-persisted-order-identity-20261225` | 2 ahead / 165 behind | HOLD — unique review/change-record documents; verify the later review PR contains the authoritative final content before removal. |
-| `w2/three-way-qt-calibration-split-20261227` | 29 ahead / 100 behind | HOLD — unique calibration contract/source/tests are not in main; preserve pending an explicit disposition. |
+| `docs/agents-surge-only-mission-20261223` | 1 ahead / 234 behind | DELETE READY — old full AGENTS.md snapshot is superseded by current main, which expressly replaces earlier versions; no open PR. |
+| `w2/bidirectional-surge-event-observations-20261225` | 20 ahead / 167 behind | KEEP — issue #377 is CLOSED / NOT PLANNED; lead comment `8120510330` explicitly preserves this exact scratch branch for historical traceability and prohibits resuming/using it. |
+| `w2/closeout-pr420-fill-side-handoff-20261226` | 5 ahead / 146 behind | DELETE READY — docs-only follow-up to closed issue/merged PR #420; H-W2-to-W1-012 is implemented in merged PR #416; branch status text is stale; no open PR. |
+| `w2/closeout-qt-labeler-fill-review-20261226` | 0 ahead / 138 behind | DELETED — owner executed SHA-leased remote deletion on 2 Jan 2027; output `[deleted]` and `ls-remote` absence check succeeded. Exact deleted head `06de1b29eb96f6954032f8c7464e422ceda9a6c4`. |
+| `w2/d1-docs-status-20261225` | 1 ahead / 208 behind | DELETE READY — one stale documentation/status snapshot from 25 Dec; PR #348 is merged and current README/member control-plane records supersede it; no open PR. |
+| `w2/family-false-alert-bound-stress-20261227` | 17 ahead / 96 behind | DELETE READY — superseded by merged #502 and current main versions of the same source, tests and research note; main contains all prior symbols plus later stress-grid/sensitivity coverage; no open PR. |
+| `w2/review-w1-persisted-order-identity-20261225` | 2 ahead / 165 behind | DELETE READY — post-merge review is on main via PR #393; change record is byte-identical to main and main review has the later baseline; no open PR. |
+| `w2/three-way-qt-calibration-split-20261227` | 29 ahead / 100 behind | DELETE READY — superseded by merged #500; research note is byte-identical to main and current main helper/tests retain the same public symbols with later refinements; no open PR. |
 
-This audit records branch names and exact classifications, not authorization to delete a held branch. No branch has been deleted as part of this audit.
+This audit records exact classifications. The owner has already deleted the single fully redundant `w2/closeout-qt-labeler-fill-review-20261226` ref. Six additional refs are marked DELETE READY with exact-head leases to prevent deleting moved refs. The explicitly preserved #377 scratch branch and the two closed-unmerged retained branches are not deletion candidates.
 
 ## Scheduling rule
 
