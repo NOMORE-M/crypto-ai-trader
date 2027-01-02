@@ -255,7 +255,7 @@ def _scan_cell(
             triggered = score >= threshold
         elif policy == POLICY_PERSISTENCE:
             recent = eligible[-3:]
-            triggered = len(recent) >= 2 and sum(
+            triggered = len(recent) == 3 and sum(
                 item.score is not None and item.score >= threshold
                 for item in recent
             ) >= 2
@@ -546,8 +546,10 @@ def _policy_summary(
         "no_event_episode_count_total": no_event_episodes,
         "evaluated_no_event_episode_count": evaluated_no_event_episodes,
         "false_unique_physical_episode_count": len(false_episodes),
-        "false_unique_physical_episodes_per_complete_day": _decimal_rate(
-            len(false_episodes), complete_days
+        "false_unique_physical_episodes_per_complete_day": (
+            _decimal_rate(len(false_episodes), complete_days)
+            if not_evaluable_no_event_episodes == 0
+            else None
         ),
         "false_alert_point_rate_support_status": (
             "EVALUABLE" if not_evaluable_no_event_episodes == 0 else "NOT_EVALUABLE"
