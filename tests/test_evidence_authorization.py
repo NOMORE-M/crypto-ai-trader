@@ -247,7 +247,7 @@ def test_nonce_ledger_rejects_decreasing_trust_epoch() -> None:
         previous_sha256=first_hash,
     )
     with pytest.raises(auth.EvidenceAuthorizationError, match="trust epoch moved backwards"):
-        auth._parse_nonce_ledger(first + b"\\n" + second + b"\\n", trust_epoch=2)
+        auth._parse_nonce_ledger(first + b"\n" + second + b"\n", trust_epoch=2)
 
 
 def test_nonce_ledger_rejects_decreasing_claim_timestamp() -> None:
@@ -260,7 +260,7 @@ def test_nonce_ledger_rejects_decreasing_claim_timestamp() -> None:
         previous_sha256=first_hash,
     )
     with pytest.raises(auth.EvidenceAuthorizationError, match="claim timestamps moved backwards"):
-        auth._parse_nonce_ledger(first + b"\\n" + second + b"\\n", trust_epoch=1)
+        auth._parse_nonce_ledger(first + b"\n" + second + b"\n", trust_epoch=1)
 
 
 def test_nonce_ledger_rejects_future_claim_timestamp() -> None:
@@ -269,7 +269,7 @@ def test_nonce_ledger_rejects_future_claim_timestamp() -> None:
         str(uuid.uuid4()), epoch=1, claimed_at=future, previous_sha256=auth.ZERO_HASH,
     )
     with pytest.raises(auth.EvidenceAuthorizationError, match="timestamp is in the future"):
-        auth._parse_nonce_ledger(record + b"\\n", trust_epoch=1)
+        auth._parse_nonce_ledger(record + b"\n", trust_epoch=1)
 
 
 def test_valid_dsse_signatures_and_scope_create_one_durable_permit(
