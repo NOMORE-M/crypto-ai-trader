@@ -108,7 +108,7 @@ def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
 
 
 
-def test_two_consecutive_qualifying_bars_trigger_at_second_availability() -> None:
+def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() -> None:
     scenario = _scenario("persistent_evidence")
     episode = scenario.episodes[0]
     traces = tuple(
@@ -129,9 +129,21 @@ def test_two_consecutive_qualifying_bars_trigger_at_second_availability() -> Non
         policy=POLICY_PERSISTENCE,
     )
 
+    two_bar_traces = tuple(
+        replace(trace, bars=trace.bars[:2]) for trace in traces
+    )
+    incomplete = scan_episode(
+        episode.q_episode_id,
+        two_bar_traces,
+        threshold=SYNTHETIC_CROSSING_THRESHOLD,
+        policy=POLICY_PERSISTENCE,
+    )
+    assert incomplete.status is ScanStatus.NOT_EVALUABLE
+    assert incomplete.alert is None
+
     assert result.alert is not None
-    assert result.alert.bar_index == 1
-    assert result.alert.available_at == traces[0].bars[1].forecast_available_at
+    assert result.alert.bar_index == 2
+    assert result.alert.available_at == traces[0].bars[2].forecast_available_at
     assert result.status is ScanStatus.WARNING
     assert result.observed_cell_alert_count == 28
 
@@ -190,6 +202,8 @@ def test_missing_stale_and_gap_invalid_support_is_not_filled_with_zero() -> None
         assert summary["not_evaluable_episode_count"] == 1
         assert summary["false_unique_physical_episode_count"] == 0
         assert summary["evaluated_no_event_episode_count"] == 0
+        assert summary["false_unique_physical_episodes_per_complete_day"] is None
+        assert summary["false_alert_point_rate_support_status"] == "NOT_EVALUABLE"
     persistence_cells = report["cell_diagnostics"][POLICY_PERSISTENCE]
     assert all(cell["not_evaluable"] == 1 for cell in persistence_cells)
 
