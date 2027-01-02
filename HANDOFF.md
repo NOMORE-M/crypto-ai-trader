@@ -1,3 +1,34 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (SAFE-DEFAULTS-001 complete; no next worker release)
+
+This checkpoint supersedes the prior release-only checkpoint below. Refresh live refs before any further write.
+
+## Completed worker task — SAFE-DEFAULTS-001 / issue #531 / PR #532
+
+- Issue #531 CLOSED / COMPLETED. PR [#532](https://github.com/NOMORE-M/crypto-ai-trader/pull/532) squash-merged at `0f01b6727599f9e854af13ddc82d1f2dbf3b28c2`, pinned to exact tested candidate `6bf7222472a5e55971e586a524ad089a1bf73399`, based on exact main `512f071f33e6f0ece88c7d352438d20193156e57`.
+- Owner VMware run `20270102T111947Z-159246`: both exact refs had EXPECTED=ACTUAL SHA; environment preflight, Ruff, strict mypy, full pytest, shell syntax, runner regression, cleanup regression and publisher regression passed; zero stage failures; `ALL_STAGES=PASS`, `ALL_BRANCHES=PASS`, VM exit 0.
+- Report appended to `vm-results` at commit `1c3bcea99f27ab4a31cc22b468090dfa5610ab28`, W1 file only.
+- GitHub Actions `53287972048` passed on the candidate (Python 3.11/3.12 Ruff, strict mypy, 1,398 pytest passed / 1 skipped each, change-history gate). Post-merge Actions `53290602195` succeeded on main.
+- Delivered: training dataclass default false; missing `APP_MODEL_TRAINING_ENABLED` and `APP_HISTORY_BOOTSTRAP_ENABLED` resolve false; `.env.example`, dashboard setting catalogue and README guidance show both disabled; regression coverage includes explicit-true override preservation and unchanged paper order notional `Decimal("50")`.
+- Explicit override semantics remain unchanged; this task did not introduce a hard-block on an explicit `true` value. Paper LONG Spot sizing/behavior unchanged.
+- Worker-1 state records SAFE-DEFAULTS-001 DONE, no active or queued work, status STANDBY. PR #532 merged; task branch auto-deleted.
+- Current live main: `ff1c6d395d06c8e32e423064dab711dc63deea3a`. Live open-PR inventory: zero.
+
+## Next programme gate — no worker task released
+
+The research backlog does not currently justify another implementation assignment:
+
+- #94 remains OPEN / NOT ACCEPTED; current disposition Stage A HOLD / NOT STARTED, Stage B BLOCKED / NOT RE-SCOPED. No quote capture, application start/restart, backfill, training or owner-data diagnostics.
+- #347 is CLOSED as a source-research deliverable but admits zero exact historical ordinary-crypto Q_t rows. GRAM/USDT and pre-merge AERO/USDT remain conditional source-review candidates, not an admitted cohort.
+- #376 remains TOWNS governance HOLD until owner approves trust root/issuer, key rotation/revocation, authoritative attestation location and atomic one-shot nonce authority.
+- #454 synthetic comparison selected no detector/policy winner. #486 empirical incremental value remains NOT_EVALUABLE.
+- Therefore real-market recall, early-warning lift, EQ, false-alert performance, calibration and after-cost profitability remain NOT_EVALUABLE. Do not create further synthetic algorithm work or production integration as a substitute for missing eligible data.
+
+**Research-lead recommendation:** keep Worker-1 STANDBY. The next critical path is an owner-governed decision on whether to authorize a new narrowly bounded exact-Q_t cohort-admission/source-evidence effort. Only after the Q_t feature, timeframe, horizon, cohort and label contract is frozen should #94 be re-scoped for its required point-in-time quote evidence. If that gate does not change, retain the synthetic-only posture.
+
+Mission-board completion/next-gate record: [#334 comment 8306007124](https://github.com/NOMORE-M/crypto-ai-trader/issues/334#issuecomment-8306007124).
+
+---
+
 # CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (SAFE-DEFAULTS-001 released)
 
 This checkpoint supersedes older opening status notes below. Refresh live refs before further action.
