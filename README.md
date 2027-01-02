@@ -88,22 +88,26 @@ This resolves the member from the current Git branch and displays its current ro
 - [Backtest API contract](docs/contracts/backtest_api.md)
 - [Change history](docs/CHANGE_HISTORY.md)
 - [Current handover](docs/NEXT_SESSION_HANDOVER.md)
-- [Worker 1 coordination](docs/coordination/W1.md)
-- [Worker 2 coordination](docs/coordination/W2.md)
+- [Shared team roster and policy](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team)
+- [Cross-member dependency register](https://github.com/NOMORE-M/crypto-ai-trader/blob/ai/team/QUEUE.md)
+- [Sole implementation worker state and handoff](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1)
 - [Corporate-action catalogue contract](docs/CORPORATE_ACTION_CATALOGUE.md)
 - [Local paper-soak runbook](docs/LOCAL_PAPER_SOAK_RUNBOOK.md)
 - [Archived task-board history](docs/archive/COORDINATION-20261225.md)
 - [Archived handover history](docs/archive/NEXT_SESSION_HANDOVER-20261225.md)
 
-## Programme status — project-wide quality repair
+## Programme status — current delivery and gates
 
 <!-- PROGRAMME-STATUS -->
-- **Worker model:** `worker-1` is the sole implementation worker. Former W1/W2 task branches resolve to this worker; only one implementation task, branch and worktree is active at a time.
-- **Active task:** LABEL-335 / PR #335 / issue #335 — behavior-preserving extraction of historical outcome labelling into `learning_labels.py`, retaining legacy imports and persisted-record compatibility. Continue on the existing task branch; see the active checkpoint in [docs/coordination/W2.md](docs/coordination/W2.md).
-- **Queued/deferred work:** No successor implementation task is queued behind LABEL-335. LONGONLY-359 / PR #359 is DONE / MERGED; continue only the active LABEL-335 assignment. The three-directory documentation/reorganisation milestone remains post-queue only.
-- **PR status:** OPEN or reopened is not merge approval. Preserve existing branch history and follow the live GitHub state and canonical ai/team queue.
-- **Quality acceptance:** repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions must all pass on final main. VMware is authoritative; hosted CI is supplemental. During staged repair, no new/unexplained failures are allowed and a final fully-green main is mandatory.
-- **Evidence limit:** #347 has zero admitted exact historical ordinary-crypto Q_t rows. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE. Synthetic tests do not establish market improvement.
-- **Safety:** paper only; live trading and training disabled; #94 OPEN / NOT ACCEPTED; Stage A HOLD; Stage B BLOCKED; TOWNS locked.
-- **Canonical sources:** [AGENTS.md](AGENTS.md) for permanent rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for role/queue; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for its current task and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for validation reports.
+- **Worker model:** `worker-1` is the sole implementation worker. Legacy `w1/*` and `w2/*` branches map to that identity; there is one task, branch and worktree at a time. Former `worker-2` is retired.
+- **Active implementation:** none. Worker-1 and the research lead are STANDBY; the worker's member queue contains no active or queued assignment.
+- **Latest completed deliverable:** SEQALERT-454-SYNTHETIC / PR #527 is merged. Its deterministic synthetic comparison passed exact-head owner VMware validation (1,266 passed / 1 skipped); it selected no detector-policy winner or production threshold and makes no market-performance claim.
+- **PR and branch hygiene:** no open PRs in the latest live inventory. Seven redundant/superseded task refs were removed; 10 remote refs remain, including seven permanent refs and three explicitly preserved historical refs. See the Git-native branch audit in `ai/team:QUEUE.md`.
+- **Research follow-ups:** #454's synthetic slice is complete; empirical follow-up requires separate authorisation. #486's synthetic formula contract is delivered; empirical incremental value remains NOT_EVALUABLE. Neither is an active worker assignment.
+- **Data and governance gates:** #347 admits zero historical exact ordinary-crypto Q_t rows. #94 is OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED). #376's code hard-lock and offline regressions are complete, but the runner remains hard-locked pending owner-approved trust root/issuer, rotation/revocation, authoritative attestation location and durable one-shot nonce authority.
+- **Repository structure:** the shared AI control plane is the task/role source of truth. The larger `src/crypto_trader/`, `tests/` and `scripts/` reorganisation remains a separate milestone requiring explicit approval and behavior-preserving validation.
+- **Quality acceptance:** the latest accepted candidate passed repository Ruff, strict mypy, full pytest and fail-closed shell regression. A prior exact-head result is not a substitute for validation of a future changed head.
+- **Evidence limit:** synthetic results establish test/evaluator correctness only. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE.
+- **Safety:** paper only; `APP_MODEL_TRAINING_ENABLED=false`; `LIVE_TRADING_ENABLED=false`; private credentials blank; TOWNS real-data runner hard-locked.
+- **Canonical sources:** [AGENTS.md](AGENTS.md) for mission, engineering and safety rules; [ai/team](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) for shared roster/policy; [worker-1 identity state](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) for the sole worker's assignment and handoff; [vm-results](https://github.com/NOMORE-M/crypto-ai-trader/tree/vm-results) for append-only validation evidence.
 <!-- /PROGRAMME-STATUS -->
