@@ -103,7 +103,7 @@ the digest has been recorded independently, run:
 
 ```bash
 sha256sum /path/to/frozen-pilot-manifest.json
-python scripts/quote_pilot_report.py \\
+python scripts/research/quote_pilot_report.py \\
   --data-dir /path/to/data \\
   --manifest /path/to/frozen-pilot-manifest.json \\
   --manifest-sha256 <externally-recorded-64-character-digest>
@@ -136,8 +136,8 @@ failure, retry or omission events. Therefore missing slots cannot be assigned
 a cause. The report labels attempt/failure observability `UNOBSERVABLE`;
 it must not be read as proof that a collection attempt failed or never ran.
 
-The synthetic tests are in `scripts/test_quote_pilot_report.py` and are
-included by `scripts/run_tests.sh`. Synthetic passing tests establish report
+The synthetic tests are in `tests/scripts/test_quote_pilot_report.py` and are
+included by `scripts/validation/run_tests.sh`. Synthetic passing tests establish report
 logic only. They do not create a live manifest, start Stage A, validate
 production capture, establish market-data quality or establish any trading
 performance.
