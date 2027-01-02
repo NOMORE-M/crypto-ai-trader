@@ -20,7 +20,6 @@ from scripts.seq_alert_persistence_synthetic import (
 )
 
 
-
 def _scenario(scenario_id: str) -> SyntheticScenario:
     return next(
         scenario
@@ -29,13 +28,11 @@ def _scenario(scenario_id: str) -> SyntheticScenario:
     )
 
 
-
 def test_frozen_family_has_exactly_twenty_eight_distinct_views() -> None:
     assert len(H_TAU_CELLS) == 28
     assert len(set(H_TAU_CELLS)) == 28
     assert H_TAU_CELLS[0].label() == "15m/primary_min_h3_15m"
     assert H_TAU_CELLS[-1].label() == "24h/fixed_30m"
-
 
 
 def test_isolated_spike_is_rejected_by_two_of_three() -> None:
@@ -47,7 +44,6 @@ def test_isolated_spike_is_rejected_by_two_of_three() -> None:
     assert persistence["false_unique_physical_episode_count"] == 0
     assert persistence["complete_eligible_utc_day_denominator"] == 30
     assert persistence["budget_disposition"] == "NOT_EVALUABLE_SYNTHETIC_ONLY"
-
 
 
 def test_alternating_high_low_noise_can_still_trigger_two_of_three() -> None:
@@ -78,7 +74,6 @@ def test_alternating_high_low_noise_can_still_trigger_two_of_three() -> None:
     )
 
 
-
 def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
     scenario = _scenario("persistent_evidence")
     episode = scenario.episodes[0]
@@ -104,8 +99,6 @@ def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
         == episode.cells[0].bars[2].forecast_available_at
     )
     assert persistence.alert.available_at > reference.alert.available_at
-
-
 
 
 def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() -> None:
@@ -149,7 +142,6 @@ def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() ->
     assert result.observed_cell_alert_count == 28
 
 
-
 def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
     scenario = _scenario("alternating_noise")
     episode = scenario.episodes[0]
@@ -169,7 +161,6 @@ def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
     )
 
 
-
 def test_single_bar_surge_is_counted_as_a_persistence_miss() -> None:
     report = run_scenario(_scenario("genuine_one_bar_surge"))
     single = report["policies"][POLICY_SINGLE]
@@ -180,7 +171,6 @@ def test_single_bar_surge_is_counted_as_a_persistence_miss() -> None:
     assert persistence["early_warning_episode_count"] == 0
     assert persistence["missed_early_event_episode_count"] == 1
     assert persistence["missed_genuine_one_bar_early_events"] == 1
-
 
 
 def test_delayed_forecast_uses_actual_availability_and_counts_late_alert() -> None:
@@ -195,7 +185,6 @@ def test_delayed_forecast_uses_actual_availability_and_counts_late_alert() -> No
     assert report["comparison"]["persistence_minus_reference_delay_bars_p50"] == 1
 
 
-
 def test_missing_stale_and_gap_invalid_support_is_not_filled_with_zero() -> None:
     report = run_scenario(_scenario("missing_stale_gap_invalid_support"))
     for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
@@ -207,7 +196,6 @@ def test_missing_stale_and_gap_invalid_support_is_not_filled_with_zero() -> None
         assert summary["false_alert_point_rate_support_status"] == "NOT_EVALUABLE"
     persistence_cells = report["cell_diagnostics"][POLICY_PERSISTENCE]
     assert all(cell["not_evaluable"] == 1 for cell in persistence_cells)
-
 
 
 def test_missing_enabled_cell_makes_family_comparison_not_evaluable() -> None:
@@ -225,7 +213,6 @@ def test_missing_enabled_cell_makes_family_comparison_not_evaluable() -> None:
     assert result.alert is not None
 
 
-
 def test_censored_episode_is_not_fabricated_as_false_or_early() -> None:
     report = run_scenario(_scenario("censored_episode"))
     for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
@@ -234,9 +221,6 @@ def test_censored_episode_is_not_fabricated_as_false_or_early() -> None:
         assert summary["early_event_episode_count_total"] == 0
         assert summary["false_unique_physical_episode_count"] == 0
         assert summary["evaluated_episode_count"] == 0
-
-
-
 
 
 def test_post_censor_high_scores_cannot_trigger_either_policy() -> None:
@@ -270,7 +254,6 @@ def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     assert persistence["duplicate_cell_alerts_suppressed"] == 54
 
 
-
 def test_dense_common_shock_counts_physical_episodes_not_twenty_eight_cells() -> None:
     report = run_scenario(_scenario("dense_common_shock"))
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -286,7 +269,6 @@ def test_dense_common_shock_counts_physical_episodes_not_twenty_eight_cells() ->
     )
 
 
-
 def test_clustered_no_event_days_keep_complete_day_denominator() -> None:
     report = run_scenario(_scenario("clustered_no_event_days"))
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -297,7 +279,6 @@ def test_clustered_no_event_days_keep_complete_day_denominator() -> None:
     assert persistence["budget_disposition"] == "NOT_EVALUABLE_SYNTHETIC_ONLY"
 
 
-
 def test_sparse_events_preserve_full_day_denominator_and_event_recall() -> None:
     report = run_scenario(_scenario("sparse_one_few_symbol_events"))
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -306,8 +287,6 @@ def test_sparse_events_preserve_full_day_denominator_and_event_recall() -> None:
     assert persistence["evaluated_early_event_episode_count"] == 3
     assert persistence["early_warning_episode_count"] == 3
     assert persistence["event_recall"] == "1.000000"
-
-
 
 
 def test_missing_early_episode_keeps_full_denominator_but_recall_not_evaluable(
@@ -333,7 +312,6 @@ def test_missing_early_episode_keeps_full_denominator_but_recall_not_evaluable(
     assert summary["event_recall"] is None
 
 
-
 def test_complete_report_is_byte_identical_for_same_fixed_seed() -> None:
     first = render_report()
     second = render_report()
@@ -343,7 +321,6 @@ def test_complete_report_is_byte_identical_for_same_fixed_seed() -> None:
     assert '"cusum_or_e_process": "EXCLUDED"' in first
     assert '"h_tau_cell_count": 28' in first
     assert '"budget_disposition": "NOT_EVALUABLE_SYNTHETIC_ONLY"' in first
-
 
 
 def test_episode_outcome_is_metadata_not_an_input_to_the_scanner() -> None:
