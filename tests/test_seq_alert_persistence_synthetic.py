@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from decimal import Decimal
 
 from scripts.seq_alert_persistence_synthetic import (
     H_TAU_CELLS,
