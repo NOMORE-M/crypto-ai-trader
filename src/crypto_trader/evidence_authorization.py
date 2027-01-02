@@ -120,8 +120,8 @@ def _parse_utc(value: object, field_name: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise EvidenceAuthorizationError(f"{field_name} is invalid.") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise EvidenceAuthorizationError(f"{field_name} must include a UTC offset.")
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise EvidenceAuthorizationError(f"{field_name} must be explicitly UTC.")
     return parsed.astimezone(UTC)
 
 
