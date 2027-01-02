@@ -203,15 +203,7 @@ for branch in "$@"; do
         continue
     fi
 
-    if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
-        branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
-        echo "RUNNER_OVERRIDE=main uses the candidate fail-closed runner."
-    elif [[ "$branch" != "main" && -n "${VM_BRANCH_RUNNER_OVERRIDE:-}" ]]; then
-        branch_runner="$VM_BRANCH_RUNNER_OVERRIDE"
-        echo "RUNNER_OVERRIDE=branch uses the candidate fail-closed runner for $branch."
-    else
-        branch_runner="$worktree_path/scripts/validation/run_tests.sh"
-    fi
+    branch_runner="$worktree_path/scripts/validation/run_tests.sh"
     if [[ ! -f "$branch_runner" ]]; then
         echo "FAIL: branch $branch has no usable scripts/validation/run_tests.sh at $actual_head."
         failed=1
