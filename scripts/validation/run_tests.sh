@@ -129,6 +129,15 @@ else
         record_stage "SHELL_RUNNER_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
         record_stage "SHELL_CLEANUP_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
         record_stage "SHELL_PUBLISHER_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
+    elif [[ "$SHELL_TEST_DIR" == "scripts" ]]; then
+        # The pre-migration main ref still carries a legacy publisher harness
+        # whose final documentation assertion pins a retired owner wrapper
+        # and an obsolete runbook heading. It is not a valid baseline check
+        # for this migration. The migrated candidate runs the replacement
+        # publisher harness in full under tests/shell/.
+        run_stage "SHELL_RUNNER_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_run_tests_fail_closed.sh"
+        run_stage "SHELL_CLEANUP_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_cleanup_branches.sh"
+        record_stage "SHELL_PUBLISHER_REGRESSION" "SKIP" "legacy_harness_pins_retired_owner_wrapper_and_obsolete_runbook_heading; migrated_candidate_runs_replacement_publisher_harness"
     else
         run_stage "SHELL_RUNNER_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_run_tests_fail_closed.sh"
         run_stage "SHELL_CLEANUP_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_cleanup_branches.sh"
