@@ -4,8 +4,8 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BRANCH_HELPERS = REPO_ROOT / "scripts" / "vm_test_git_helpers.sh"
-VM_TEST_SCRIPT = REPO_ROOT / "scripts" / "vm_test.sh"
+BRANCH_HELPERS = REPO_ROOT / "scripts" / "validation" / "vm_test_git_helpers.sh"
+VM_TEST_SCRIPT = REPO_ROOT / "scripts" / "validation" / "vm_test.sh"
 
 
 def _validate_branch(branch: str, *, no_merge: bool) -> subprocess.CompletedProcess[str]:
