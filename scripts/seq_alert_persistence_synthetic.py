@@ -150,7 +150,10 @@ class EpisodeTrace:
         if self.outcome is EpisodeOutcome.EARLY_EVENT:
             if self.target_touch_lower_bound_at is None:
                 raise ValueError("early_event_requires_target_touch_lower_bound")
-            _require_utc(self.target_touch_lower_bound_at, "target_touch_lower_bound_at")
+            _require_utc(
+                self.target_touch_lower_bound_at,
+                "target_touch_lower_bound_at",
+            )
         elif self.target_touch_lower_bound_at is not None:
             raise ValueError("non_early_outcome_cannot_supply_target_lower_bound")
         keys = [trace.cell for trace in self.cells]
@@ -169,7 +172,10 @@ class SyntheticScenario:
             raise ValueError("scenario_id_required")
         if not self.complete_eligible_utc_days:
             raise ValueError("complete_day_manifest_required")
-        if tuple(sorted(set(self.complete_eligible_utc_days))) != self.complete_eligible_utc_days:
+        if (
+            tuple(sorted(set(self.complete_eligible_utc_days)))
+            != self.complete_eligible_utc_days
+        ):
             raise ValueError("complete_day_manifest_must_be_unique_and_sorted")
         complete_days = set(self.complete_eligible_utc_days)
         episode_ids: set[str] = set()
@@ -317,6 +323,10 @@ def scan_episode(
     if policy not in (POLICY_SINGLE, POLICY_PERSISTENCE):
         raise ValueError(f"unknown_policy:{policy}")
     traces = {trace.cell: trace for trace in cell_traces}
+    if len(traces) != len(cell_traces):
+        raise ValueError("duplicate_h_tau_cell_trace")
+    if any(cell not in _CELL_PRIORITY for cell in traces):
+        raise ValueError("cell_trace_outside_frozen_family")
     results: list[tuple[CellKey, CellScan]] = []
     for cell in H_TAU_CELLS:
         result = _scan_cell(
@@ -354,7 +364,11 @@ def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     if not values:
         return None
     ordered = sorted(values)
-    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding=ROUND_CEILING))
+    rank = int(
+        (Decimal(len(ordered)) * percentile).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    )
     return ordered[max(0, rank - 1)]
 
 
@@ -399,7 +413,9 @@ def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
                     item.unavailable_bar_count for item in matching
                 ),
                 "warning": sum(item.status is ScanStatus.WARNING for item in matching),
-                "no_warning": sum(item.status is ScanStatus.NO_WARNING for item in matching),
+                "no_warning": sum(
+                    item.status is ScanStatus.NO_WARNING for item in matching
+                ),
                 "not_evaluable": sum(
                     item.status is ScanStatus.NOT_EVALUABLE for item in matching
                 ),
@@ -520,8 +536,12 @@ def _policy_summary(
         ),
         "false_alert_budget_per_complete_day": format(FALSE_EPISODE_BUDGET, "f"),
         "budget_disposition": "NOT_EVALUABLE_SYNTHETIC_ONLY",
-        "observed_family_alert_episode_count_including_censored_or_unknown": observed_family_alerts,
-        "observed_alerts_in_not_evaluable_episode_count": observed_alerts_in_not_evaluable,
+        "observed_family_alert_episode_count_including_censored_or_unknown": (
+            observed_family_alerts
+        ),
+        "observed_alerts_in_not_evaluable_episode_count": (
+            observed_alerts_in_not_evaluable
+        ),
         "duplicate_cell_alerts_suppressed": duplicate_alerts_suppressed,
         "conservative_lead_minutes_p50": _nearest_rank_decimal(
             lead_minutes, Decimal("0.50")
@@ -565,9 +585,28 @@ def _paired_comparison(
                 )
             )
         if episode.outcome is EpisodeOutcome.EARLY_EVENT:
+            primary = next(
+                (
+                    trace
+                    for trace in episode.cells
+                    if trace.cell == H_TAU_CELLS[0]
+                ),
+                None,
+            )
+            qualifying_bars = (
+                sum(
+                    bar.status is BarStatus.ELIGIBLE
+                    and bar.score is not None
+                    and bar.score >= SYNTHETIC_CROSSING_THRESHOLD
+                    for bar in primary.bars
+                )
+                if primary is not None
+                else 0
+            )
             lower = episode.target_touch_lower_bound_at
             if (
-                lower is not None
+                qualifying_bars == 1
+                and lower is not None
                 and single.alert is not None
                 and single.alert.available_at < lower
                 and (
@@ -874,9 +913,14 @@ def render_report(seed: int = SEED) -> str:
         "seed": seed,
         "configuration": {
             "crossing_threshold": format(SYNTHETIC_CROSSING_THRESHOLD, "f"),
-            "crossing_threshold_role": "fixed synthetic fixture only; not a production or selected operating threshold",
+            "crossing_threshold_role": (
+                "fixed synthetic fixture only; not a production or selected operating threshold"
+            ),
             "false_episode_budget_per_complete_day": format(FALSE_EPISODE_BUDGET, "f"),
-            "budget_interpretation": "report point numerator and full denominator; statistical budget status remains NOT_EVALUABLE",
+            "budget_interpretation": (
+                "report point numerator and full denominator; "
+                "statistical budget status remains NOT_EVALUABLE"
+            ),
             "bar_interval_minutes": BAR_INTERVAL // timedelta(minutes=1),
             "two_of_three_window": 3,
             "policy_count": 2,
