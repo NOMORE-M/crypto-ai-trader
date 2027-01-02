@@ -9,15 +9,6 @@ This file is **not** a member task queue. It contains only cross-member dependen
 - `ai/team:TEAM.md`, `TEAM.json` and `POLICY.md` contain shared roster, role relationships and collaboration rules.
 - This register records only dependencies that cross roles/members or change shared programme ordering. Never copy worker-1's task list here.
 
-## Current cross-member state — 2 January 2027
-
-| Role | Source of truth | Current state |
-|---|---|---|
-| Owner | `ai/member/owner:STATE.json` | Available for product, risk and governance decisions. |
-| Research lead | `ai/member/research-lead:STATE.json` | STANDBY; AI-TEAM-008 complete. |
-| Sole implementation worker | `ai/member/worker-1:STATE.json` | STANDBY; no active or queued task. |
-| Reviewer | `ai/member/reviewer:STATE.json` | Optional, read-only; STANDBY. |
-
 No open PRs were returned by the live repository-wide PR inventory on 2 January 2027. Refresh before acting; this line is an audit snapshot, not a continuing assertion.
 
 ## Shared gates
