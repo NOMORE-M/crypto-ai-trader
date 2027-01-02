@@ -47,16 +47,17 @@ Branch cleanup is never run automatically by the VMware validation command.
 
 ## Research utilities
 
-- Research-only helper modules: `buy_pressure_response_diagnostic.py` and
-  `qt_actionability_scorecard.py` are imported by the scorecard test suite;
-  they are not standalone CLIs.
+- Research-only library modules: `crypto_trader.research.buy_pressure_response_diagnostic`
+  and `crypto_trader.research.qt_actionability_scorecard` are imported by the
+  scorecard test suite; they are not standalone CLIs.
 - Read-only quote coverage report:
   `python scripts/research/quote_pilot_report.py --help`.
 - Synthetic persistence comparison:
   `python scripts/research/seq_alert_persistence_synthetic.py --help`.
 - Synthetic false-alert-bound stress:
   `python scripts/research/false_alert_bound_stress.py --help`; the reusable
-  research/statistics module remains `src/crypto_trader/false_alert_bound_stress.py`.
+  research/statistics module is `src/crypto_trader/research/false_alert_bound_stress.py`;
+  the old root import remains as a compatibility re-export.
 
 These tools are not production inference modules and do not independently
 authorise owner data, market capture, training, calibration, evaluation,
