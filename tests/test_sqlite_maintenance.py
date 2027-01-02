@@ -1,7 +1,9 @@
 """Tests for the offline SQLite maintenance and backup utility."""
 
+import importlib.util
 import json
 import sqlite3
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,14 +15,34 @@ from crypto_trader.sqlite_maintenance import (
     _REQUIRED_TABLES,
     DATABASE_FILES,
     SQLiteMaintenanceError,
-    _build_parser,
     audit_market_query_plans,
     audit_sqlite_schema,
     backup_stores,
-    main,
     market_data_coverage,
     verify_stores,
 )
+
+
+
+def _load_sqlite_maintenance_cli():
+    cli_path = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "maintenance"
+        / "sqlite_maintenance.py"
+    )
+    spec = importlib.util.spec_from_file_location("_sqlite_maintenance_cli", cli_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load SQLite maintenance CLI from {cli_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_sqlite_cli = _load_sqlite_maintenance_cli()
+_build_parser = _sqlite_cli._build_parser
+main = _sqlite_cli.main
 
 
 def _create_store_set(directory: Path) -> None:
