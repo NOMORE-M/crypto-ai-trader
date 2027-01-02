@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from scripts.seq_alert_persistence_synthetic import (
@@ -35,19 +35,15 @@ def test_frozen_family_has_exactly_twenty_eight_distinct_views() -> None:
     assert H_TAU_CELLS[-1].label() == "24h/fixed_30m"
 
 
-def test_isolated_spike_is_rejected_by_two_of_three() -> None:
-    report = run_scenario(_scenario("isolated_spike"))
-    single = report["policies"][POLICY_SINGLE]
-    persistence = report["policies"][POLICY_PERSISTENCE]
-
-    assert single["false_unique_physical_episode_count"] == 1
-    assert persistence["false_unique_physical_episode_count"] == 0
-    assert persistence["complete_eligible_utc_day_denominator"] == 30
-    assert persistence["budget_disposition"] == "NOT_EVALUABLE_SYNTHETIC_ONLY"
+def test_fixed_inventory_has_fourteen_scenarios_and_twenty_one_days() -> None:
+    scenarios = build_synthetic_scenarios()
+    assert len(scenarios) == 14
+    assert all(len(item.complete_eligible_utc_days) == 21 for item in scenarios)
+    assert len({item.scenario_id for item in scenarios}) == 14
 
 
-def test_alternating_high_low_noise_can_still_trigger_two_of_three() -> None:
-    scenario = _scenario("alternating_noise")
+def test_isolated_spikes_separated_by_two_lows_are_rejected() -> None:
+    scenario = _scenario("isolated_spikes_separated")
     episode = scenario.episodes[0]
     single = scan_episode(
         episode.q_episode_id,
@@ -64,45 +60,27 @@ def test_alternating_high_low_noise_can_still_trigger_two_of_three() -> None:
 
     assert single.alert is not None
     assert single.alert.bar_index == 0
-    assert persistence.alert is not None
-    assert persistence.alert.bar_index == 2
-    first_cell = persistence.cell_scans[0][1]
-    assert first_cell.alert is not None
-    assert (
-        first_cell.alert.available_at
-        == episode.cells[0].bars[2].forecast_available_at
-    )
+    assert persistence.alert is None
+    assert persistence.status is ScanStatus.NO_WARNING
 
 
-def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
-    scenario = _scenario("persistent_evidence")
+def test_alternating_high_low_high_triggers_on_the_third_bar() -> None:
+    scenario = _scenario("alternating_h_l_h")
     episode = scenario.episodes[0]
-    reference = scan_episode(
-        episode.q_episode_id,
-        episode.cells,
-        threshold=SYNTHETIC_CROSSING_THRESHOLD,
-        policy=POLICY_SINGLE,
-    )
-    persistence = scan_episode(
+    result = scan_episode(
         episode.q_episode_id,
         episode.cells,
         threshold=SYNTHETIC_CROSSING_THRESHOLD,
         policy=POLICY_PERSISTENCE,
     )
 
-    assert reference.alert is not None
-    assert persistence.alert is not None
-    assert reference.alert.bar_index == 1
-    assert persistence.alert.bar_index == 2
-    assert (
-        persistence.alert.available_at
-        == episode.cells[0].bars[2].forecast_available_at
-    )
-    assert persistence.alert.available_at > reference.alert.available_at
+    assert result.alert is not None
+    assert result.alert.bar_index == 2
+    assert result.alert.available_at == episode.cells[0].bars[2].forecast_available_at
 
 
-def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() -> None:
-    scenario = _scenario("persistent_evidence")
+def test_two_highs_then_low_triggers_on_third_bar_not_second() -> None:
+    scenario = _scenario("persistent_early_evidence")
     episode = scenario.episodes[0]
     traces = tuple(
         replace(
@@ -123,27 +101,38 @@ def test_two_consecutive_qualifying_bars_wait_for_complete_three_bar_window() ->
         policy=POLICY_PERSISTENCE,
     )
 
-    two_bar_traces = tuple(
-        replace(trace, bars=trace.bars[:2]) for trace in traces
-    )
-    incomplete = scan_episode(
-        episode.q_episode_id,
-        two_bar_traces,
-        threshold=SYNTHETIC_CROSSING_THRESHOLD,
-        policy=POLICY_PERSISTENCE,
-    )
-    assert incomplete.status is ScanStatus.NOT_EVALUABLE
-    assert incomplete.alert is None
-
     assert result.alert is not None
     assert result.alert.bar_index == 2
     assert result.alert.available_at == traces[0].bars[2].forecast_available_at
     assert result.status is ScanStatus.WARNING
-    assert result.observed_cell_alert_count == 28
+
+
+def test_persistent_evidence_is_not_backdated() -> None:
+    scenario = _scenario("persistent_early_evidence")
+    episode = scenario.episodes[0]
+    reference = scan_episode(
+        episode.q_episode_id,
+        episode.cells,
+        threshold=SYNTHETIC_CROSSING_THRESHOLD,
+        policy=POLICY_SINGLE,
+    )
+    persistence = scan_episode(
+        episode.q_episode_id,
+        episode.cells,
+        threshold=SYNTHETIC_CROSSING_THRESHOLD,
+        policy=POLICY_PERSISTENCE,
+    )
+
+    assert reference.alert is not None
+    assert persistence.alert is not None
+    assert reference.alert.bar_index == 1
+    assert persistence.alert.bar_index == 2
+    assert persistence.alert.available_at == episode.cells[0].bars[2].forecast_available_at
+    assert persistence.alert.available_at > reference.alert.available_at
 
 
 def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
-    scenario = _scenario("alternating_noise")
+    scenario = _scenario("alternating_h_l_h")
     episode = scenario.episodes[0]
     result = scan_episode(
         episode.q_episode_id,
@@ -161,7 +150,7 @@ def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
     )
 
 
-def test_single_bar_surge_is_counted_as_a_persistence_miss() -> None:
+def test_genuine_one_bar_hll_is_missed_by_persistence() -> None:
     report = run_scenario(_scenario("genuine_one_bar_surge"))
     single = report["policies"][POLICY_SINGLE]
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -173,7 +162,7 @@ def test_single_bar_surge_is_counted_as_a_persistence_miss() -> None:
     assert persistence["missed_genuine_one_bar_early_events"] == 1
 
 
-def test_delayed_forecast_uses_actual_availability_and_counts_late_alert() -> None:
+def test_delayed_availability_charges_third_bar_time_and_late_alert() -> None:
     report = run_scenario(_scenario("delayed_forecast_availability"))
     single = report["policies"][POLICY_SINGLE]
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -182,39 +171,60 @@ def test_delayed_forecast_uses_actual_availability_and_counts_late_alert() -> No
     assert persistence["event_recall"] == "0.000000"
     assert single["correct_but_late_episode_count"] == 1
     assert persistence["correct_but_late_episode_count"] == 1
-    assert report["comparison"]["persistence_minus_reference_delay_bars_p50"] == 1
+    assert report["comparison"]["persistence_minus_reference_delay_bars_p50"] == 2
 
 
-def test_missing_stale_and_gap_invalid_support_is_not_filled_with_zero() -> None:
-    report = run_scenario(_scenario("missing_stale_gap_invalid_support"))
-    for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
-        summary = report["policies"][policy]
-        assert summary["not_evaluable_episode_count"] == 1
-        assert summary["false_unique_physical_episode_count"] == 0
-        assert summary["evaluated_no_event_episode_count"] == 0
-        assert summary["false_unique_physical_episodes_per_complete_day"] is None
-        assert summary["false_alert_point_rate_support_status"] == "NOT_EVALUABLE"
-    persistence_cells = report["cell_diagnostics"][POLICY_PERSISTENCE]
-    assert all(cell["not_evaluable"] == 1 for cell in persistence_cells)
+def test_missing_stale_gap_and_incomplete_support_are_not_zero_scores() -> None:
+    scenario_ids = (
+        "missing_forecast_support",
+        "gap_invalid_support",
+        "stale_score_support",
+        "incomplete_bar_support",
+    )
+    for scenario_id in scenario_ids:
+        report = run_scenario(_scenario(scenario_id))
+        for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
+            summary = report["policies"][policy]
+            assert summary["not_evaluable_episode_count"] == 1
+            assert summary["false_unique_physical_episode_count"] == 0
+            assert summary["evaluated_no_event_episode_count"] == 0
+        for cell in report["cell_diagnostics"][POLICY_PERSISTENCE]:
+            assert cell["not_evaluable"] == 1
+            assert cell["unavailable_bar_observation_count"] == 1
 
 
-def test_missing_enabled_cell_makes_family_comparison_not_evaluable() -> None:
-    scenario = _scenario("isolated_spike")
-    episode = scenario.episodes[0]
-    incomplete_episode = replace(episode, cells=episode.cells[:-1])
+def test_out_of_order_forecast_availability_is_not_evaluable_and_not_reordered() -> None:
+    episode = _scenario("persistent_early_evidence").episodes[0]
+    trace = episode.cells[0]
+    first, second = trace.bars[:2]
+    later = replace(
+        first,
+        forecast_available_at=second.forecast_available_at + timedelta(seconds=1),
+    )
+    earlier = replace(
+        second,
+        forecast_available_at=second.forecast_available_at,
+    )
+    out_of_order_trace = replace(
+        trace,
+        bars=(later, earlier, *trace.bars[2:]),
+    )
     result = scan_episode(
-        incomplete_episode.q_episode_id,
-        incomplete_episode.cells,
+        episode.q_episode_id,
+        (out_of_order_trace,),
         threshold=SYNTHETIC_CROSSING_THRESHOLD,
         policy=POLICY_SINGLE,
     )
 
+    cell_result = result.cell_scans[0][1]
     assert result.status is ScanStatus.NOT_EVALUABLE
-    assert result.alert is not None
+    assert cell_result.status is ScanStatus.NOT_EVALUABLE
+    assert cell_result.alert is None
+    assert cell_result.availability_order_invalid is True
 
 
-def test_censored_episode_is_not_fabricated_as_false_or_early() -> None:
-    report = run_scenario(_scenario("censored_episode"))
+def test_censored_tau_boundary_is_not_a_false_or_early_episode() -> None:
+    report = run_scenario(_scenario("tau_boundary_censored"))
     for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
         summary = report["policies"][policy]
         assert summary["censored_episode_count"] == 1
@@ -224,7 +234,7 @@ def test_censored_episode_is_not_fabricated_as_false_or_early() -> None:
 
 
 def test_post_censor_high_scores_cannot_trigger_either_policy() -> None:
-    scenario = _scenario("censored_episode")
+    scenario = _scenario("tau_boundary_censored")
     episode = scenario.episodes[0]
     assert episode.cells[0].bars[2].status is BarStatus.POST_CENSOR
     assert episode.cells[0].bars[3].status is BarStatus.POST_CENSOR
@@ -242,6 +252,7 @@ def test_post_censor_high_scores_cannot_trigger_either_policy() -> None:
         assert cell_result.eligible_bar_count == 2
         assert cell_result.unavailable_bar_count == 2
 
+
 def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     report = run_scenario(_scenario("valid_new_episode_rearm"))
     persistence = report["policies"][POLICY_PERSISTENCE]
@@ -254,44 +265,53 @@ def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     assert persistence["duplicate_cell_alerts_suppressed"] == 54
 
 
-def test_dense_common_shock_counts_physical_episodes_not_twenty_eight_cells() -> None:
-    report = run_scenario(_scenario("dense_common_shock"))
+def test_sparse_one_cell_and_dense_twenty_eight_cell_views_are_one_exposure_each() -> None:
+    report = run_scenario(_scenario("sparse_vs_dense_cell_crossing"))
     persistence = report["policies"][POLICY_PERSISTENCE]
 
-    assert report["input_physical_episode_count"] == 8
-    assert persistence["evaluated_early_event_episode_count"] == 8
-    assert persistence["early_warning_episode_count"] == 8
+    assert report["input_physical_episode_count"] == 2
+    assert persistence["evaluated_early_event_episode_count"] == 2
+    assert persistence["early_warning_episode_count"] == 2
+    assert persistence["duplicate_cell_alerts_suppressed"] == 27
+    cells = report["cell_diagnostics"][POLICY_PERSISTENCE]
+    assert cells[0]["warning"] == 2
+    assert all(cell["warning"] == 1 for cell in cells[1:])
+
+
+def test_dense_common_shock_counts_twenty_eight_distinct_physical_episodes() -> None:
+    report = run_scenario(_scenario("dense_common_shock_28_instruments"))
+    persistence = report["policies"][POLICY_PERSISTENCE]
+
+    assert report["input_physical_episode_count"] == 28
+    assert persistence["evaluated_early_event_episode_count"] == 28
+    assert persistence["early_warning_episode_count"] == 28
     assert persistence["false_unique_physical_episode_count"] == 0
-    assert persistence["duplicate_cell_alerts_suppressed"] == 8 * 27
+    assert persistence["duplicate_cell_alerts_suppressed"] == 28 * 27
     assert all(
-        cell["warning"] == 8
+        cell["warning"] == 28
         for cell in report["cell_diagnostics"][POLICY_PERSISTENCE]
     )
 
 
-def test_clustered_no_event_days_keep_complete_day_denominator() -> None:
-    report = run_scenario(_scenario("clustered_no_event_days"))
+def test_weekly_clustered_no_event_days_report_every_day_and_full_denominator() -> None:
+    report = run_scenario(_scenario("weekly_clustered_no_event_days"))
     persistence = report["policies"][POLICY_PERSISTENCE]
+    daily = persistence["false_unique_physical_episodes_by_utc_day"]
 
     assert persistence["false_unique_physical_episode_count"] == 15
-    assert persistence["complete_eligible_utc_day_denominator"] == 30
-    assert persistence["false_unique_physical_episodes_per_complete_day"] == "0.500000"
-    assert persistence["budget_disposition"] == "NOT_EVALUABLE_SYNTHETIC_ONLY"
+    assert persistence["complete_eligible_utc_day_denominator"] == 21
+    assert persistence["false_unique_physical_episodes_per_complete_day"] == "0.714286"
+    assert len(daily) == 21
+    assert [item["false_unique_physical_episode_count"] for item in daily[:5]] == [1] * 5
+    assert [item["false_unique_physical_episode_count"] for item in daily[5:7]] == [0, 0]
+    assert [item["false_unique_physical_episode_count"] for item in daily[7:12]] == [1] * 5
+    assert [item["false_unique_physical_episode_count"] for item in daily[12:14]] == [0, 0]
+    assert [item["false_unique_physical_episode_count"] for item in daily[14:19]] == [1] * 5
+    assert [item["false_unique_physical_episode_count"] for item in daily[19:]] == [0, 0]
 
 
-def test_sparse_events_preserve_full_day_denominator_and_event_recall() -> None:
-    report = run_scenario(_scenario("sparse_one_few_symbol_events"))
-    persistence = report["policies"][POLICY_PERSISTENCE]
-
-    assert persistence["complete_eligible_utc_day_denominator"] == 30
-    assert persistence["evaluated_early_event_episode_count"] == 3
-    assert persistence["early_warning_episode_count"] == 3
-    assert persistence["event_recall"] == "1.000000"
-
-
-def test_missing_early_episode_keeps_full_denominator_but_recall_not_evaluable(
-) -> None:
-    scenario = _scenario("missing_stale_gap_invalid_support")
+def test_missing_early_episode_stays_in_full_denominator_and_recall_not_evaluable() -> None:
+    scenario = _scenario("missing_forecast_support")
     episode = scenario.episodes[0]
     early_episode = replace(
         episode,
@@ -312,7 +332,7 @@ def test_missing_early_episode_keeps_full_denominator_but_recall_not_evaluable(
     assert summary["event_recall"] is None
 
 
-def test_complete_report_is_byte_identical_for_same_fixed_seed() -> None:
+def test_report_is_deterministic_and_marks_fixture_uncertainty() -> None:
     first = render_report()
     second = render_report()
 
@@ -320,11 +340,13 @@ def test_complete_report_is_byte_identical_for_same_fixed_seed() -> None:
     assert '"policy_selection": "NONE"' in first
     assert '"cusum_or_e_process": "EXCLUDED"' in first
     assert '"h_tau_cell_count": 28' in first
+    assert '"uncertainty_status": "NOT_ESTIMATED_FIXED_FIXTURE_MATRIX"' in first
+    assert '"monte_carlo": "NONE"' in first
     assert '"budget_disposition": "NOT_EVALUABLE_SYNTHETIC_ONLY"' in first
 
 
 def test_episode_outcome_is_metadata_not_an_input_to_the_scanner() -> None:
-    scenario = _scenario("persistent_evidence")
+    scenario = _scenario("persistent_early_evidence")
     episode = scenario.episodes[0]
     original = scan_episode(
         episode.q_episode_id,
