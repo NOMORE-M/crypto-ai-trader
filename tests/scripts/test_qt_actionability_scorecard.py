@@ -5,12 +5,12 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from scripts.research.buy_pressure_response_diagnostic import (
+from crypto_trader.research.buy_pressure_response_diagnostic import (
     BuyPressureResponseEvidence,
     BuyPressureStatus,
     calculate_buy_pressure_response,
 )
-from scripts.research.qt_actionability_scorecard import (
+from crypto_trader.research.qt_actionability_scorecard import (
     AfterCostOutcome,
     CandidateQualityFrontier,
     CompleteFillIntentEvidence,
