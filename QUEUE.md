@@ -6,8 +6,8 @@ There is exactly **one implementation worker**. All implementation tasks below a
 
 | Role | Active task | Branch | PR | State |
 |---|---|---|---|---|
-| Sole implementation worker | SEQALERT-454-SYNTHETIC — synthetic-only first-crossing vs two-of-three persistence falsification | `worker/seq-alert-persistence-synthetic-20270102` | #527 DRAFT / #454 | ACTIVE — research-lead approved after literature review (comment 8299048988); current head `7f4ab236b02fc5af9946fa3379441bebac2f5b2d` 34 ahead / 0 behind pinned main; tests/Ruff/mypy/full pytest/VMware NOT RUN |
-| Research lead | No active task | `ai/team` | — | STANDBY — AI-TEAM-007 / LABEL-335 DONE; release recorded for worker-1 SEQALERT-454-SYNTHETIC |
+| Sole implementation worker | No active task | — | — | STANDBY — SEQALERT-454-SYNTHETIC is DONE; no unblocked successor is released. |
+| Research lead | No active task | `ai/team` | — | STANDBY — AI-TEAM-008 queue reconciliation DONE; next worker release remains blocked by the documented data and governance gates. |
 | Reviewer | Optional, read-only review only when assigned | `ai/member/reviewer` | — | STANDBY |
 | Owner | Product direction, priority and material risk authorisation | Human role | — | AVAILABLE |
 
@@ -25,7 +25,7 @@ There is exactly **one implementation worker**. All implementation tasks below a
 | 8 | VM-RESULTS-WORKER-BRANCH — add `worker/*` branch evidence to the owner-run report publisher with fail-closed regression coverage | `worker/vm-results-worker-branch-reporting` | #525 / PR #526 | DONE — PR #526 squash-merged at `d3f1f2869b6745b0e03d58169a2dca7a586b49f8`; issue #525 CLOSED / COMPLETED; exact-head owner VMware run `20270101T062537Z-69696` passed both main and candidate (1,242 pytest passed / 1 skipped each, `ALL_STAGES=PASS`, zero failures, `ALL_BRANCHES=PASS`); published report commit `efbd20fd70477e16fcca433c3797f8fb2c0a65d6` includes worker branch evidence; W2 report blob unchanged; task branch deleted |
 | 9 | Remove residual SHORT order construction from the LONG-only Spot app; preserve legacy SHORT records and readers | `w2/long-only-order-builder-20261225` | #359 / #345 | DONE — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, pinned to owner-VM-tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`; run `20270101T145746Z-85225`: both refs ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS; candidate 1,244 passed / 1 skipped; #345 completed; source branch deleted |
 | 10 | Behavior-preserving extraction of historical outcome labels into `learning_labels.py`; preserve legacy imports and persisted semantics | `w2/c8-learning-labels-extraction-20261224` | #335 | DONE — exact tested candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`, baseline main `118e5d1da8040a738d871269697becbf2666c73c`; owner VMware run `20270102T035909Z-116725`: both refs `ALL_STAGES=PASS`, zero stage failures, `ALL_BRANCHES=PASS`; PR squash-merged as `aff95a108ad910ef51e442644c6e594ff05356c7`; issue closed; task branch deleted |
-| 11 | SEQALERT-454-SYNTHETIC — deterministic synthetic falsification of frozen single-bar first-crossing vs predeclared two-of-three persistence; no production detector or policy winner | `worker/seq-alert-persistence-synthetic-20270102` (create from main `aff95a108ad910ef51e442644c6e594ff05356c7`) | #527 DRAFT / #454 | ACTIVE 2 Jan 2027 by research-lead comment 8298922621; synthetic-only; two fixed policies; same frozen crossing threshold and B=0.1; CUSUM/e-process excluded; no calibration, threshold or candidate selection |; current head `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`
+| 11 | SEQALERT-454-SYNTHETIC — deterministic synthetic falsification of frozen single-bar first-crossing vs predeclared two-of-three persistence; no production detector or policy winner | `worker/seq-alert-persistence-synthetic-20270102` | #527 MERGED / #454 | DONE — exact tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`; owner VMware run `20270102T055051Z-137560` passed; 1,266 passed / 1 skipped; ALL_STAGES=PASS, zero failures, ALL_BRANCHES=PASS, PIN_VERIFICATION=PASS; PR #527 squash-merged at `35687222e1e31d6389fee62b2b158a24062b6de5`; main verified at merge and task branch deleted. No detector/policy winner selected. |
 
 ## Post-#521 linked-issue reconciliation
 
@@ -34,8 +34,8 @@ PR #521 is merged and its exact tested candidate plus post-merge main both passe
 | Issue | Current disposition | Follow-up rule |
 |---|---|---|
 | #487 | Stage 1 and Stage 2 scorecard/actionability deliverables are DONE / MERGED in #521 and #524; issue closed/completed | The historical #524 owner VMware run passed, but its W1 report omitted the candidate `worker/*` block. Follow-up #525 fixes the publisher for future runs; do not rewrite historical report evidence |
-| #486 | Synthetic buy-pressure/price-response formula, tests and research note were included in #521; empirical value remains NOT_EVALUABLE | No empirical ablation until eligible cohort and separate authorization; preserve as a hypothesis only |
-| #454 | Sequential-alert stopping/re-arm design note was included in #521; no detector or parameter was selected | Implementation/selection remains blocked by separate owner authorization and the #94/#347 data gates; do not treat design note as detector acceptance |
+| #486 | Synthetic formula contract, tests and cited research note are delivered on main; no market comparison or feature selection was performed. Empirical value remains NOT_EVALUABLE. | Keep open only for a future separately preregistered ablation after exact cohort admission, #94 data-readiness acceptance and explicit authorization; no current worker release. |
+| #454 | Design packet is delivered in #521 and the separate synthetic falsification slice is DONE in PR #527; no detector or policy winner was selected. | Keep open for a separately authorized future empirical/implementation stage only after #94/#347 gates; synthetic rates do not establish real-world B=0.1 control. No current worker release. |
 
 These are issue-level follow-ups, not permission to create duplicate PRs. Attach any future implementation to the existing cohesive PR only if that PR is still open and the scope remains within its acceptance boundary; #521 is merged, so any genuinely new code deliverable requires its own task/PR and queue entry.
 
@@ -43,7 +43,7 @@ These are issue-level follow-ups, not permission to create duplicate PRs. Attach
 
 | Task | Branch | PR / issue | Rule |
 |---|---|---|---|
-
+| #376 TOWNS evidence-runner authorization trust root | — | #376 | GOVERNANCE HOLD — source hard-lock and offline code/test handoff are complete. No approved trust root/issuer, rotation/revocation process, authoritative attestation location or atomic one-shot nonce authority exists. Owner governance decision required; no worker implementation task. |
 ## PR and issue grouping — prevent orphan follow-ups
 
 A GitHub issue tracks a requirement; a PR delivers a cohesive change. They are not one-to-one. Do not create another PR simply because a related issue number becomes active.
@@ -71,14 +71,15 @@ This is a post-queue maintenance milestone, not an active task and not permissio
 
 ## Dependencies and acceptance
 
-- #521, #519, #495, #507/#510, #484 and #524 are DONE / MERGED / CLOSED. Current main is `63bc07f8d3bc6bfc751b187ee77241b8a910c852`; #487 Stage 2 is complete, with its report-format limitation tracked in #525.
-- #327 is retired as superseded; its source branch is preserved. #486 synthetic package and #454 design note remain delivered, with empirical/production follow-ups blocked by data and separate authorization. #523 remains research-lead-owned; #335 and #359 remain DEFERRED.
-- #523 is a research-lead-owned control-plane PR, independent of the product-code queue, but #327 disposition depends on its final outcome.
-- #487/#486/#454 remain visible as issue records after #521 merge; follow the linked-issue reconciliation table above and never assume merge alone closes all three.
+- #521, #519, #495, #507/#510, #484, #524, #525, #359, #335 and #527 are DONE / MERGED / CLOSED. Current main is verified at `35687222e1e31d6389fee62b2b158a24062b6de5` (PR #527 merge). The exact #527 owner-VM run and report are recorded in the SEQALERT queue row and issue #454 comment `8300272642`.
+- #327 and #523 are retired; their historical branches are preserved. #335 and #359 are complete, not deferred. No open PRs were returned by the live repository PR search on 2 Jan 2027.
+- #486's synthetic formula contract is delivered; its empirical ablation remains NOT_EVALUABLE with no admitted historical cohort. #454's synthetic falsification stage is delivered; any empirical or detector implementation follow-up needs a new, separate release.
+- #376 remains a P0 governance hold and is not a worker task. #94 remains OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED). #347 is closed with zero admitted historical exact ordinary-crypto Q_t rows.
 - Each task's existing issue/PR remains its single technical destination. Do not create duplicate issues, branches or PRs.
 - Exact file scope, frozen contracts, tests, exclusions and evidence requirements remain in the linked issue/PR and its current material decisions. A stale owner, stale head or stale validation report must be corrected before work resumes.
-- #94 remains OPEN / NOT ACCEPTED. No owner-data diagnostics, quote capture, archive scan, backfill, training, calibration fitting, real-data replay, held-out economic evaluation or promotion is authorised by this queue.
-- Synthetic research and code-quality work may proceed without #94 data, but synthetic correctness is not market evidence.
+- #94 remains OPEN / NOT ACCEPTED. Stage A is HOLD and Stage B is BLOCKED. No owner-data diagnostics, quote capture, archive scan, backfill, training, calibration fitting, real-data replay, held-out economic evaluation or promotion is authorised by this queue.
+- #347 is closed but admits zero historical exact ordinary-crypto Q_t rows; empirical surge, alert, feature and after-cost claims remain NOT_EVALUABLE.
+- Synthetic research and code-quality work may be separately scoped without #94 data, but synthetic correctness is not market evidence and does not by itself create an active task or release.
 
 ## Scheduling rules
 
@@ -206,3 +207,13 @@ This block supersedes earlier entries that show #523 as active or not merge-read
 - Exercise deterministic synthetic sparse/dense and clustered regimes, the 28 H/tau diagnostic views, physical Q-episode deduplication, B=0.1 false physical episodes per complete eligible UTC scan day, lead/delay and one-bar miss costs. One first alert per physical `q_episode_id`; no backdating or within-episode re-arm.
 - No production signal/feature/model/label/schema/decision/risk/trading change, no policy winner selection, threshold/calibration fitting, validation/test access, market/owner data, quote capture, replay/backfill, training, promotion, testnet or live action. Synthetic rates are not real-world guarantees or market-performance evidence.
 - Acceptance: deterministic output, adversarial regression tests, explicit per-scenario denominators, focused checks/Ruff/mypy/full pytest, exact-head owner VMware no-merge validation, and merge only under main AGENTS.md §6.
+
+
+## 2 Jan 2027 — SEQALERT completion and successor release gate
+
+- **SEQALERT-454-SYNTHETIC is DONE.** PR #527 is CLOSED / MERGED at `35687222e1e31d6389fee62b2b158a24062b6de5`, pinned to owner-VM-tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`. Owner VMware run `20270102T055051Z-137560` tested exact main `aff95a108ad910ef51e442644c6e594ff05356c7` and candidate; focused tests 20 passed; full candidate pytest 1,266 passed / 1 skipped; repository Ruff, strict mypy, fail-closed shell regression and all runner stages passed; zero stage failures, `ALL_BRANCHES=PASS`, `PIN_VERIFICATION=PASS`; report published at `a040e801ad755d0e8d3aacd6f982f69725380128`. Main was verified at the merge commit and the task branch was deleted.
+- **Worker-1:** STANDBY, no active or queued task. Live GitHub search found no open PRs. No successor implementation task is released.
+- **#454 remains OPEN** for later work only; the synthetic task tested two fixed policies and selected no winner. **#486 remains OPEN / NOT_EVALUABLE** for empirical incremental value; the synthetic formula contract is delivered, but no cohort/market comparison exists.
+- **Release blockers:** #94 is OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED); #347 is CLOSED with zero admitted historical exact ordinary-crypto Q_t rows; #376 remains a governance hold pending owner decisions on trust root, issuer, rotation/revocation, authoritative attestation location and atomic one-shot nonce. Do not ask the worker to invent governance or bypass hard locks.
+- **Lead decision:** retain the serial queue with no active worker item. Reassess only after a material blocker changes (cohort evidence is admitted, #94 is formally accepted/re-scoped, or the owner resolves #376 governance). Do not advance to empirical evaluation, detector implementation, feature selection, repository reorganisation, quote capture, replay, training, promotion, testnet or live activity by implication.
+- Preserve `B=0.1` unique false physical `q_episode_id` episodes per complete eligible-cohort UTC day, EWT/Fano PROVISIONAL status and paper/training-disabled/live-disabled safeguards.
