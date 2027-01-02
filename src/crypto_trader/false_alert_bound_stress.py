@@ -10,8 +10,6 @@ import importlib.util
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-
-from collections.abc import Sequence
 from .research.false_alert_bound_stress import (
     DEFAULT_CELL_COUNT,
     DEFAULT_SEED,
@@ -74,5 +72,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    module.main(argv)
+    cli_main = getattr(module, "main", None)
+    if not callable(cli_main):
+        raise RuntimeError("False-alert stress CLI has no callable main entrypoint")
+    cli_main(argv)
 
