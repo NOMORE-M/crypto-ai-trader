@@ -1740,8 +1740,15 @@ def backup_stores(source_directory: Path, destination_directory: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     """Compatibility entrypoint; the implementation lives in scripts/maintenance."""
-    cli_path = Path(__file__).resolve().parents[2] / "scripts" / "maintenance" / "sqlite_maintenance.py"
-    spec = importlib.util.spec_from_file_location("_sqlite_maintenance_cli_compat", cli_path)
+    cli_path = (
+        Path(__file__).resolve().parents[2]
+        / "scripts"
+        / "maintenance"
+        / "sqlite_maintenance.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "_sqlite_maintenance_cli_compat", cli_path
+    )
     if spec is None or spec.loader is None:
         raise RuntimeError(f"SQLite maintenance CLI is unavailable at {cli_path}")
     module = importlib.util.module_from_spec(spec)
