@@ -486,7 +486,10 @@ def test_out_of_band_pin_directory_mode_is_fail_closed(
     _fixture(tmp_path, monkeypatch)
     auth.OUT_OF_BAND_PIN.parent.chmod(0o770)
     with pytest.raises(auth.EvidenceAuthorizationError, match="mode 0750"):
-        auth.check_emergency_stop()
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
 
 
 def test_out_of_band_pin_fingerprint_tampering_is_rejected(
@@ -497,7 +500,7 @@ def test_out_of_band_pin_fingerprint_tampering_is_rejected(
     pin = json.loads(pin_path.read_text())
     pin["root_fingerprint_sha256"] = "f" * 64
     _write(pin_path, json.dumps(pin).encode(), auth.TRUST_FILE_MODE)
-    with pytest.raises(auth.EvidenceAuthorizationError, match="unexpected fields|fingerprint"):
+    with pytest.raises(auth.EvidenceAuthorizationError, match="does not match the out-of-band pin"):
         auth.begin_evidence_authorization(
             repo_root=tmp_path, case_id="towns-case", start_utc=START,
             end_utc=END, max_symbols=100,
