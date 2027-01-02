@@ -1,3 +1,46 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (post LABEL-335)
+
+This section supersedes the older opening checkpoints below. Refresh GitHub refs before any further write.
+
+## Completed task: AI-TEAM-007 / LABEL-335
+
+- Main: `aff95a108ad910ef51e442644c6e594ff05356c7`.
+- PR #335 was squash-merged on 2 January 2027; issue #335 is closed and the task branch is deleted.
+- Exact candidate: `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`; exact pre-merge main: `118e5d1da8040a738d871269697becbf2666c73c`.
+- Owner VMware run `20270102T035909Z-116725`: baseline and candidate each `ALL_STAGES=PASS`, zero stage failures; aggregate `ALL_BRANCHES=PASS`. Shell, publisher and fail-closed prechecks passed. The compact report did not include per-suite test totals.
+- The seven-path scope was retained; the historical label extraction preserved legacy imports and persisted semantics. No model/feature/schema/strategy or data/training/replay/live work occurred.
+
+## Current team state
+
+- Research lead: `STANDBY`; AI-TEAM-007 is DONE.
+- Worker-1: `STANDBY`; no current task, branch or PR.
+- Global queue: no successor implementation task released. Do not create a branch, open a PR or begin implementation until a bounded task is explicitly added to the queue and released.
+
+## Mission backlog review
+
+- **#94:** OPEN / NOT ACCEPTED. Stage A remains HOLD / NOT STARTED; Stage B remains BLOCKED / NOT RE-SCOPED. No quote capture, runtime changes, archive scan, backfill, training, replay, held-out economic evaluation or promotion.
+- **#347:** CLOSED as a source-research deliverable, but no exact historical ordinary-crypto Q_t rows were admitted. A source-bounded candidate set is not an eligible training/evaluation cohort.
+- **#454:** the sequential-alert design packet is delivered on the merged scorecard work. No detector or parameter was selected, and no empirical performance is established.
+- **#486:** the buy-pressure/price-response helper and synthetic tests are delivered as a research-only diagnostic. Its incremental empirical value remains NOT_EVALUABLE; no production feature or bullish interpretation is authorised.
+- **#376:** remains a governance hold. The TOWNS evidence runner stays hard-locked; no trust root/issuer or one-shot authorization authority is approved.
+- EWT/Fano remains PROVISIONAL; arbitrary dependence and unsupported cohorts remain NOT_EVALUABLE; B=0.1 unique false physical Q episodes per complete eligible-cohort UTC day remains unchanged. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
+
+## Candidate next worker task — NOT RELEASED
+
+**Proposed issue:** #454, synthetic-only same-budget comparison of the existing first-crossing reference against the predeclared two-of-three persistence and one-sided CUSUM comparators.
+
+Bounded deliverable:
+1. Build a deterministic synthetic scan generator that represents the existing 28 overlapping Q cells, within-symbol episode dependence, clustered no-event days, week/day effects and common-market shocks.
+2. Compare only the predeclared first-crossing, two-of-three and one-sided CUSUM rules. Count one first operational alert per physical `q_episode_id`; use complete eligible-cohort UTC scan days for the denominator.
+3. Report false unique episodes/day against frozen B=0.1, event recall, conservative lead-time distribution, median/p90 delay, warning-to-actionable conversion and entry-quality proxy. Include isolated-spike, alternating-noise, persistent-evidence, genuine one-bar event, delayed forecast, censoring and re-arm adversaries.
+4. Keep settings fixed and predeclared for falsification; do not tune/select a winner, fit calibration, claim a formal sequential guarantee, add a production detector or change the frozen contract.
+
+Hard exclusions: no owner/local data, market rows, quote capture, archive/backfill, replay, training, calibration fitting, threshold/candidate selection, validation/holdout inspection, promotion, testnet or live activity. Synthetic output is methodology evidence only, not market lift or profitability.
+
+**Release condition:** #454's latest recorded instruction states that future implementation/parameter selection requires both the #484 trial-ledger gate and separate authorization. #484 is now merged, but the separate release is not recorded. Treat this as a proposal for owner approval, not an assignment. Until released, worker-1 remains STANDBY.
+
+---
+
 # CURRENT RESEARCH-LEAD CHECKPOINT — 1 January 2027 (LABEL-335 active)
 
 Refresh live GitHub refs before any further write. This is the current resume point; later sections are historical.
