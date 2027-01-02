@@ -17,6 +17,7 @@ import os
 import re
 import stat
 import subprocess
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -64,6 +65,7 @@ FS_APPEND_FL = 0x00000020
 _CONTEXT_MARKER = object()
 _PERMIT_MARKER = object()
 _BOUND_AUTHORIZATIONS: set[str] = set()
+_BOUND_AUTHORIZATIONS_LOCK = threading.Lock()
 
 
 class EvidenceAuthorizationError(RuntimeError):
@@ -963,9 +965,10 @@ def bind_authorized_run_scope(
         or fetch_end < context.end_utc
     ):
         raise EvidenceAuthorizationError("Derived public-candle fetch interval does not contain the signed feature interval.")
-    if permit.authorization_sha256 in _BOUND_AUTHORIZATIONS:
-        raise EvidenceAuthorizationError("This consumed permit is already bound to a run scope.")
-    _BOUND_AUTHORIZATIONS.add(permit.authorization_sha256)
+    with _BOUND_AUTHORIZATIONS_LOCK:
+        if permit.authorization_sha256 in _BOUND_AUTHORIZATIONS:
+            raise EvidenceAuthorizationError("This consumed permit is already bound to a run scope.")
+        _BOUND_AUTHORIZATIONS.add(permit.authorization_sha256)
     return AuthorizationPermit(
         _marker=_PERMIT_MARKER,
         context=context,
@@ -996,8 +999,15 @@ def require_run_permit(
         raise EvidenceAuthorizationError(
             "The consumed permit is not bound to a validated cohort and fetch interval."
         )
-    if instrument_keys is not None and frozenset(instrument_keys) != permit.allowed_instrument_keys:
-        raise EvidenceAuthorizationError("Candle fetch identities differ from the signed cohort scope.")
+    if instrument_keys is not None:
+        if (
+            any(not isinstance(key, str) or not key.strip() for key in instrument_keys)
+            or len(instrument_keys) != len(set(instrument_keys))
+            or frozenset(instrument_keys) != permit.allowed_instrument_keys
+        ):
+            raise EvidenceAuthorizationError(
+                "Candle fetch identities differ from the signed cohort scope."
+            )
     if fetch_start_utc is not None and _parse_utc(
         _format_utc(fetch_start_utc), "fetch_start_utc"
     ) != permit.fetch_start_utc:
