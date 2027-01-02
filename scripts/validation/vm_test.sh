@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  bash scripts/vm_test.sh [--no-merge] <branch> [<branch> ...]
+  bash scripts/validation/vm_test.sh [--no-merge] <branch> [<branch> ...]
 
 Runs the repository's full VMware quality suite on each exact remote branch.
 Each branch is tested in a temporary detached Git worktree so the owner's
@@ -35,12 +35,12 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-GIT_HELPERS="$REPO_ROOT/scripts/vm_test_git_helpers.sh"
+GIT_HELPERS="$REPO_ROOT/scripts/validation/vm_test_git_helpers.sh"
 if [[ ! -f "$GIT_HELPERS" ]]; then
     echo "ERROR: exact-ref Git helper is missing: $GIT_HELPERS" >&2
     exit 1
 fi
-# shellcheck source=scripts/vm_test_git_helpers.sh
+# shellcheck source=scripts/validation/vm_test_git_helpers.sh
 source "$GIT_HELPERS"
 
 if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -49,7 +49,7 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
     exit 1
 fi
 
-if [[ ! -f "$REPO_ROOT/scripts/run_tests.sh" || ! -f "$REPO_ROOT/scripts/cleanup_branches.sh" ]]; then
+if [[ ! -f "$REPO_ROOT/scripts/validation/run_tests.sh" || ! -f "$REPO_ROOT/scripts/maintenance/cleanup_branches.sh" ]]; then
     echo "ERROR: the test runner or cleanup helper is missing from the invocation branch." >&2
     exit 1
 fi
@@ -66,7 +66,7 @@ TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
 WORKTREE_ROOT="$TEMP_DIR/worktrees"
 mkdir -p "$WORKTREE_ROOT" "$TEMP_DIR/home"
 CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
-cp "$REPO_ROOT/scripts/cleanup_branches.sh" "$CLEANUP_COPY"
+cp "$REPO_ROOT/scripts/maintenance/cleanup_branches.sh" "$CLEANUP_COPY"
 chmod u+x "$CLEANUP_COPY"
 
 WORKTREES=()
@@ -210,17 +210,14 @@ for branch in "$@"; do
     if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
         branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
         echo "RUNNER_OVERRIDE=main uses the candidate fail-closed runner."
-    elif [[ "$branch" == w2/* && -n "${VM_W2_RUNNER_OVERRIDE:-}" ]]; then
-        branch_runner="$VM_W2_RUNNER_OVERRIDE"
-        echo "RUNNER_OVERRIDE=w2 uses the W2-scoped fail-closed runner for $branch."
     elif [[ "$branch" != "main" && -n "${VM_BRANCH_RUNNER_OVERRIDE:-}" ]]; then
         branch_runner="$VM_BRANCH_RUNNER_OVERRIDE"
         echo "RUNNER_OVERRIDE=branch uses the candidate fail-closed runner for $branch."
     else
-        branch_runner="$worktree_path/scripts/run_tests.sh"
+        branch_runner="$worktree_path/scripts/validation/run_tests.sh"
     fi
     if [[ ! -f "$branch_runner" ]]; then
-        echo "FAIL: branch $branch has no usable scripts/run_tests.sh at $actual_head."
+        echo "FAIL: branch $branch has no usable scripts/validation/run_tests.sh at $actual_head."
         failed=1
         remove_test_worktree "$worktree_path" || true
         SUMMARY_LINES+=("FAIL: $branch at $actual_head")
