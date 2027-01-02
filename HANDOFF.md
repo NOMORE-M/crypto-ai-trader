@@ -374,3 +374,13 @@ Owner explicitly requested a whole-repository code/content freshness and structu
 ## Resume condition
 
 Resume cohort work only when worker-1 updates its own state and starts COHORT-B-001; then review its exact primary-source evidence and adjudicate each candidate. Do not infer admission from the owner’s population-boundary approval.
+
+
+## COHORT-B-001 — adjudicated DONE, zero cohort admitted (2 January 2027)
+
+- Worker-1 delivered the public-primary-source candidate cards in #94 comment 8307464605. Research lead accepted the task deliverable as complete source research, not as cohort admission; adjudication is recorded in #94 comment 8307563367.
+- Both GRAM/USDT and AERO/USDT remain INCOMPLETE / NOT ADMITTED. The exact first Binance Spot 5m candle row/digest/checksum was not obtained for either, and interval-wide event-history completeness was not established. Announced pair opening times are not substituted for first candle evidence. Current cohort size remains zero.
+- Binance official documentation confirms /api/v3/klines, public market-data-only endpoints, and microsecond timestamps for Spot archive data from 2025-01-01 onward; direct API/archive retrieval remained inaccessible from the research environment. This is a retrieval limitation, not proof of missing exchange files.
+- ai/team:QUEUE.md updated at commit af66dd81147a17b6ea032d87d5655395a262a11f: #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. Option B remains approved and 542-instrument universe reference-only.
+- Worker-1 member state records COHORT-B-001 DONE and STANDBY. No successor is released: a future public-source retrieval/completeness task needs a workable retrieval path and fresh bounded release. #376 still awaits owner security/governance decisions; #454/#486 empirical work remains blocked by the empty cohort.
+- No owner data, quote capture, runtime, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS runner, testnet or live activity performed or authorized.
