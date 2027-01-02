@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** STANDBY — `COHORT-B-001` evidence delivered; research-lead adjudication pending.
+**Status:** ACTIVE — `TOWNS-TRUST-001` (offline trust controls and synthetic tests only).
 
 ## Role
 
@@ -24,16 +24,17 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current status — STANDBY (2 January 2027)
+## Current status — ACTIVE (2 January 2027)
 
-**Most recently completed assignment:** `COHORT-B-001` on [issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94).
+**Current assignment:** `TOWNS-TRUST-001` on [issue #376](https://github.com/NOMORE-M/crypto-ai-trader/issues/376), released by owner/research-lead comment [8307796981](https://github.com/NOMORE-M/crypto-ai-trader/issues/376#issuecomment-8307796981).
 
-- Owner approved Option B: a separate, independently sourced Binance Spot research cohort; historical 542-instrument universe is reference/benchmark context only.
-- Worker-1 posted one evidence card per conditional lead in [#94 comment 8307464605](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307464605).
-- Final worker disposition: **zero admitted**. GRAM/USDT is **INCOMPLETE** (TON native-coin identity and 1:1 rebrand boundary established; first actual Spot 5m candle and exhaustive event-history coverage not verified). AERO/USDT is **INCOMPLETE** (Base old-AERO contract and listing/postponement/upgrade/swap boundaries established; first actual Spot 5m candle and exhaustive interval event-history coverage not verified).
-- No code branch or PR was required or created. Research-lead adjudication is pending; no candidate is called admitted by Worker-1.
-- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No owner-local files/data, app/runtime, capture, seven-day clock, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS, testnet or live activity.
-- The official Binance Spot API/archive paths could not be retrieved in this session; local container DNS failed for `data.binance.vision`. No 5m row, checksum, test or VMware result is claimed. The prescribed local Git identity resolver could not run because no project checkout is mounted.
+- Implement the approved offline Ed25519 trust root verification, DSSE v1 typed attestations for distinct data-readiness and per-run task permissions, versioned trust metadata/revocation/expiry, owner-only persistent STOP read checks, and durable one-shot nonce claims using a file-based mechanism.
+- Fixed authority root path: `/var/lib/crypto-ai-trader/evidence-authority/`. Code must read it fail-closed; do not provision or mutate it.
+- Runner may read STOP/trust state but must not write or clear it. Owner alone may activate/clear STOP using privileged local OS access.
+- Tests use temporary directories and synthetic keys/data only. Keep runner hard-locked by default.
+- Prohibited: actual host directory provisioning/chmod/chown/write; real owner private key generation/storage; TOWNS runner/helper invocation; owner DB/WAL/SHM/settings/credentials/manifest access; public network/data requests; app/runtime, capture, backfill, training, replay, calibration, evaluation, promotion, testnet/live; workflow edits.
+- Base main: `ff1c6d395d06c8e32e423064dab711dc63deea3a`. Exact-head owner VMware no-merge and local focused/static/full checks required before merge. No test/VM result is claimed yet.
+- The local resolver cannot be run until an actual repository checkout is mounted in this session.
 
 
 ## Routine authority
