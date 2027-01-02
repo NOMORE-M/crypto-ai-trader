@@ -8,7 +8,7 @@ documentation belong inside `scripts/`.
 ## Validation — one runner
 
 - Full local quality suite: `bash scripts/validation/run_tests.sh`.
-- Exact-ref VMware validation: `bash scripts/validation/vm_test.sh --no-merge main <exact-task-branch>`.
+- Exact-ref VMware validation: `VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main <exact-task-branch>`.
 - VM-results append-only publisher: `bash scripts/validation/publish_vm_results.sh --help`.
 - Exact Git ref helpers: `scripts/validation/vm_test_git_helpers.sh` (sourced only by
   `vm_test.sh`, not invoked directly).
@@ -16,8 +16,9 @@ documentation belong inside `scripts/`.
 `run_tests.sh` independently records environment preflight, repository Ruff,
 strict mypy, full pytest, shell syntax and each shell regression harness. The
 scorecard, quote-pilot and all other Python tests are discovered once by
-pytest under `tests/`; they are not separate runner stages. The VM
-orchestrator calls this same branch-local runner in exact detached worktrees.
+pytest under `tests/`; they are not separate runner stages. The VM orchestrator calls this same canonical runner for the pre-migration
+base and the task branch in exact detached worktrees; the base override is
+only a temporary source-path bridge until the runner lands on main.
 
 New validation records append only to `vm-results:VM Results W1.txt`.
 `VM Results W2.txt` is read-only historical evidence and is never rewritten.
