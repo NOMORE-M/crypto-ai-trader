@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from quote_pilot_report import (
+from scripts.research.quote_pilot_report import (
     CADENCE_MS,
     PILOT_WINDOW_MS,
     QuotePilotReportError,
