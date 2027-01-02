@@ -44,7 +44,7 @@ if [[ "$STOP" -eq 0 ]]; then
     REMOTE_SHA="$(git rev-parse "refs/remotes/origin/$BRANCH")"
     if [[ "$LOCAL_SHA" != "$REMOTE_SHA" ]]; then
         echo "STOP: local task checkout does not equal the exact remote head."
-        printf 'LOCAL_SHA=%s REMOTE_SHA=%s\\n' "$LOCAL_SHA" "$REMOTE_SHA"
+        printf 'LOCAL_SHA=%s REMOTE_SHA=%s\n' "$LOCAL_SHA" "$REMOTE_SHA"
         STOP=1
     fi
 fi
@@ -63,7 +63,7 @@ if [[ "$STOP" -eq 0 ]]; then
     else
         PUBLISH_EXIT=$?
     fi
-    printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+    printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
 else
     echo "VALIDATION=NOT_RUN"
 fi
