@@ -1,8 +1,11 @@
 # SEQALERT-454-SYNTHETIC — fixed synthetic falsification harness
 
-**Status:** research-only falsification implementation; no production detector approval.  
-**Issue:** #454; scope release comment 8298922621; research-lead approval comment 8299048988.  
-**Base:** main `aff95a108ad910ef51e442644c6e594ff05356c7`.  
+**Status:** research-only falsification implementation; no production detector approval.
+
+**Issue:** #454; scope release comment 8298922621; research-lead approval comment 8299048988.
+
+**Base:** main `aff95a108ad910ef51e442644c6e594ff05356c7`.
+
 **Frozen policy contract:** `docs/contracts/qt_alert_family_policy.md`; design packet: `docs/research/w1_454_sequential_alert_stopping_rules.md`.
 
 ## Decision question
