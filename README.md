@@ -35,8 +35,9 @@ The primary production modules live under `src/crypto_trader/`. Research-only ev
 
 | Location | Sole responsibility |
 |---|---|
-| `src/crypto_trader/` | Importable application and domain libraries. No standalone command-line dispatchers. |
+| `src/crypto_trader/` | Importable application and domain libraries. No standalone command dispatchers. |
 | `scripts/validation/` | The one full quality runner, exact-ref VMware orchestrator, shared ref helper and append-only VM-results publisher. |
+| `scripts/runtime/` | Local paper application launch command; not invoked by validation. |
 | `scripts/maintenance/` | Explicit repository cleanup and SQLite maintenance CLI entrypoints. |
 | `scripts/evidence/` | Bounded evidence utilities; the TOWNS runner remains hard-locked. |
 | `scripts/research/` | Synthetic/research/report command-line tools, separate from production inference and promotion. |
