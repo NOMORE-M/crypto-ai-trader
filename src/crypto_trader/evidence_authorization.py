@@ -19,6 +19,7 @@ import stat
 import subprocess
 import threading
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -909,7 +910,16 @@ def _parse_nonce_ledger(raw: bytes, *, trust_epoch: int) -> tuple[set[str], str]
             raise EvidenceAuthorizationError(
                 "Nonce ledger trust epoch is invalid or from the future."
             )
-        _parse_utc(record.get("claimed_at_utc"), "nonce.claimed_at_utc")
+        if epoch < previous_epoch:
+            raise EvidenceAuthorizationError("Nonce ledger trust epoch moved backwards.")
+        previous_epoch = epoch
+
+        claimed_at = _parse_utc(record.get("claimed_at_utc"), "nonce.claimed_at_utc")
+        if claimed_at > now + CLOCK_SKEW:
+            raise EvidenceAuthorizationError("Nonce ledger claim timestamp is in the future.")
+        if previous_claimed_at is not None and claimed_at < previous_claimed_at:
+            raise EvidenceAuthorizationError("Nonce ledger claim timestamps moved backwards.")
+        previous_claimed_at = claimed_at
         claimed_hash = _require_sha256(record.get("record_sha256"), "nonce.record_sha256")
         unsigned = {key: value for key, value in record.items() if key != "record_sha256"}
         actual_hash = hashlib.sha256(_canonical_json(unsigned)).hexdigest()
@@ -1051,11 +1061,11 @@ def bind_authorized_run_scope(
             "Derived public-candle fetch interval does not contain the signed feature interval."
         )
     with _BOUND_AUTHORIZATIONS_LOCK:
-        if permit.authorization_sha256 in _BOUND_AUTHORIZATIONS:
+        if permit.context.authorization_sha256 in _BOUND_AUTHORIZATIONS:
             raise EvidenceAuthorizationError(
                 "This consumed permit is already bound to a run scope."
             )
-        _BOUND_AUTHORIZATIONS.add(permit.authorization_sha256)
+        _BOUND_AUTHORIZATIONS.add(permit.context.authorization_sha256)
     return AuthorizationPermit(
         _marker=_PERMIT_MARKER,
         context=context,
@@ -1064,6 +1074,8 @@ def bind_authorized_run_scope(
         fetch_start_utc=fetch_start,
         fetch_end_utc=fetch_end,
     )
+
+
 def require_run_permit(
     permit: AuthorizationPermit | None,
     *,

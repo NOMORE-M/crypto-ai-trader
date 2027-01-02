@@ -10,9 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-import pytest
 
 from crypto_trader import evidence_authorization as auth
 
@@ -216,6 +216,60 @@ def _begin(
         max_symbols=100,
     )
     return context, authority, task
+
+
+def _nonce_record(
+    nonce: str,
+    *,
+    epoch: int,
+    claimed_at: datetime,
+    previous_sha256: str,
+) -> tuple[bytes, str]:
+    unsigned: dict[str, object] = {
+        "schema_version": 1,
+        "nonce": nonce,
+        "authorization_sha256": "a" * 64,
+        "trust_epoch": epoch,
+        "claimed_at_utc": _utc(claimed_at),
+        "previous_sha256": previous_sha256,
+    }
+    digest = hashlib.sha256(auth._canonical_json(unsigned)).hexdigest()
+    return auth._canonical_json({**unsigned, "record_sha256": digest}), digest
+
+
+def test_nonce_ledger_rejects_decreasing_trust_epoch() -> None:
+    now = datetime.now(UTC)
+    first, first_hash = _nonce_record(
+        str(uuid.uuid4()), epoch=2, claimed_at=now, previous_sha256=auth.ZERO_HASH,
+    )
+    second, _ = _nonce_record(
+        str(uuid.uuid4()), epoch=1, claimed_at=now + timedelta(seconds=1),
+        previous_sha256=first_hash,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="trust epoch moved backwards"):
+        auth._parse_nonce_ledger(first + b"\\n" + second + b"\\n", trust_epoch=2)
+
+
+def test_nonce_ledger_rejects_decreasing_claim_timestamp() -> None:
+    now = datetime.now(UTC)
+    first, first_hash = _nonce_record(
+        str(uuid.uuid4()), epoch=1, claimed_at=now, previous_sha256=auth.ZERO_HASH,
+    )
+    second, _ = _nonce_record(
+        str(uuid.uuid4()), epoch=1, claimed_at=now - timedelta(seconds=1),
+        previous_sha256=first_hash,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="claim timestamps moved backwards"):
+        auth._parse_nonce_ledger(first + b"\\n" + second + b"\\n", trust_epoch=1)
+
+
+def test_nonce_ledger_rejects_future_claim_timestamp() -> None:
+    future = datetime.now(UTC) + timedelta(hours=1)
+    record, _ = _nonce_record(
+        str(uuid.uuid4()), epoch=1, claimed_at=future, previous_sha256=auth.ZERO_HASH,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="timestamp is in the future"):
+        auth._parse_nonce_ledger(record + b"\\n", trust_epoch=1)
 
 
 def test_valid_dsse_signatures_and_scope_create_one_durable_permit(
