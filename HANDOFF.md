@@ -268,3 +268,15 @@ bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-2027010
 ```
 
 - Exact expected/actual refs must match, both main and candidate must pass, and output must include `ALL_BRANCHES=PASS`. Preserve the full result. Do not merge, delete or publish from this validation command.
+
+
+## AI-TEAM-010 DONE — PR #528 merged (2 Jan 2027)
+
+- PR #528 merged by squash as `57e8bdc0df040159d30fa49108b962e9c93781a7`, pinned to exact candidate `0396b2e1bd958b499737d362f32021e8dd60af8d` against main `35687222e1e31d6389fee62b2b158a24062b6de5`.
+- Owner VMware output supplied in the conversation shows exact EXPECTED/ACTUAL equality for main and candidate, repository Ruff PASS, strict mypy PASS, full pytest 1,266 passed / 1 skipped, fail-closed shell regression PASS, zero stage failures, `ALL_BRANCHES=PASS`. The validation-run branch-cleanup phase was dry-run only; it did not delete local refs.
+- GitHub confirms PR merged and main now `57e8bdc0df040159d30fa49108b962e9c93781a7`; merge deleted the temporary task branch.
+- AI-TEAM-010 DONE. Research lead returned to STANDBY.
+
+## Next owner-authorised task — full repository/layout and script consolidation
+
+Owner explicitly requested a whole-repository code/content freshness and structural cleanup, with the multiple script locations consolidated to a single non-overlapping scheme. Scope has been started as AI-TEAM-011 on the sole worker's identity branch, not split across W1/W2.
