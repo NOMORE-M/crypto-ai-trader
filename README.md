@@ -25,7 +25,7 @@ Missing, stale, incomplete or non-contiguous market observations are unavailable
 | `market_intelligence.py` | Exchange adapters, market discovery/storage, candle quality, features and market context. |
 | `ai_prediction_decision.py` | Forecast contracts, horizon policies, opportunity assessment and independent risk gate. |
 | `trading_execution.py` | Paper orders, fills, portfolio, protective exits, halt and reconciliation. |
-| `learning_application.py` | Labels, training/evaluation code, model registry, scheduler, runtime and dashboard. |
+| `learning_application.py` | Labels, training/evaluation APIs, model registry, scheduler, and local runtime/dashboard library. The launch command is `scripts/runtime/run_application.py`. |
 | `sqlite_maintenance.py` | Importable SQLite integrity, backup and read-only maintenance library; its CLI lives in `scripts/maintenance/sqlite_maintenance.py`. |
 
 The primary production modules live under `src/crypto_trader/`. Research-only evaluators and experiments must remain separate from production routing and promotion.
@@ -121,7 +121,7 @@ This resolves the member from the current Git branch and displays its current ro
 - **Worker model:** `worker-1` is the sole implementation worker. Legacy `w1/*` and `w2/*` branches map to that identity; there is one task, branch and worktree at a time. Former `worker-2` is retired.
 - **Active implementation:** REPO-LAYOUT-529 is active on the sole worker. Script/test and CLI boundaries are being consolidated; no product/trading behavior change is in scope.
 - **Latest completed deliverable:** SEQALERT-454-SYNTHETIC / PR #527 is merged. Its deterministic synthetic comparison passed exact-head owner VMware validation (1,266 passed / 1 skipped); it selected no detector-policy winner or production threshold and makes no market-performance claim.
-- **PR and branch hygiene:** seven redundant/superseded task refs were removed, leaving a stable 10-ref baseline (seven permanent refs and three explicitly preserved historical refs). Draft PR #528 currently adds one authorised temporary task branch, so the live inventory is 11 while it remains open. Always refresh the live PR and branch inventories before acting.
+- **PR and branch hygiene:** seven redundant/superseded task refs were removed, leaving a stable 10-ref baseline (seven permanent refs and three explicitly preserved historical refs). The live inventory is currently 11 because the authorised `worker/repo-layout-cleanup-20270102` task branch is active. Always refresh live PR and branch inventories before acting.
 - **Research follow-ups:** #454's synthetic slice is complete; empirical follow-up requires separate authorisation. #486's synthetic formula contract is delivered; empirical incremental value remains NOT_EVALUABLE. Neither is an active worker assignment.
 - **Data and governance gates:** #347 admits zero historical exact ordinary-crypto Q_t rows. #94 is OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED). #376's code hard-lock and offline regressions are complete, but the runner remains hard-locked pending owner-approved trust root/issuer, rotation/revocation, authoritative attestation location and durable one-shot nonce authority.
 - **Repository structure:** the script/test consolidation is active under issue #529. The target layout and one-runner contract are documented above; source-module decomposition remains behavior-preserving and staged.
