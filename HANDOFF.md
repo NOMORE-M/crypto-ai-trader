@@ -360,3 +360,17 @@ bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-2027010
 ## Next owner-authorised task — full repository/layout and script consolidation
 
 Owner explicitly requested a whole-repository code/content freshness and structural cleanup, with the multiple script locations consolidated to a single non-overlapping scheme. Scope has been started as AI-TEAM-011 on the sole worker's identity branch, not split across W1/W2.
+
+
+## Owner population-boundary approval — 2 January 2027
+
+- Owner approved Option B for #94: establish a separate, independently sourced research cohort; retain the historical 542-instrument universe as reference/benchmark context only, not as a mandatory membership/admission gate.
+- Decision/task packet recorded on #94 in comment [8307324482](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307324482). Mission-board update recorded on #334 in comment [8307325138](https://github.com/NOMORE-M/crypto-ai-trader/issues/334#issuecomment-8307325138).
+- Released COHORT-B-001 on #94 for public-primary-source evidence only. Worker-1 must record pickup on its own identity branch before beginning; research lead did not edit that branch. Last observed worker state: STANDBY, SHA 82e8a520afedcc0208368dbb4c41fa878f0227a.
+- Deliverable requires exact Spot identity, first actual eligible 5m candle, price-basis boundaries, positive events and demonstrably complete event-history coverage. Conditional GRAM/USDT and AERO/USDT remain leads, not admissions; an empty result remains acceptable.
+- Shared gate register updated on ai/team at commit 4c3c3cd17aedb9f8d5744b0b37d398986ca0185d.
+- #94 Stage A remains HOLD / NOT STARTED. Stage B remains BLOCKED / NOT RE-SCOPED. #376 remains a separate TOWNS governance hold. No quote capture, owner data, runtime, backfill, training, replay, calibration fitting, held-out/economic evaluation, promotion or live activity is authorised.
+
+## Resume condition
+
+Resume cohort work only when worker-1 updates its own state and starts COHORT-B-001; then review its exact primary-source evidence and adjudicate each candidate. Do not infer admission from the owner’s population-boundary approval.
