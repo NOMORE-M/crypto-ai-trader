@@ -218,3 +218,21 @@ test -z "$(git ls-remote --heads origin \
 - Live GitHub inventory: **zero open PRs**. The five open issues are #334 (mission board), #454 and #486 (research follow-ups; synthetic/design deliverables are done but empirical progression is gated), #94 (Stage A HOLD / Stage B BLOCKED), and #376 (P0 owner trust-governance hold). These are not five active implementation assignments.
 - AI-TEAM-009 is DONE. Research lead and worker-1 remain STANDBY; no implementation successor or repository-reorganisation phase is released.
 - Owner operating directive (2 Jan 2027): complete and reconcile existing work before opening new progress. Maintain the one-worker serial workflow; do not create tasks merely to keep the worker busy. Reassess only when the owner changes a gate or authorises a new, bounded task. Keep paper-only, training-disabled and live-disabled controls unchanged.
+
+
+## AI-TEAM-010 — repository instruction and workflow alignment (2 Jan 2027)
+
+- Draft PR [#528](https://github.com/NOMORE-M/crypto-ai-trader/pull/528) on branch `ai/repo-efficiency-control-plane-20270102`; base main `35687222e1e31d6389fee62b2b158a24062b6de5`; current exact head `325ee045897f812360053259ee9e0e31e94e0806`.
+- Aligns permanent `AGENTS.md`, README programme status, `CONTINUE.md`, `docs/COORDINATION.md`, W1/W2 compatibility pointers and `VM_VALIDATION.md` with the active single-worker roster and current task sources. W1/W2 historical ledgers shrink from 291,384 combined characters to 1,988-character pointers; full prior history remains in Git history.
+- Updates `scripts/vm_test.sh` usage help to refer to an independent review record rather than a retired Worker-2 review role. No executable shell logic, Python behavior, application/runtime code, model, data, trading path or safety gate changed.
+- The generic exact-branch validation procedure is documented. `scripts/owner_quality_validation.sh` itself remains pinned to the retired `w1/early-warning-actionability-scorecard-20261228` / #521 branch and was not changed in this docs-focused PR. Do not use that wrapper for PR #528.
+- PR current compare: 17 commits ahead / 0 behind; 9 files changed, 129 additions / 1,596 deletions. PR remains DRAFT; GitHub currently reports mergeable=true.
+- Exact-head owner VMware no-merge validation is required before the PR can be marked DONE or merged. Owner command (run from the existing VMware checkout; first line must be `clear`):
+
+```bash
+clear
+bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-20270102
+```
+
+- Acceptance: output must show current exact main and candidate refs, EXPECTED/ACTUAL equality, `PASS:` for both, and `ALL_BRANCHES=PASS`. Preserve the complete output. No merge or branch cleanup is requested by this command.
+- Do not modify #94 Stage A HOLD / Stage B BLOCKED or #376's TOWNS hard-lock. Worker-1 remains STANDBY; no implementation successor is released.
