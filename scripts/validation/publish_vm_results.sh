@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Append the result of one vm_test.sh invocation to the W1/W2 report files.
+# Append one exact-ref validation result to the single worker's canonical W1 report.
 # Test status and publication status are intentionally independent.
 set -uo pipefail
 
 usage() {
     cat <<'USAGE'
 Usage:
-  bash scripts/publish_vm_results.sh \
+  bash scripts/validation/publish_vm_results.sh \
     --log <vm-test-log> \
     --test-exit <numeric-exit-status> \
     --main-sha <40-character-invocation-main-sha> \
