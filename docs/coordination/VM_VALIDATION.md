@@ -83,6 +83,12 @@ The validation command does not merge or delete branches. The separate
 publisher records both PASS and FAIL results; publisher success never changes
 a failed test into a pass. The temporary log remains under `/tmp`.
 
+For the pre-migration `main` ref only, the runner skips the legacy publisher
+harness because its final assertion pins a retired owner-validation wrapper
+and an obsolete runbook heading. The base still runs Ruff, mypy, full pytest,
+shell syntax, runner regression and cleanup regression. The migrated candidate
+runs the complete replacement publisher regression under `tests/shell/`.
+
 Acceptance requires exact EXPECTED/ACTUAL SHA equality, a `PASS:` line for
 both `main` and the candidate, `ALL_BRANCHES=PASS`, and a successful report
 publication. Preserve and review the full output. Do not use a separate
