@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+
 def _load_quote_pilot_report_module():
     module_path = (
         Path(__file__).resolve().parents[2]
@@ -28,7 +29,11 @@ def _load_quote_pilot_report_module():
 
 
 _quote_report = _load_quote_pilot_report_module()
-\nCADENCE_MS, = _quote_report.CADENCE_MS,\nPILOT_WINDOW_MS, = _quote_report.PILOT_WINDOW_MS,\nQuotePilotReportError, = _quote_report.QuotePilotReportError,\nload_verified_manifest, = _quote_report.load_verified_manifest,\nquote_pilot_coverage, = _quote_report.quote_pilot_coverage,
+CADENCE_MS = _quote_report.CADENCE_MS
+PILOT_WINDOW_MS = _quote_report.PILOT_WINDOW_MS
+QuotePilotReportError = _quote_report.QuotePilotReportError
+load_verified_manifest = _quote_report.load_verified_manifest
+quote_pilot_coverage = _quote_report.quote_pilot_coverage
 
 START_MS = 1_700_000_100_000
 END_MS = START_MS + PILOT_WINDOW_MS
