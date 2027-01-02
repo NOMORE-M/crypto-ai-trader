@@ -19,15 +19,15 @@ on the runner host, out-of-band from the checkout and the authority directory.
 
 | Location | Owner and mode | Purpose |
 |---|---|---|
-| `/etc/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Out-of-band pin directory; not writable by the runner group |
-| `/etc/crypto-ai-trader/evidence-root.pin` | `root:crypto-ai-trader`, `0440` | Owner-pinned root fingerprint, trust epoch and metadata version |
-| `/var/lib/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Parent of the authority directory |
-| `/var/lib/crypto-ai-trader/evidence-authority/` | `root:crypto-ai-trader`, `0750` | Read-only-to-runner trust and STOP boundary |
+| `/etc/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Pin directory; runner group read/execute only |
+| `/etc/crypto-ai-trader/evidence-root.pin` | `root:crypto-ai-trader`, `0440` | Pinned root fingerprint, epoch and version |
+| `/var/lib/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Authority parent directory |
+| `/var/lib/crypto-ai-trader/evidence-authority/` | `root:crypto-ai-trader`, `0750` | Trust and STOP boundary |
 | `root.dsse.json` | `root:crypto-ai-trader`, `0440` | Signed public root metadata |
-| `data-readiness.dsse.json` | `root:crypto-ai-trader`, `0440` | Signed permission for the exact admitted cohort and interval |
+| `data-readiness.dsse.json` | `root:crypto-ai-trader`, `0440` | Signed cohort and interval readiness |
 | `task-authorization.dsse.json` | `root:crypto-ai-trader`, `0440` | Distinct one-run permit |
-| `STOP` | Owner-controlled; when present it is never runner-writable | Persistent emergency latch; presence means STOP |
-| `nonce-ledger.jsonl` | `root:crypto-ai-trader`, `0660`, filesystem append-only flag | Durable, exclusive one-shot nonce claims |
+| `STOP` | Owner-controlled; runner cannot write | Persistent latch; presence means STOP |
+| `nonce-ledger.jsonl` | `root:crypto-ai-trader`, `0660`, append-only | Durable one-shot nonce claims |
 
 The runner account is in the crypto-ai-trader group to read the pin,
 authority metadata, attestations and STOP state. The runner must not be able
@@ -100,8 +100,9 @@ signed statement and contains exactly:
 - cohort_manifest_sha256, evidence_sha256
 - issued_at_utc, expires_at_utc
 
-The separate cohort approval references the exact population decision on #94. The readiness statement binds the exact cohort manifest digest, the source
-evidence digest and the exact price-basis/feature interval. A closed issue
+The separate cohort approval references the exact population decision on #94.
+The readiness statement binds the cohort manifest digest, source evidence
+digest and exact price-basis/feature interval. A closed issue
 alone is not permission, and a signed readiness statement does not authorize
 a particular run. The current repository issue #94 is OPEN / NOT ACCEPTED and
 there is no admitted cohort; therefore no valid readiness statement exists
