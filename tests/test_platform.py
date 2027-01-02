@@ -504,3 +504,26 @@ def test_dashboard_settings_store_accepts_optional_text_values_and_blank_reset(
         lambda candidate: None,
     )
     assert overrides["APP_EXCHANGE_ID"] == ""
+
+def test_dashboard_settings_keeps_explicit_training_and_bootstrap_overrides(
+    tmp_path: Path,
+) -> None:
+    store = DashboardSettingsStore(tmp_path / "application_settings.json")
+
+    overrides = store.save_changes(
+        {
+            "APP_MODEL_TRAINING_ENABLED": "true",
+            "APP_HISTORY_BOOTSTRAP_ENABLED": "true",
+        },
+        {},
+        lambda candidate: None,
+    )
+
+    assert overrides == {
+        "APP_MODEL_TRAINING_ENABLED": "true",
+        "APP_HISTORY_BOOTSTRAP_ENABLED": "true",
+    }
+    effective = store.merge({})
+    assert effective["APP_MODEL_TRAINING_ENABLED"] == "true"
+    assert effective["APP_HISTORY_BOOTSTRAP_ENABLED"] == "true"
+
