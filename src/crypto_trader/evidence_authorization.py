@@ -343,7 +343,7 @@ def _parse_pin(group_gid: int) -> dict[str, object]:
     )
     if set(pin) != {
         "schema_version", "repository", "root_fingerprint_sha256",
-        "minimum_trust_epoch",
+        "minimum_trust_epoch", "minimum_metadata_version",
     }:
         raise EvidenceAuthorizationError("Out-of-band root pin has unexpected fields.")
     if pin.get("schema_version") != 1 or pin.get("repository") != REPOSITORY:
@@ -352,8 +352,11 @@ def _parse_pin(group_gid: int) -> dict[str, object]:
     if not isinstance(fingerprint, str) or SHA256_RE.fullmatch(fingerprint) is None:
         raise EvidenceAuthorizationError("Pinned root fingerprint is malformed.")
     epoch = pin.get("minimum_trust_epoch")
+    version = pin.get("minimum_metadata_version")
     if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
         raise EvidenceAuthorizationError("Pinned minimum trust epoch must be a positive integer.")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise EvidenceAuthorizationError("Pinned minimum metadata version must be a positive integer.")
     return pin
 
 
@@ -456,8 +459,11 @@ def _load_verified_authority(
         or trust_epoch < 1 or trust_epoch != pin["minimum_trust_epoch"]
     ):
         raise EvidenceAuthorizationError("Trust epoch is missing, stale, or not pinned.")
-    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-        raise EvidenceAuthorizationError("Root metadata version must be a positive integer.")
+    if (
+        isinstance(version, bool) or not isinstance(version, int)
+        or version < 1 or version != pin["minimum_metadata_version"]
+    ):
+        raise EvidenceAuthorizationError("Root metadata version is stale or not pinned.")
     revoked = root_payload.get("revoked_key_ids")
     if (
         not isinstance(revoked, list)
