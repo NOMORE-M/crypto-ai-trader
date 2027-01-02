@@ -10759,3 +10759,64 @@ DIAGNOSTICS_END
 PYTEST_FAILURE_SUMMARY=none_selected_from_log
 ============================================================
 
+============================================================
+RUN_ID=20270102T101407Z-155716
+UTC_TIMESTAMP=2027-01-02T10:14:07Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/repo-layout-cleanup-20270102
+INVOCATION_MAIN_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=0
+VM_ALL_BRANCHES_STATUS=PASS
+BRANCH=main
+EXPECTED_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+ACTUAL_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+FINAL_BRANCH_RESULT=PASS
+BRANCH_RUNNER_EXIT_STATUS=0
+ALL_STAGES=PASS
+STAGE_FAILURE_COUNT=0
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=PASS
+STAGE_MYPY=PASS
+STAGE_FULL_PYTEST=PASS
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=PASS
+STAGE_SHELL_CLEANUP_REGRESSION=PASS
+STAGE_SHELL_PUBLISHER_REGRESSION=SKIP
+STAGE_SHELL_PUBLISHER_REGRESSION_DETAIL=legacy_harness_pins_retired_owner_wrapper_and_obsolete_runbook_heading; migrated_candidate_runs_replacement_publisher_harness
+DIAGNOSTICS_BEGIN
+=========================== short test summary info ============================
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
+============================================================
+RUN_ID=20270102T101407Z-155716
+UTC_TIMESTAMP=2027-01-02T10:14:07Z
+REPORT_WORKER=worker-1
+VM_COMMAND=VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main worker/repo-layout-cleanup-20270102
+INVOCATION_MAIN_SHA=57e8bdc0df040159d30fa49108b962e9c93781a7
+PRECHECK_STATUS=NOT_RUN
+VM_TEST_EXIT_STATUS=0
+VM_ALL_BRANCHES_STATUS=PASS
+BRANCH=worker/repo-layout-cleanup-20270102
+EXPECTED_SHA=bbbf027583190478b0ee2654c9ec0b92c9dbd2d8
+ACTUAL_SHA=bbbf027583190478b0ee2654c9ec0b92c9dbd2d8
+FINAL_BRANCH_RESULT=PASS
+BRANCH_RUNNER_EXIT_STATUS=0
+ALL_STAGES=PASS
+STAGE_FAILURE_COUNT=0
+STAGE_ENV_PREFLIGHT=PASS
+STAGE_REPOSITORY_RUFF=PASS
+STAGE_MYPY=PASS
+STAGE_FULL_PYTEST=PASS
+STAGE_SHELL_SYNTAX=PASS
+STAGE_SHELL_RUNNER_REGRESSION=PASS
+STAGE_SHELL_CLEANUP_REGRESSION=PASS
+STAGE_SHELL_PUBLISHER_REGRESSION=PASS
+DIAGNOSTICS_BEGIN
+=========================== short test summary info ============================
+DIAGNOSTICS_END
+PYTEST_FAILURE_SUMMARY=none_selected_from_log
+============================================================
+
