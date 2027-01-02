@@ -127,8 +127,8 @@ Save as JSON beneath `data/research/` and pass it with
 ```
 
 Include at least six and at most 250 unique Binance crypto Spot USDT pairs,
-including the exact `TOWNS/USDT` identity. Each instrument needs separate APPROVED corporate-action, quote-coverage
-and historical symbol-rule evidence. The symbol-rule evidence must prove
+including the exact `TOWNS/USDT` identity. Each instrument needs separate
+APPROVED corporate-action, quote-coverage and historical symbol-rule evidence. The symbol-rule evidence must prove
 that tick size, lot step, minimum quantity and minimum notional were constant
 over the full fetch/outcome interval. The runner replaces current exchangeInfo
 filter values with these reviewed historical values; it does not use today's
