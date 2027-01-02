@@ -305,3 +305,8 @@ PR #527 remains DRAFT at exact current head `d0b0be4e67f0cf3ddf6a8b0065d94df662f
 - Frozen inventory: 14 deterministic scenarios over 21 complete UTC days; 28 H/tau views deduplicated to one physical q_episode_id alert. Daily false counts retained including zero days. Budget B=0.1 unchanged; point rate withheld when no-event support is NOT_EVALUABLE; formal budget disposition always NOT_EVALUABLE_SYNTHETIC_ONLY.
 - Static review: no source/test line >88 characters, no function >150 lines. No CUSUM/e-process, policy winner, threshold/calibration fitting, market/owner data, or production/live changes.
 - **Pending owner validation:** focused pytest, changed-path Ruff, strict mypy, full pytest and exact-head VMware no-merge run. No such commands have been executed yet in the owner checkout. Keep PR draft and do not merge until exact tested head passes required gates.
+
+
+## SEQALERT-454-SYNTHETIC owner-validation head — 2 January 2027
+
+Current exact head is `7f4ab236b02fc5af9946fa3379441bebac2f5b2d` after the test file was changed to load the standalone synthetic script by repository path via importlib. PR #527 is still DRAFT / OPEN / mergeable, 34 commits ahead / zero behind pinned main `aff95a108ad910ef51e442644c6e594ff05356c7`, with exactly four task paths. Owner-side focused tests, Ruff, strict mypy (explicitly include both the script and test files), full pytest and VMware no-merge validation have NOT RUN; no pass is claimed. Maintain the paper/synthetic boundary and do not merge until this exact head passes.
