@@ -2,12 +2,7 @@
 
 ## Task packet
 
-The active GitHub issue/PR is the technical task source. Every task defines:
-- Desired outcome and mission relevance.
-- Reproduction/evidence and observed behaviour.
-- Relevant files/modules and protected contracts.
-- Observable acceptance criteria and exact validation commands.
-- Dependencies and next action.
+The active GitHub issue/PR is the technical task source. Every task defines its outcome, mission relevance, evidence/reproduction, protected files/contracts, acceptance criteria, validation and dependencies in the canonical issue/PR. The assignee's member branch tracks assignment and handoff. `ai/team:QUEUE.md` is reserved for dependencies that cross member/role boundaries; it must not duplicate a member's task queue or per-task status.
 
 Avoid open-ended prompts. Work one reproducible root cause at a time.
 
@@ -47,7 +42,7 @@ A separate PR is appropriate only when at least one is true:
 - The new work has a materially different acceptance boundary, owner/risk decision, release timing or rollback strategy.
 - Keeping the changes together would make review, validation or rollback materially less safe.
 
-When a separate PR is needed, link it to the canonical parent/workstream issue and the specific child issue(s), not merely to the earlier PR. Record its dependency/order in `QUEUE.md` and keep it as a named queued task until accepted or explicitly retired. Never leave a follow-up PR outside the queue.
+When a separate PR is needed, link it to the canonical parent/workstream issue and the specific child issue(s), not merely to the earlier PR. Record the follow-up in the owning member's `STATE.json` and canonical issue. Add it to `ai/team:QUEUE.md` only when it depends on another role/member or changes shared programme ordering. Never duplicate an individual member's task row in the shared register.
 
 ### Completion and orphan prevention
 
@@ -55,8 +50,8 @@ Before declaring a task complete or merging:
 - Check all issues referenced by the PR and all related checklist items in the canonical issue.
 - Mark only genuinely completed issues closed; keep unfinished related items open and visibly queued.
 - Update the canonical issue with the merged PR link, completed checklist items, remaining work and next action.
-- Update `QUEUE.md` and worker-1 `STATE.json` / `HANDOFF.md` so every open follow-up has an owner, order, existing PR/branch (if one exists), and an activation condition.
-- Do not start the next task until the previous task's PR, linked issue states and queue disposition agree.
+- Update the owning member's `STATE.json` / `HANDOFF.md` and canonical issue so every open follow-up has an owner, order, existing PR/branch (if one exists), and an activation condition. Update the shared register only where another role/member is a real dependency.
+- Do not start the next task until the previous task's PR, linked issue state and member-owned queue disposition agree.
 
 The acceptance unit is the cohesive deliverable, not the number of issue IDs. A PR is not DONE merely because it merged if its linked follow-up obligations were left untracked.
 
@@ -66,7 +61,7 @@ The acceptance unit is the cohesive deliverable, not the number of issue IDs. A 
 - Legacy `w1/*` and `w2/*` branch prefixes both resolve to `worker-1`. New tasks should use `worker/<task>`.
 - Only one implementation task, task branch and interactive worktree may be active. Do not create a second writer or ask another worker to repair the neighbouring lane.
 - The worker may fix cross-area failures directly. Product/label/risk semantics and live authorisation remain owner-controlled.
-- Shared control-plane policy remains research-lead-owned; the active worker cannot edit `ai/team` or other member records.
+- Shared control-plane policy remains research-lead-owned; the active worker cannot edit `ai/team` or other member records. `ai/team` coordinates cross-member work but is not a parallel task-status ledger.
 - Shared GitHub workflows and governance files are coordinated with the research lead.
 
 ## Reviewer
@@ -93,7 +88,7 @@ Reviewer is an optional on-demand, read-only function, not an implementation wor
 - PR targets main, is open, ready (not draft) and GitHub reports mergeable.
 - Current PR head equals the exact SHA covered by required VMware report.
 - No unexplained new diagnostics/test failures; staged exceptions must be explicitly permitted by current quality policy.
-- Sole worker squash-merges its own PR pinned to tested SHA, verifies main contains it, then removes only its own completed implementation branch/worktree.
+- Sole worker squash-merges its own PR pinned to tested SHA, verifies main contains it, then removes only its own completed task branch/worktree. Delete a task branch only when its PR is merged or it is explicitly retired, it has no open PR, and any unique unmerged work has been archived or intentionally discarded. Keep all member identity refs, `ai/team`, `main` and append-only `vm-results`.
 - Revalidate whenever head or base changes. Never force-push.
 
 ## Escalation boundary
