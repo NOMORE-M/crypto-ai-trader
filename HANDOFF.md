@@ -39,6 +39,10 @@ Do not run the application, branch cleanup with `--apply`, TOWNS evidence, train
 
 ---
 
+## Historical handoff archive — superseded snapshots (audit context only)
+
+Everything below this heading is preserved as historical traceability. Older sections may contain task states, branch heads, validation results or “next task” notes that were accurate only at the time they were written. They are not the live queue and must not be acted on. The current task and current worker status are in the opening section and `STATE.json`; verify all work against current main, live issues/PRs and the research-lead-owned `ai/team` policy before proceeding.
+
 ## Previous completed task — LONGONLY-359
 
 PR #359 was squash-merged at `118e5d1da8040a738d871269697becbf2666c73c`, pinned to tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`. Issue #345 is closed/completed. Exact owner VMware run `20270101T145746Z-85225` passed on main and candidate with zero failures; candidate full pytest 1,244 passed / 1 skipped and focused application tests 180 passed. Published worker report commit: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
@@ -56,7 +60,7 @@ PR [#484](https://github.com/NOMORE-M/crypto-ai-trader/pull/484) was non-draft, 
 
 Delivered paths: `docs/contracts/qt_trial_ledger.md`, `docs/research/20261228-w2-q-t-trial-ledger.json`, `src/crypto_trader/q_t_trial_ledger.py`, and `tests/test_q_t_trial_ledger.py`. The disposition guard admits only `COMPLETED` / `RETAINED` comparisons; ineligible dispositions remain countable and are rejected before validation state changes. No candidate comparisons, market-data evaluation, calibration/threshold fitting, validation/test holdout inspection, training, replay, testnet, or live activity occurred. Temporal and unseen-instrument test partitions remain sealed.
 
-## Next queued task: DOCS-327 — documentation requirements after PR #523
+## Historical queue note — DOCS-327 (RETIRED / SUPERSEDED)
 
 `DOCS-327` remains QUEUED on `docs/agents-research-lead-worker-assignments-20261223` / PR #327. It must not be started until research-lead-owned PR #523 has a final disposition and the research lead confirms which #327 requirements, if any, remain unmet. No implementation task is currently active. The worker's own identity state is marked IDLE; shared `ai/team:QUEUE.md` remains research-lead owned.
 
