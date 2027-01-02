@@ -296,3 +296,12 @@ Draft PR #527 opened on `worker/seq-alert-persistence-synthetic-20270102`, exact
 ## SEQALERT-454-SYNTHETIC static review checkpoint — 2 January 2027
 
 PR #527 remains DRAFT at exact current head `d0b0be4e67f0cf3ddf6a8b0065d94df662fa8853`, 14 ahead / 0 behind pinned base `aff95a108ad910ef51e442644c6e594ff05356c7`, with only the three authorized synthetic script/test/change-note paths. Static checks of retrieved source show all functions <=125 lines and no source/test line >88 characters. Code-review fixes: full early-event denominator is retained when support is missing and recall becomes NOT_EVALUABLE; persistence triggers at actual second qualifying bar; one-bar miss metric counts only exactly one qualifying score in the frozen primary cell. No runtime tests or Ruff/mypy/VMware have run. Owner exact-head validation is required before marking ready or merge.
+
+
+## SEQALERT-454-SYNTHETIC — current owner handoff (2 January 2027)
+
+- PR: #527 (DRAFT / OPEN / mergeable), branch `worker/seq-alert-persistence-synthetic-20270102`, exact head `1abaf2ce0ce448db0eb14f4213840b371feb7c98`, base `aff95a108ad910ef51e442644c6e594ff05356c7`; 33 ahead / 0 behind; exactly four task paths.
+- Final released stopping rule: two of the latest three consecutive eligible completed five-minute bars, trigger on third bar at its actual availability. H,L,H and H,H,L trigger; H,L,L does not.
+- Frozen inventory: 14 deterministic scenarios over 21 complete UTC days; 28 H/tau views deduplicated to one physical q_episode_id alert. Daily false counts retained including zero days. Budget B=0.1 unchanged; point rate withheld when no-event support is NOT_EVALUABLE; formal budget disposition always NOT_EVALUABLE_SYNTHETIC_ONLY.
+- Static review: no source/test line >88 characters, no function >150 lines. No CUSUM/e-process, policy winner, threshold/calibration fitting, market/owner data, or production/live changes.
+- **Pending owner validation:** focused pytest, changed-path Ruff, strict mypy, full pytest and exact-head VMware no-merge run. No such commands have been executed yet in the owner checkout. Keep PR draft and do not merge until exact tested head passes required gates.
