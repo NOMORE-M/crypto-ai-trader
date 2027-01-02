@@ -19,15 +19,15 @@ on the runner host, out-of-band from the checkout and the authority directory.
 
 | Location | Owner and mode | Purpose |
 |---|---|---|
-| /etc/crypto-ai-trader/ | root:crypto-ai-trader, 0750 | Out-of-band pin directory; not writable by the runner group |
-| /etc/crypto-ai-trader/evidence-root.pin | root:crypto-ai-trader, 0440 | Owner-pinned root fingerprint, trust epoch and metadata version |
-| /var/lib/crypto-ai-trader/ | root:crypto-ai-trader, 0750 | Parent of the authority directory |
-| /var/lib/crypto-ai-trader/evidence-authority/ | root:crypto-ai-trader, 0750 | Read-only-to-runner trust and STOP boundary |
-| root.dsse.json | root:crypto-ai-trader, 0440 | Signed public root metadata |
-| data-readiness.dsse.json | root:crypto-ai-trader, 0440 | Signed permission for the exact admitted cohort and interval |
-| task-authorization.dsse.json | root:crypto-ai-trader, 0440 | Distinct one-run permit |
-| STOP | owner-controlled; when present it is never runner-writable | Persistent emergency latch; presence means STOP |
-| nonce-ledger.jsonl | root:crypto-ai-trader, 0660, filesystem append-only flag | Durable, exclusive one-shot nonce claims |
+| `/etc/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Out-of-band pin directory; not writable by the runner group |
+| `/etc/crypto-ai-trader/evidence-root.pin` | `root:crypto-ai-trader`, `0440` | Owner-pinned root fingerprint, trust epoch and metadata version |
+| `/var/lib/crypto-ai-trader/` | `root:crypto-ai-trader`, `0750` | Parent of the authority directory |
+| `/var/lib/crypto-ai-trader/evidence-authority/` | `root:crypto-ai-trader`, `0750` | Read-only-to-runner trust and STOP boundary |
+| `root.dsse.json` | `root:crypto-ai-trader`, `0440` | Signed public root metadata |
+| `data-readiness.dsse.json` | `root:crypto-ai-trader`, `0440` | Signed permission for the exact admitted cohort and interval |
+| `task-authorization.dsse.json` | `root:crypto-ai-trader`, `0440` | Distinct one-run permit |
+| `STOP` | Owner-controlled; when present it is never runner-writable | Persistent emergency latch; presence means STOP |
+| `nonce-ledger.jsonl` | `root:crypto-ai-trader`, `0660`, filesystem append-only flag | Durable, exclusive one-shot nonce claims |
 
 The runner account is in the crypto-ai-trader group to read the pin,
 authority metadata, attestations and STOP state. The runner must not be able
