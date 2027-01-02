@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** STANDBY
+**Status:** QUEUED
 
 ## Role
 
@@ -24,16 +24,24 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current status — STANDBY / no successor task released (2 January 2027)
+## Current assignment — QUEUED: SEQALERT-454-SYNTHETIC (2 January 2027)
 
 **Most recently completed assignment: `LABEL-335` — behavior-preserving historical-label extraction.**
 
 - PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) was squash-merged into `main` as `aff95a108ad910ef51e442644c6e594ff05356c7` on 2 January 2027 at 04:01:14 UTC; issue #335 is closed.
-- Exact owner VMware run `20270102T035909Z-116725` tested baseline `118e5d1da8040a738d871269697becbf2666c73c` and final candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`. Both returned `ALL_STAGES=PASS`, zero stage failures and aggregate `ALL_BRANCHES=PASS`; per-suite totals were not included in the report.
-- The seven-path task delivered the extracted historical-label implementation in `learning_labels.py`, compatibility exports from `learning_application.py`, and characterization/re-export tests. No label, schema, feature, model or trading-policy semantics changed.
-- Existing task branch `w2/c8-learning-labels-extraction-20261224` has been deleted following merge. No parallel branch or PR remains active.
-- **Next assignment:** none released. Remain STANDBY until the research lead updates `ai/team:QUEUE.md` with a mission-priority task. Do not self-assign #327/docs reorganisation, cleanup, data capture/replay, training or live work.
-- Project gates remain unchanged: #94 OPEN / NOT ACCEPTED, #347 has zero admitted exact historical ordinary-crypto Q_t rows, paper-only, training disabled and live disabled.
+- Exact owner VMware run `20270102T035909Z-116725` tested baseline `118e5d1da8040a738d871269697becbf2666c73c` and candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`. Both returned `ALL_STAGES=PASS`, zero stage failures and aggregate `ALL_BRANCHES=PASS`; per-suite totals were not included.
+- Seven-path scope completed: extracted historical labels, preserved legacy imports and persisted semantics, and merged characterization/compatibility tests. Task branch deleted.
+
+**Released task:** [issue #454](https://github.com/NOMORE-M/crypto-ai-trader/issues/454), research-lead release comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
+
+- Task ID: `SEQALERT-454-SYNTHETIC`; status QUEUED.
+- Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`, from exact main `aff95a108ad910ef51e442644c6e594ff05356c7`.
+- Scope: deterministic synthetic falsification only, comparing the frozen single-bar first-crossing reference with the predeclared two-of-three completed-eligible-bar persistence rule using the same threshold and actual availability of the second qualifying bar.
+- Preserve the 28 H/tau diagnostic views, one first alert per physical `q_episode_id`, no backdating/re-arm within an episode, complete-day denominator and B=0.1 false physical episodes/day. Test sparse/dense shocks, clustered no-event days, one-bar surges, isolated/alternating/persistent scores, delayed forecasts, missing/gap-invalid rows and censoring.
+- Explicit exclusions: CUSUM/e-process, policy winner selection, threshold or calibration fitting, production detector/feature/model/schema/decision/risk/trading changes, market/owner data, quote capture, replay/backfill, training, validation/test access, promotion, testnet/live and workflow edits. Synthetic rates are not real-world guarantees or market-performance evidence.
+- No branch or PR exists yet. On pickup, run the current identity resolver, create the branch from the pinned main SHA, then update this state/handoff with the live branch head. Keep the issue open; create one PR only after implementation.
+
+**Project gates:** #94 OPEN / NOT ACCEPTED, Stage A HOLD / NOT STARTED and Stage B BLOCKED / NOT RE-SCOPED; #347 admits zero exact historical ordinary-crypto Q_t rows; #376 remains a governance hold with TOWNS hard-locked. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
 
 **Previous completed assignment:** LONGONLY-359 — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`, run `20270101T145746Z-85225`; candidate pytest 1,244 passed / 1 skipped, focused application tests 180 passed.
 
