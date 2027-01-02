@@ -9,6 +9,7 @@ from scripts.seq_alert_persistence_synthetic import (
     POLICY_PERSISTENCE,
     POLICY_SINGLE,
     SYNTHETIC_CROSSING_THRESHOLD,
+    BarStatus,
     EpisodeOutcome,
     ScanStatus,
     SyntheticScenario,
@@ -220,6 +221,27 @@ def test_censored_episode_is_not_fabricated_as_false_or_early() -> None:
         assert summary["evaluated_episode_count"] == 0
 
 
+
+
+
+def test_post_censor_high_scores_cannot_trigger_either_policy() -> None:
+    scenario = _scenario("censored_episode")
+    episode = scenario.episodes[0]
+    assert episode.cells[0].bars[2].status is BarStatus.POST_CENSOR
+    assert episode.cells[0].bars[3].status is BarStatus.POST_CENSOR
+
+    for policy in (POLICY_SINGLE, POLICY_PERSISTENCE):
+        result = scan_episode(
+            episode.q_episode_id,
+            episode.cells,
+            threshold=SYNTHETIC_CROSSING_THRESHOLD,
+            policy=policy,
+        )
+        assert result.status is ScanStatus.NOT_EVALUABLE
+        assert result.alert is None
+        cell_result = result.cell_scans[0][1]
+        assert cell_result.eligible_bar_count == 2
+        assert cell_result.unavailable_bar_count == 2
 
 def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     report = run_scenario(_scenario("valid_new_episode_rearm"))
