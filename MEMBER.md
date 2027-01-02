@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** QUEUED
+**Status:** ACTIVE
 
 ## Role
 
@@ -24,7 +24,7 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current assignment — QUEUED: SEQALERT-454-SYNTHETIC (2 January 2027)
+## Current assignment — ACTIVE: SEQALERT-454-SYNTHETIC (2 January 2027)
 
 **Most recently completed assignment: `LABEL-335` — behavior-preserving historical-label extraction.**
 
@@ -34,12 +34,12 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 **Released task:** [issue #454](https://github.com/NOMORE-M/crypto-ai-trader/issues/454), research-lead release comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
 
-- Task ID: `SEQALERT-454-SYNTHETIC`; status QUEUED.
+- Task ID: `SEQALERT-454-SYNTHETIC`; status ACTIVE.
 - Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`, from exact main `aff95a108ad910ef51e442644c6e594ff05356c7`.
 - Scope: deterministic synthetic falsification only, comparing the frozen single-bar first-crossing reference with the predeclared two-of-three completed-eligible-bar persistence rule using the same threshold and actual availability of the second qualifying bar.
 - Preserve the 28 H/tau diagnostic views, one first alert per physical `q_episode_id`, no backdating/re-arm within an episode, complete-day denominator and B=0.1 false physical episodes/day. Test sparse/dense shocks, clustered no-event days, one-bar surges, isolated/alternating/persistent scores, delayed forecasts, missing/gap-invalid rows and censoring.
 - Explicit exclusions: CUSUM/e-process, policy winner selection, threshold or calibration fitting, production detector/feature/model/schema/decision/risk/trading changes, market/owner data, quote capture, replay/backfill, training, validation/test access, promotion, testnet/live and workflow edits. Synthetic rates are not real-world guarantees or market-performance evidence.
-- No branch or PR exists yet. On pickup, run the current identity resolver, create the branch from the pinned main SHA, then update this state/handoff with the live branch head. Keep the issue open; create one PR only after implementation.
+- Branch exists at exact pinned main SHA `aff95a108ad910ef51e442644c6e594ff05356c7` (0 ahead / 0 behind; no PR). The resolver could not be run in this GitHub-only session; identity and assignment were verified from the live control plane. Implementation is underway. Keep the issue open; create one PR only after implementation.
 
 **Project gates:** #94 OPEN / NOT ACCEPTED, Stage A HOLD / NOT STARTED and Stage B BLOCKED / NOT RE-SCOPED; #347 admits zero exact historical ordinary-crypto Q_t rows; #376 remains a governance hold with TOWNS hard-locked. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
 
