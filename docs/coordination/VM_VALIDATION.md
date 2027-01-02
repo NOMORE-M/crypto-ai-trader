@@ -10,25 +10,30 @@ Do not use `set -e`, `exit`, `exec`, `logout` or a status-propagating
 pipeline. Capture test and publication exit codes separately; a successful
 publisher must never relabel failed tests as green.
 
-PR #518 has merged the report publisher onto `main`. PR #521 is the
-single active implementation task. The wrapper below validates `main` and
-the exact remote head of the current worker branch with `--no-merge`,
-runs the shell/publisher prechecks, and publishes the report to `vm-results`.
-It captures test and publication status independently; publication success
-never changes a failed test into a pass.
+For a task PR, run the exact current `main` ref and exact task branch in
+validation-only mode. Substitute the branch from the live PR and member
+`STATE.json`; never use a remembered branch name or an old task checkpoint.
 
 ```
 clear
-bash scripts/owner_quality_validation.sh
+bash scripts/vm_test.sh --no-merge main <exact-task-branch>
 ```
+
+This command runs the branch-local full quality runner in isolated detached
+worktrees and does not merge or delete branches. Do not use
+`scripts/owner_quality_validation.sh` for a new assignment while that helper
+is still pinned to the retired W1 #521 branch. Use the generic command above
+until the helper is made branch-agnostic and regression-tested. The result
+must show exact EXPECTED/ACTUAL SHA equality, a `PASS:` line for the current
+branch, and `ALL_BRANCHES=PASS` before it is accepted.
 
 There is one implementation worker. Each run appends `main` plus the selected
 task-branch records to `VM Results W1.txt` only. The legacy
-`VM Results W2.txt` remains present and byte-for-byte unchanged; both files
-remain available as historical evidence. The `vm-results` branch is an
-orphaned report-only branch whose tree contains exactly those two files.
-Each publisher commit stages and pushes only `VM Results W1.txt`; full VM
-logs stay under `/tmp` and are never pushed.
+`VM Results W2.txt` remains present and byte-for-byte unchanged as historical
+evidence. The `vm-results` branch is an orphaned report-only branch whose
+tree contains exactly those two files. Each publisher commit stages and
+pushes only `VM Results W1.txt`; full VM logs stay under `/tmp` and are never
+pushed.
 The publisher fetches only the `vm-results` ref, safely accepts its one-time
 root rewrite, and uses a normal non-force push with bounded retry on a race.
 Test status and publication status remain independent:
@@ -42,10 +47,12 @@ Test status and publication status remain independent:
   publisher copies local report outputs into a unique
   `/tmp/crypto-ai-trader-vm-results/<run-id>/` directory.
 
-Workers fetch `origin/vm-results` and consume only their own named report.
-Reject missing, stale, wrong-branch or wrong-SHA results. Accept a branch
-record only when EXPECTED_SHA equals ACTUAL_SHA and the current remote branch
-head, FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS.
+The sole worker fetches `origin/vm-results` and may read both legacy files to
+reconcile prior evidence. New results are recorded only in `VM Results W1.txt`;
+`VM Results W2.txt` is read-only historical context. Reject missing, stale,
+wrong-branch or wrong-SHA results. Accept a branch record only when
+EXPECTED_SHA equals ACTUAL_SHA and the current remote branch head,
+FINAL_BRANCH_RESULT=PASS, and ALL_STAGES=PASS.
 
 A fully green test run still requires exact `PASS:` lines and
 `ALL_BRANCHES=PASS`. This transport cleanup does not authorize data capture,
