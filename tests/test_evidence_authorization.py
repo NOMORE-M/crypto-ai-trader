@@ -589,6 +589,57 @@ def test_unexpected_attestation_field_is_rejected(
         )
 
 
+
+def test_hard_linked_trust_file_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authority, *_ = _fixture(tmp_path, monkeypatch)
+    source = authority / auth.ROOT_ENVELOPE
+    alias = tmp_path / "root-alias.dsse.json"
+    os.link(source, alias)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="hard-link aliases"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
+
+
+def test_nonce_claim_fails_closed_without_append_only_filesystem_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, authority, _task = _begin(tmp_path, monkeypatch)
+    monkeypatch.setattr(auth, "_has_append_only_flag", lambda _fd: False)
+    with pytest.raises(auth.EvidenceAuthorizationError, match="append-only"):
+        auth.finalize_evidence_authorization(
+            context,
+            cohort_manifest_sha256=COHORT_DIGEST,
+            forecast_manifest_sha256=FORECAST_DIGEST,
+        )
+    assert (authority / auth.NONCE_LEDGER).read_bytes() == b""
+
+
+def test_unexpected_nested_readiness_claim_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixture(
+        tmp_path,
+        monkeypatch,
+        readiness_overrides={
+            "issue_94": {
+                "number": 94,
+                "status": "ACCEPTED",
+                "decision_reference": "approved",
+                "self_authorized": True,
+            }
+        },
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="unexpected fields"):
+        auth.begin_evidence_authorization(
+            repo_root=tmp_path, case_id="towns-case", start_utc=START,
+            end_utc=END, max_symbols=100,
+        )
+
+
 def test_stale_signed_nonce_ledger_checkpoint_is_rejected_as_possible_rollback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
