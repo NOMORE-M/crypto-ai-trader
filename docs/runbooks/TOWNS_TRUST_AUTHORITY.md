@@ -94,13 +94,13 @@ signed statement and contains exactly:
 - schema_version: 1, statement_type: data-readiness, issuer,
   trust_epoch, repository
 - issue_94: number 94, status ACCEPTED, decision_reference
-- cohort_decision: issue_number 347, status APPROVED, reference,
+- cohort_decision: issue_number 94, status APPROVED, reference,
   population_id
 - interval: exact start_utc, end_utc
 - cohort_manifest_sha256, evidence_sha256
 - issued_at_utc, expires_at_utc
 
-The readiness statement binds the exact cohort manifest digest, the source
+The separate cohort approval references the exact population decision on #94. The readiness statement binds the exact cohort manifest digest, the source
 evidence digest and the exact price-basis/feature interval. A closed issue
 alone is not permission, and a signed readiness statement does not authorize
 a particular run. The current repository issue #94 is OPEN / NOT ACCEPTED and
