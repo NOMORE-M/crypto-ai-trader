@@ -49,8 +49,8 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
     exit 1
 fi
 
-if [[ ! -f "$REPO_ROOT/scripts/validation/run_tests.sh" || ! -f "$REPO_ROOT/scripts/maintenance/cleanup_branches.sh" ]]; then
-    echo "ERROR: the test runner or cleanup helper is missing from the invocation branch." >&2
+if [[ ! -f "$REPO_ROOT/scripts/validation/run_tests.sh" ]]; then
+    echo "ERROR: the branch-local validation runner is missing from the invocation branch." >&2
     exit 1
 fi
 
@@ -65,10 +65,6 @@ export TEST_PATH
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crypto-ai-trader-vm-test.XXXXXX")"
 WORKTREE_ROOT="$TEMP_DIR/worktrees"
 mkdir -p "$WORKTREE_ROOT" "$TEMP_DIR/home"
-CLEANUP_COPY="$TEMP_DIR/cleanup_branches.sh"
-cp "$REPO_ROOT/scripts/maintenance/cleanup_branches.sh" "$CLEANUP_COPY"
-chmod u+x "$CLEANUP_COPY"
-
 WORKTREES=()
 cleanup_temp() {
     local worktree
@@ -299,19 +295,7 @@ done
 
 echo
 echo "===== Branch cleanup ====="
-set +e
-if [[ "$no_merge" -eq 1 ]]; then
-    echo "Validation-only mode: cleanup is dry-run; no branches will be deleted."
-    REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY" --dry-run
-else
-    REPO_ROOT="$REPO_ROOT" bash "$CLEANUP_COPY"
-fi
-cleanup_exit="$?"
-set -e
-if [[ "$cleanup_exit" -ne 0 ]]; then
-    echo "FAIL: branch cleanup exited with status $cleanup_exit."
-    failed=1
-fi
+echo "Automatic broad branch cleanup is disabled. Merge mode deletes only the PR branch via GitHub; all other refs require a separate audited cleanup run."
 
 echo
 echo "FINAL_STATUS:"
