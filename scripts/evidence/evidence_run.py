@@ -139,7 +139,20 @@ def require_evidence_authorization(environ: Mapping[str, str]) -> None:
     raise EvidenceRunError(LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON)
 
 
-def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> Path:
+def research_path(
+    path_value: str | Path,
+    repo_root: Path,
+    field_name: str,
+    *,
+    authorization_context: AuthorizationContext,
+) -> Path:
+    try:
+        _require_manifest_read_authorization(
+            authorization_context,
+            Path(path_value) if Path(path_value).is_absolute() else repo_root / path_value,
+        )
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     research_root = repo_root / "data" / "research"
     if any(part.is_symlink() for part in (repo_root / "data", research_root) if part.exists()):
         raise EvidenceRunError("Refusing a symlink in the data/research path.")
@@ -811,6 +824,10 @@ async def fetch_public_candles(
                     end_time=fetch_end,
                     limit=1000,
                 ))
+                try:
+                    _require_run_permit(permit)
+                except EvidenceAuthorizationError as exc:
+                    raise EvidenceRunError(str(exc)) from exc
                 if not values:
                     return key, None, "no_candles_returned"
                 if any(
@@ -943,8 +960,14 @@ async def run_towns_case(
         )
     except EvidenceAuthorizationError as exc:
         raise EvidenceRunError(str(exc)) from exc
-    cohort_path = research_path(cohort_manifest_path, root, "cohort_manifest")
-    forecast_path = research_path(forecast_manifest_path, root, "forecast_manifest")
+    cohort_path = research_path(
+        cohort_manifest_path, root, "cohort_manifest",
+        authorization_context=authorization_context,
+    )
+    forecast_path = research_path(
+        forecast_manifest_path, root, "forecast_manifest",
+        authorization_context=authorization_context,
+    )
     cohort_manifest, cohort_digest = load_json(
         cohort_path, "cohort_manifest", authorization_context=authorization_context,
     )
