@@ -2625,3 +2625,12 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Pull request: [#532](https://github.com/NOMORE-M/crypto-ai-trader/pull/532)
 - Summary: Make absent configuration fail safe by defaulting scheduled model training and historical bootstrap to disabled in runtime config factories, dashboard setting defaults and `.env.example`. Preserve explicit environment/dashboard `true` overrides and the paper LONG Spot order notional. Add regressions for default config/factory construction, scheduling suppression and direct manual-queue rejection without invoking the HTTP route or starting training/bootstrap.
 - Validation: pending exact-head owner VMware no-merge run and W1 report publication.
+
+
+## PR #533 — feat(security): add offline TOWNS trust verification and persistent STOP
+
+- Merged (UTC): pending.
+- Merge commit: pending.
+- Pull request: [#533](https://github.com/NOMORE-M/crypto-ai-trader/pull/533).
+- Summary: Implemented owner-pinned offline Ed25519/DSSE trust verification, separate exact-cohort #94 readiness and one-run #376 task permissions, persistent owner-only STOP, protected host-local trust files, and a durable append-only one-shot nonce ledger with strict signed scope and replay checks. Wired the TOWNS runner and direct helper entrypoints through manifest-bound, single-use permits. Added deterministic synthetic-key/temp-directory regressions and documented owner provisioning and rollback boundaries. No owner host provisioning, real key handling, TOWNS invocation, market data, app/runtime, training, calibration, replay, evaluation, promotion, testnet, live activity or workflow edits occurred.
+- Validation: worker environment had no mounted repository checkout or SSH/VM execution tool. Local resolver, focused tests, Ruff, strict mypy, full pytest and shell checks are NOT RUN in this session. Exact-head owner VMware no-merge validation is required before merge. The PR remains draft and TOWNS remains hard-locked; owner provisioning/attestation is a separate post-merge gate.
