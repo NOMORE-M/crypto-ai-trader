@@ -203,7 +203,12 @@ for branch in "$@"; do
         continue
     fi
 
-    branch_runner="$worktree_path/scripts/validation/run_tests.sh"
+    if [[ "$branch" == "main" && -n "${VM_MAIN_RUNNER_OVERRIDE:-}" ]]; then
+        branch_runner="$VM_MAIN_RUNNER_OVERRIDE"
+        echo "RUNNER_OVERRIDE=main uses the single candidate runner against the base ref."
+    else
+        branch_runner="$worktree_path/scripts/validation/run_tests.sh"
+    fi
     if [[ ! -f "$branch_runner" ]]; then
         echo "FAIL: branch $branch has no usable scripts/validation/run_tests.sh at $actual_head."
         failed=1
