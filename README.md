@@ -26,9 +26,27 @@ Missing, stale, incomplete or non-contiguous market observations are unavailable
 | `ai_prediction_decision.py` | Forecast contracts, horizon policies, opportunity assessment and independent risk gate. |
 | `trading_execution.py` | Paper orders, fills, portfolio, protective exits, halt and reconciliation. |
 | `learning_application.py` | Labels, training/evaluation code, model registry, scheduler, runtime and dashboard. |
-| `sqlite_maintenance.py` | SQLite integrity, backup and read-only maintenance operations. |
+| `sqlite_maintenance.py` | Importable SQLite integrity, backup and read-only maintenance library; its CLI lives in `scripts/maintenance/sqlite_maintenance.py`. |
 
 The primary production modules live under `src/crypto_trader/`. Research-only evaluators and experiments must remain separate from production routing and promotion.
+
+
+## Repository layout
+
+| Location | Sole responsibility |
+|---|---|
+| `src/crypto_trader/` | Importable application and domain libraries. No standalone command-line dispatchers. |
+| `scripts/validation/` | The one full quality runner, exact-ref VMware orchestrator, shared ref helper and append-only VM-results publisher. |
+| `scripts/maintenance/` | Explicit repository cleanup and SQLite maintenance CLI entrypoints. |
+| `scripts/evidence/` | Bounded evidence utilities; the TOWNS runner remains hard-locked. |
+| `scripts/research/` | Synthetic/research/report command-line tools, separate from production inference and promotion. |
+| `tests/` | All Python tests; script-specific tests live in `tests/scripts/`, shell regressions in `tests/shell/`. |
+| `.github/workflows/` | GitHub-hosted orchestration only; the owner VMware runner remains the validation authority. |
+| `docs/` | Contracts, research and operator runbooks; no executable script source. |
+
+Start with [the script catalogue](scripts/README.md). There is one canonical
+quality runner: `bash scripts/validation/run_tests.sh`. The VM orchestrator
+calls that same branch-local runner at each exact ref.
 
 ## Safety configuration
 
@@ -67,9 +85,9 @@ Open the dashboard locally at [http://127.0.0.1:8765](http://127.0.0.1:8765). It
 
 ## Quality checks
 
-Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and fail-closed shell regressions.
+Owner VMware is the authoritative environment for repository validation. Hosted GitHub Actions are not an acceptance substitute. Required final checks are `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, shell syntax checks and the shell regression harnesses, all driven by `bash scripts/validation/run_tests.sh`.
 
-The guarded owner helper `scripts/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
+The single VMware orchestrator `scripts/validation/vm_test.sh` checks exact remote branch heads in detached worktrees. Use the exact `--no-merge` command for validation. Do not clean/reset an owner's checkout or remove untracked files to make it appear tidy.
 
 ## AI team identity
 
@@ -100,12 +118,12 @@ This resolves the member from the current Git branch and displays its current ro
 
 <!-- PROGRAMME-STATUS -->
 - **Worker model:** `worker-1` is the sole implementation worker. Legacy `w1/*` and `w2/*` branches map to that identity; there is one task, branch and worktree at a time. Former `worker-2` is retired.
-- **Active implementation:** none. Worker-1 is STANDBY with no active or queued assignment. The research lead is validating documentation/control-plane PR #528; no product implementation is active.
+- **Active implementation:** REPO-LAYOUT-529 is active on the sole worker. Script/test and CLI boundaries are being consolidated; no product/trading behavior change is in scope.
 - **Latest completed deliverable:** SEQALERT-454-SYNTHETIC / PR #527 is merged. Its deterministic synthetic comparison passed exact-head owner VMware validation (1,266 passed / 1 skipped); it selected no detector-policy winner or production threshold and makes no market-performance claim.
 - **PR and branch hygiene:** seven redundant/superseded task refs were removed, leaving a stable 10-ref baseline (seven permanent refs and three explicitly preserved historical refs). Draft PR #528 currently adds one authorised temporary task branch, so the live inventory is 11 while it remains open. Always refresh the live PR and branch inventories before acting.
 - **Research follow-ups:** #454's synthetic slice is complete; empirical follow-up requires separate authorisation. #486's synthetic formula contract is delivered; empirical incremental value remains NOT_EVALUABLE. Neither is an active worker assignment.
 - **Data and governance gates:** #347 admits zero historical exact ordinary-crypto Q_t rows. #94 is OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED). #376's code hard-lock and offline regressions are complete, but the runner remains hard-locked pending owner-approved trust root/issuer, rotation/revocation, authoritative attestation location and durable one-shot nonce authority.
-- **Repository structure:** the shared AI control plane is the task/role source of truth. The larger `src/crypto_trader/`, `tests/` and `scripts/` reorganisation remains a separate milestone requiring explicit approval and behavior-preserving validation.
+- **Repository structure:** the script/test consolidation is active under issue #529. The target layout and one-runner contract are documented above; source-module decomposition remains behavior-preserving and staged.
 - **Quality acceptance:** the latest accepted candidate passed repository Ruff, strict mypy, full pytest and fail-closed shell regression. A prior exact-head result is not a substitute for validation of a future changed head.
 - **Evidence limit:** synthetic results establish test/evaluator correctness only. Real-market early-warning lift, entry EQ, false-alert performance, calibration and profitability remain NOT_EVALUABLE.
 - **Safety:** paper only; `APP_MODEL_TRAINING_ENABLED=false`; `LIVE_TRADING_ENABLED=false`; private credentials blank; TOWNS real-data runner hard-locked.
