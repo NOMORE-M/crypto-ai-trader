@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 import crypto_trader.sqlite_maintenance as sqlite_maintenance_module
-from crypto_trader.sqlite_maintenance import main as legacy_main
 from crypto_trader.sqlite_maintenance import (
     _REQUIRED_INDEXES,
     _REQUIRED_TABLES,
@@ -22,6 +21,7 @@ from crypto_trader.sqlite_maintenance import (
     market_data_coverage,
     verify_stores,
 )
+from crypto_trader.sqlite_maintenance import main as legacy_main
 
 
 def _load_sqlite_maintenance_cli():
