@@ -173,6 +173,12 @@ def _validate_stat(
 ) -> None:
     if not stat.S_ISREG(metadata.st_mode) and field_name != "authority directory":
         raise EvidenceAuthorizationError(f"{field_name} must be a regular file.")
+    if (
+        field_name != "authority directory"
+        and stat.S_ISREG(metadata.st_mode)
+        and metadata.st_nlink != 1
+    ):
+        raise EvidenceAuthorizationError(f"{field_name} must not have hard-link aliases.")
     if field_name == "authority directory" and not stat.S_ISDIR(metadata.st_mode):
         raise EvidenceAuthorizationError("Authority path must be a directory.")
     if metadata.st_uid != AUTHORITY_OWNER_UID or metadata.st_gid != group_gid:
@@ -511,7 +517,12 @@ def _load_verified_authority(
     revoked = root_payload.get("revoked_key_ids")
     if (
         not isinstance(revoked, list)
-        or any(not isinstance(value, str) for value in revoked)
+        or any(
+            not isinstance(value, str)
+            or not value.startswith("sha256:")
+            or SHA256_RE.fullmatch(value.removeprefix("sha256:")) is None
+            for value in revoked
+        )
         or len(set(revoked)) != len(revoked)
         or key_id in revoked
     ):
@@ -604,6 +615,16 @@ def begin_evidence_authorization(
     issue_94 = readiness.get("issue_94")
     cohort_decision = readiness.get("cohort_decision")
     interval = readiness.get("interval")
+    if isinstance(issue_94, dict) and set(issue_94) != {
+        "number", "status", "decision_reference",
+    }:
+        raise EvidenceAuthorizationError("Signed issue #94 decision has unexpected fields.")
+    if isinstance(cohort_decision, dict) and set(cohort_decision) != {
+        "issue_number", "status", "reference", "population_id",
+    }:
+        raise EvidenceAuthorizationError("Signed cohort decision has unexpected fields.")
+    if isinstance(interval, dict) and set(interval) != {"start_utc", "end_utc"}:
+        raise EvidenceAuthorizationError("Signed data-readiness interval has unexpected fields.")
     issue_94_number = issue_94.get("number") if isinstance(issue_94, dict) else None
     if (
         not isinstance(issue_94, dict)
