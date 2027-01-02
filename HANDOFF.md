@@ -487,3 +487,14 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Post-merge GitHub Actions run `53290602195` is still IN_PROGRESS at last refresh; Ruff and strict mypy passed on Python 3.11 and 3.12, full pytest steps were still running. Acceptance is supported by the pre-merge exact-candidate Actions run `53287972048` and exact-head VMware run above; do not relabel the post-merge run as complete.
 - Local prescribed identity resolver and local test commands were not executed in this session: no repository checkout was mounted and GitHub DNS resolution from the container failed. The live control plane, GitHub refs/PR/issue, Actions and persisted VMware report were read through the connected GitHub integration. No local files were modified.
 - Worker queue: all earlier items remain DONE/RETIRED; SAFE-DEFAULTS-001 is now DONE with tested head, VM run, report commit and merge SHA recorded in `STATE.json`. No next assignment is released or queued. Worker-1 returns to STANDBY; do not self-assign.
+
+
+## SAFE-DEFAULTS-001 — post-merge CI final confirmation (2 January 2027)
+
+- Post-merge Actions run [53290602195](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/53290602195) completed SUCCESS on merge commit `0f01b6727599f9e854af13ddc82d1f2dbf3b28c2`.
+- Python 3.12 job `165033929846`: `ruff check .` — `All checks passed!`; strict mypy — `Success: no issues found in 34 source files`; full pytest — `1,398 passed, 1 skipped in 169.18s`.
+- Python 3.11 job `165033929877`: same Ruff and mypy outcomes; full pytest — `1,398 passed, 1 skipped in 101.87s`.
+- The sole skip in both jobs is the explicitly opt-in read-only public Binance integration test (`BINANCE_PUBLIC_INTEGRATION=1`).
+- The post-merge change-history workflow is reported as SKIPPED because this was a push/merge run, not a PR validation event. The merged PR had already passed the change-history check on pre-merge Actions run `53287972048`.
+- Current worker disposition remains STANDBY. Fresh main is `ff1c6d395d06c8e32e423064dab711dc63deea3a`; worker state shows no active/queued successor, no open PR exists, and the only open issues are #334 (mission board), #454/#486 (research follow-ups not released for empirical/production progression), #94 (Stage A HOLD / Stage B BLOCKED) and #376 (TOWNS governance HOLD). No task was started or inferred from these gated issues.
+- The prescribed local identity resolver remains NOT RUN because no project checkout is mounted in this session. A filesystem probe found only unrelated Git repositories under `/opt`; `git rev-parse --show-toplevel` from `/` returned `fatal: not a git repository`. The current role, assignment, queue, policy, GitHub refs, issue comments, PR state and validation evidence were read through the connected GitHub integration. No local files were modified.
