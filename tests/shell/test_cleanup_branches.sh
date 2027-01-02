@@ -33,6 +33,7 @@ make_branch() {
     if [[ "$merge" == "yes" ]]; then
         git -C "$REPO" checkout main >/dev/null
         git -C "$REPO" merge --no-ff "$name" -m "merge $name" >/dev/null
+        git -C "$REPO" push origin main >/dev/null 2>&1
     fi
     git -C "$REPO" push origin "$name" >/dev/null 2>&1
 }
