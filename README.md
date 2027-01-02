@@ -87,7 +87,6 @@ This resolves the member from the current Git branch and displays its current ro
 - [Model signal and surge-evaluation contract](docs/contracts/model_signal.md)
 - [Backtest API contract](docs/contracts/backtest_api.md)
 - [Change history](docs/CHANGE_HISTORY.md)
-- [Current worker status and handoff](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1)
 - [Quality-repair acceptance rules](docs/coordination/QUALITY_REPAIR.md)
 - [Shared team roster and policy](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team)
 - [Cross-member dependency register](https://github.com/NOMORE-M/crypto-ai-trader/blob/ai/team/QUEUE.md)
@@ -101,7 +100,7 @@ This resolves the member from the current Git branch and displays its current ro
 
 <!-- PROGRAMME-STATUS -->
 - **Worker model:** `worker-1` is the sole implementation worker. Legacy `w1/*` and `w2/*` branches map to that identity; there is one task, branch and worktree at a time. Former `worker-2` is retired.
-- **Active implementation:** none. Worker-1 and the research lead are STANDBY; the worker's member queue contains no active or queued assignment.
+- **Active implementation:** none. Worker-1 is STANDBY with no active or queued assignment. The research lead is validating documentation/control-plane PR #528; no product implementation is active.
 - **Latest completed deliverable:** SEQALERT-454-SYNTHETIC / PR #527 is merged. Its deterministic synthetic comparison passed exact-head owner VMware validation (1,266 passed / 1 skipped); it selected no detector-policy winner or production threshold and makes no market-performance claim.
 - **PR and branch hygiene:** seven redundant/superseded task refs were removed; 10 remote refs remain, including seven permanent refs and three explicitly preserved historical refs. Always refresh the live PR and branch inventories before acting; see the Git-native branch audit in `ai/team:QUEUE.md`.
 - **Research follow-ups:** #454's synthetic slice is complete; empirical follow-up requires separate authorisation. #486's synthetic formula contract is delivered; empirical incremental value remains NOT_EVALUABLE. Neither is an active worker assignment.
