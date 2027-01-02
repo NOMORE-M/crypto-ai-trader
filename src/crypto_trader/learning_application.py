@@ -4023,7 +4023,7 @@ class ApplicationRuntimeConfig:
         """Build explicit runtime settings from an environment mapping."""
         bootstrap_enabled_text = environ.get(
             "APP_HISTORY_BOOTSTRAP_ENABLED",
-            "true",
+            "false",
         ).strip().lower()
         if bootstrap_enabled_text not in {"true", "false"}:
             raise ValueError("APP_HISTORY_BOOTSTRAP_ENABLED must be true or false.")
@@ -4116,7 +4116,7 @@ def _runtime_prediction_config(config: ApplicationRuntimeConfig) -> PredictionCo
 class ModelTrainingRuntimeConfig:
     """Resource-bounded, retryable scheduled training configuration."""
 
-    enabled: bool = True
+    enabled: bool = False
     interval_seconds: float = 86400.0
     retry_interval_seconds: float = 3600.0
     history_candle_limit: int = 60000
@@ -4249,7 +4249,7 @@ class ModelTrainingRuntimeConfig:
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> ModelTrainingRuntimeConfig:
         """Build scheduled training controls from environment variables."""
-        enabled_text = environ.get("APP_MODEL_TRAINING_ENABLED", "true").strip().lower()
+        enabled_text = environ.get("APP_MODEL_TRAINING_ENABLED", "false").strip().lower()
         if enabled_text not in {"true", "false"}:
             raise ValueError("APP_MODEL_TRAINING_ENABLED must be true or false.")
         ablation_enabled_text = environ.get(
