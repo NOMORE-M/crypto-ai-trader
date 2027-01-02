@@ -63,6 +63,7 @@ FS_APPEND_FL = 0x00000020
 
 _CONTEXT_MARKER = object()
 _PERMIT_MARKER = object()
+_BOUND_AUTHORIZATIONS: set[str] = set()
 
 
 class EvidenceAuthorizationError(RuntimeError):
@@ -82,6 +83,7 @@ class AuthorizationContext:
     start_utc: datetime
     end_utc: datetime
     max_symbols: int
+    repo_root: Path
     expires_at_utc: datetime
     expected_nonce_ledger_head_sha256: str
     authorization_sha256: str
@@ -722,6 +724,7 @@ def begin_evidence_authorization(
         start_utc=start,
         end_utc=end,
         max_symbols=max_symbols,
+        repo_root=repo_root.resolve(),
         expires_at_utc=min(task_expiry, readiness_expiry, _root_expiry),
         expected_nonce_ledger_head_sha256=expected_ledger_head,
         authorization_sha256=task_sha,
@@ -744,9 +747,25 @@ def _require_context(context: AuthorizationContext | None) -> AuthorizationConte
 
 def require_manifest_read_authorization(
     context: AuthorizationContext | None,
+    path: Path,
 ) -> None:
-    """Allow only the two manifest reads after signed scope checks and STOP validation."""
-    _require_context(context)
+    """Require a verified permit and a real manifest path under data/research."""
+    verified = _require_context(context)
+    candidate = path if path.is_absolute() else verified.repo_root / path
+    _reject_symlink_components(candidate)
+    research_root = verified.repo_root / "data" / "research"
+    _reject_symlink_components(research_root)
+    try:
+        resolved_root = research_root.resolve(strict=True)
+        resolved_path = candidate.resolve(strict=True)
+        resolved_path.relative_to(resolved_root)
+        metadata = os.lstat(candidate)
+    except (OSError, ValueError) as exc:
+        raise EvidenceAuthorizationError(
+            "Authorized manifests must be existing files under data/research."
+        ) from exc
+    if not stat.S_ISREG(metadata.st_mode):
+        raise EvidenceAuthorizationError("Authorized manifest must be a regular file.")
 
 
 def _has_append_only_flag(descriptor: int) -> bool:
@@ -924,20 +943,18 @@ def bind_authorized_run_scope(
     fetch_start_utc: datetime,
     fetch_end_utc: datetime,
 ) -> AuthorizationPermit:
-    """Narrow a consumed permit to the validated cohort and derived fetch window."""
+    """Narrow a consumed permit to one validated cohort and fetch window."""
     if not isinstance(permit, AuthorizationPermit) or permit._marker is not _PERMIT_MARKER:
         raise EvidenceAuthorizationError("A consumed one-shot authorization is required.")
     context = _require_context(permit.context)
-    keys = frozenset(instrument_keys)
     if (
         not instrument_keys
-        or len(keys) != len(instrument_keys)
         or any(not isinstance(key, str) or not key.strip() for key in instrument_keys)
-        or len(keys) > context.max_symbols
     ):
-        raise EvidenceAuthorizationError(
-            "Validated cohort identities are empty, duplicate, malformed or over the signed symbol limit."
-        )
+        raise EvidenceAuthorizationError("Validated cohort identities are malformed or empty.")
+    keys = frozenset(instrument_keys)
+    if len(keys) != len(instrument_keys) or len(keys) > context.max_symbols:
+        raise EvidenceAuthorizationError("Validated cohort identities are duplicate or over the signed symbol limit.")
     fetch_start = _parse_utc(_format_utc(fetch_start_utc), "fetch_start_utc")
     fetch_end = _parse_utc(_format_utc(fetch_end_utc), "fetch_end_utc")
     if (
@@ -945,9 +962,10 @@ def bind_authorized_run_scope(
         or fetch_start > context.start_utc
         or fetch_end < context.end_utc
     ):
-        raise EvidenceAuthorizationError(
-            "Derived public-candle fetch interval does not contain the signed feature interval."
-        )
+        raise EvidenceAuthorizationError("Derived public-candle fetch interval does not contain the signed feature interval.")
+    if permit.authorization_sha256 in _BOUND_AUTHORIZATIONS:
+        raise EvidenceAuthorizationError("This consumed permit is already bound to a run scope.")
+    _BOUND_AUTHORIZATIONS.add(permit.authorization_sha256)
     return AuthorizationPermit(
         _marker=_PERMIT_MARKER,
         context=context,
@@ -956,8 +974,6 @@ def bind_authorized_run_scope(
         fetch_start_utc=fetch_start,
         fetch_end_utc=fetch_end,
     )
-
-
 def require_run_permit(
     permit: AuthorizationPermit | None,
     *,
