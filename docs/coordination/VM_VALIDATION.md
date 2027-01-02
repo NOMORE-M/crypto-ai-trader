@@ -17,11 +17,13 @@ validation-only mode. Substitute the branch from the live PR and member
 ```
 clear
 BRANCH="worker/your-exact-task-slug"
-bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"
+VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"
 ```
 
-This command runs the branch-local full quality runner in isolated detached
-worktrees and does not merge, delete branches or publish a report. Preserve
+For the base ref, the environment variable explicitly selects the same single
+candidate runner because pre-merge `main` still has the old path. The candidate
+ref uses its own `scripts/validation/run_tests.sh`. Both run in isolated
+detached worktrees; validation does not merge, delete branches or publish a report. Preserve
 the complete output and test exit status. Do not use
 Use the generic exact-branch command above for every task; there is no separate
 branch-pinned owner wrapper. The result
