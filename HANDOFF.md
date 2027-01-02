@@ -394,3 +394,13 @@ Resume cohort work only when worker-1 updates its own state and starts COHORT-B-
 - Proposed format remains TUF-style versioned root metadata plus two DSSE typed attestations (data-readiness and distinct per-run one-shot permission). Nonce use must be durably consumed before any side effect. No SQLite/WAL/SHM may be created or modified under main AGENTS.md.
 - Remaining owner choices before implementation: exact protected authority-directory path on runner host, OS owner/group/mode and STOP activator, and nonce/attestation backup/restore policy (uncertain rollback => STOP). Shared queue update: 7e565f9caf76e656fda322a750a6a1481b3a013a.
 - No implementation, runner invocation or worker successor is released yet. Keep TOWNS hard-locked.
+
+
+## TOWNS-TRUST-001 — owner approved and released to worker-1 (2 January 2027)
+
+- Owner approved one offline owner-controlled Ed25519 root and the dedicated protected host-local authority-directory arrangement; approval recorded in #376 comment 8307675932. Owner then approved the recommended directory/STOP arrangement in chat; full bounded release recorded in #376 comment 8307796981 and mission board #334 comment 8307797693.
+- Fixed default authority path: /var/lib/crypto-ai-trader/evidence-authority/. Runner reads STOP/trust state only; STOP/root/issuer/attestations are owner-controlled and cannot be modified or cleared by runner. Separate tightly constrained one-shot nonce consume must be durable and fail closed; no SQLite/WAL/SHM or trading DB.
+- Scope released: TOWNS-TRUST-001 offline code and deterministic temporary-directory tests only. Two DSSE signed permission statements, trust epoch/revocation/expiry, exact task binding, atomic one-shot nonce, persistent STOP override and direct-helper coverage. No actual host provisioning/chmod/chown, real private-key generation or runner invocation.
+- Worker-1 must update its own identity state before pickup; no research-lead writes to worker branch. Main AGENTS.md hard boundaries remain. Exact-head owner VMware validation required before merge.
+- TOWNS remains hard-locked after code merge until owner provisions host authority store, completes offline key enrolment and out-of-band fingerprint pinning, verifies backup/rollback treatment, and separately issues data-readiness and per-run task attestations / explicit run permission.
+- Shared queue update commit: bf1e2e05adc143a1e8f5ffb3c30567f59c525dd9.
