@@ -511,3 +511,18 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Environment limitation: no repository checkout is mounted, so the prescribed local Git identity resolver and local tests cannot be executed here. Current identity/assignment/release were checked against live GitHub refs and control-plane files; no local commands or tests are claimed.
 
 Next: perform the bounded public-source evidence audit and post one disposition card per candidate on #94 for research-lead review.
+
+## COHORT-B-001 — evidence delivered / worker standby (2 January 2027)
+
+- Canonical owner release: issue #94 comment [8307324482](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307324482); Option B approved. Worker pickup recorded first on the worker-1 identity branch; no product-code branch/PR was required.
+- Full candidate cards and source links posted to [#94 comment 8307464605](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307464605).
+- **Result: zero candidates admitted.**
+  - **GRAM/USDT — INCOMPLETE.** Established native TON/Gram identity (no ERC-20 contract), Binance Spot rename/reopening boundary (1 TON = 1 GRAM; pair opening 2026-07-02 08:00 UTC), and a proposed screening interval `[2026-07-02T08:00:00Z, 2027-01-02T00:00:00Z)`. First actual eligible Binance Spot 5m candle/raw row/digest/checksum NOT VERIFIED. No exhaustive primary-source TON monetary/protocol event-history boundary established.
+  - **AERO/USDT — INCOMPLETE.** Established Binance Spot listing/old Base contract `0x940181a94a35a4569e4529a3cdfb74e38fd98631`, postponed opening 2026-07-17 16:00 UTC, and proposed pre-upgrade interval `[2026-07-17T16:00:00Z, 2026-10-22T00:00:00Z)`. Project's Aero upgrade/emission transition at 22 Oct 00:00 UTC is a material boundary. Later Binance VELO merge/AERO contract swap (old contract -> `0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee`, 1:1 old/new AERO; VELO 1:0.044) was recorded as a subsequent stratum. First actual eligible Binance Spot 5m candle/raw row/digest/checksum NOT VERIFIED. No exhaustive project/contract event-history coverage for July–October established.
+- Binance's official `binance-public-data` README was used to establish Spot kline source convention: `/api/v3/klines`, daily/monthly archives, Spot timestamps in microseconds from 2025-01-01. Expected archive paths and API queries were attempted, but the browser could not retrieve the Binance endpoints/archive, and container `curl` failed DNS resolution for `data.binance.vision`. This is a session access limitation, not evidence that archives do not exist. No candle row, response digest, or checksum is claimed.
+- A public-data issue search result showed a GRAMUSDT **15m USD-M futures** archive; it was explicitly excluded as wrong market class and interval, not used as Spot evidence.
+- No owner-local manifest, `.env`, database/WAL/SHM, registry, model, paper ledger or corporate-action catalogue was accessed. No app/runtime/settings action, quote capture or seven-day clock, project-data backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS invocation, testnet or live activity was performed.
+- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. Research-lead review/adjudication is pending. No candidate may be called admitted until separately reviewed.
+- Worker state is now STANDBY; queue item COHORT-B-001 is DONE as a delivered source-evidence task. No code branch/PR created. No next task inferred.
+- Required local identity resolver and local tests were not run: there is no project checkout mounted in this session. No local command/test or VMware validation is claimed.
+
