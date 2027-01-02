@@ -1,3 +1,32 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (programme HOLD; no worker successor)
+
+This checkpoint supersedes the earlier opening notes. Refresh live refs before any subsequent action.
+
+## Current decision — no new Worker-1 task released
+
+Research-lead decision recorded on the mission board in [#334 comment 8306132625](https://github.com/NOMORE-M/crypto-ai-trader/issues/334#issuecomment-8306132625).
+
+**Worker-1 remains STANDBY.** There is no active or queued implementation task and no open PR. Do not open a speculative branch, reopen a completed source-research issue for duplicate work, or start another synthetic detector/feature experiment.
+
+### Why the programme is on HOLD
+
+- #347 / PR #352 is a completed source-research deliverable, not cohort admission. GRAM/USDT and pre-merge AERO/USDT are conditional candidates over `[2026-07-17T16:00:00Z, 2026-10-22T00:00:00Z)`. The admitted historical exact ordinary-crypto Q_t set remains empty. The pinned 542-universe membership, actual first eligible 5m candles and exhaustive corporate-action event-history coverage remain unresolved; no row is `complete=true`.
+- #344/#353/#356 and #362 deliver the Q_t early-surge design/timestamp contract and synthetic event-level evaluator. They do not authorize production forecast/label/feature implementation, training, calibration or real-data evaluation.
+- #94 remains OPEN / NOT ACCEPTED; Stage A quote capture is HOLD / NOT STARTED and Stage B is BLOCKED / NOT RE-SCOPED until the feature, timeframe, horizon, eligible cohort and label contract are frozen.
+- #376 remains TOWNS governance HOLD until owner approval of the trust root/issuer, rotation/revocation, authoritative attestation location and atomic one-shot nonce authority.
+
+### Research-lead call and gate to resume
+
+Keep the historical 542-instrument reference universe frozen; do not infer that the conditional GRAM/AERO proposal replaces it or was part of it. Do not revive closed #385, repeat #347's source search without genuinely new primary-source evidence, or add production work against an empty cohort.
+
+The next programme gate is an explicit **owner-level population-scope decision**: retain the existing 542-universe requirement and accept that historical empirical work is blocked, or authorize a separately defined, independently sourced research cohort with exact identities and eligibility rules. This changes the research-population boundary and is not something the research lead or worker may infer.
+
+Only after that boundary is settled should the research lead create a tightly bounded public-source/first-candle evidence task. Until then, no Worker-1 assignment is justified.
+
+Safeguards remain unchanged: paper only; training and live trading disabled; no owner-local data access, quote capture, archive/backfill, replay, training, calibration fitting, threshold/candidate selection, promotion, testnet or live activity.
+
+---
+
 # CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (SAFE-DEFAULTS-001 complete; no next worker release)
 
 This checkpoint supersedes the prior release-only checkpoint below. Refresh live refs before any further write.
