@@ -2620,8 +2620,8 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 
 ## PR #532 — fix(config): default model training and history bootstrap off
 
-- Merged (UTC): pending
-- Merge commit: pending
+- Merged (UTC): 2027-01-02 11:24:46 UTC
+- Merge commit: [0f01b6727599f9e854af13ddc82d1f2dbf3b28c2](https://github.com/NOMORE-M/crypto-ai-trader/commit/0f01b6727599f9e854af13ddc82d1f2dbf3b28c2)
 - Pull request: [#532](https://github.com/NOMORE-M/crypto-ai-trader/pull/532)
 - Summary: Make absent configuration fail safe by defaulting scheduled model training and historical bootstrap to disabled in runtime config factories, dashboard setting defaults and `.env.example`. Preserve explicit environment/dashboard `true` overrides and the paper LONG Spot order notional. Add regressions for default config/factory construction, scheduling suppression and direct manual-queue rejection without invoking the HTTP route or starting training/bootstrap.
 - Validation: pending exact-head owner VMware no-merge run and W1 report publication.
