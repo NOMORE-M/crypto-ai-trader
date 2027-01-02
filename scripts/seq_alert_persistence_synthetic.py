@@ -243,7 +243,7 @@ def _scan_cell(
             triggered = score >= threshold
         elif policy == POLICY_PERSISTENCE:
             recent = eligible[-3:]
-            triggered = len(recent) >= 2 and sum(
+            triggered = len(recent) == 3 and sum(
                 item.score is not None and item.score >= threshold
                 for item in recent
             ) >= 2
@@ -308,6 +308,14 @@ def scan_episode(
     policy: str,
 ) -> EpisodeScan:
     """Scan only score/time evidence; outcome and target times are not inputs."""
+    if (
+        not isinstance(threshold, Decimal)
+        or not threshold.is_finite()
+        or not Decimal("0") < threshold <= Decimal("1")
+    ):
+        raise ValueError("threshold_must_be_a_finite_probability_in_(0,1]")
+    if policy not in (POLICY_SINGLE, POLICY_PERSISTENCE):
+        raise ValueError(f"unknown_policy:{policy}")
     traces = {trace.cell: trace for trace in cell_traces}
     results: list[tuple[CellKey, CellScan]] = []
     for cell in H_TAU_CELLS:
@@ -384,6 +392,12 @@ def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
         rows.append(
             {
                 "cell": cell.label(),
+                "eligible_completed_bar_observation_count": sum(
+                    item.eligible_bar_count for item in matching
+                ),
+                "unavailable_bar_observation_count": sum(
+                    item.unavailable_bar_count for item in matching
+                ),
                 "warning": sum(item.status is ScanStatus.WARNING for item in matching),
                 "no_warning": sum(item.status is ScanStatus.NO_WARNING for item in matching),
                 "not_evaluable": sum(
@@ -406,6 +420,8 @@ def _policy_summary(
     by_id = {scan.q_episode_id: scan for scan in scans}
     censored = 0
     not_evaluable = 0
+    not_evaluable_early_events = 0
+    not_evaluable_no_event_episodes = 0
     observed_alerts_in_not_evaluable = 0
     early_events = 0
     evaluated_early_events = 0
@@ -423,15 +439,25 @@ def _policy_summary(
         scan = by_id[episode.q_episode_id]
         observed_family_alerts += scan.alert is not None
         duplicate_alerts_suppressed += scan.duplicate_cell_alerts_suppressed
+
         if episode.outcome is EpisodeOutcome.CENSORED:
             censored += 1
             continue
+        if episode.outcome is EpisodeOutcome.EARLY_EVENT:
+            early_events += 1
+        else:
+            no_event_episodes += 1
+
         if scan.status is ScanStatus.NOT_EVALUABLE:
             not_evaluable += 1
             observed_alerts_in_not_evaluable += scan.alert is not None
+            if episode.outcome is EpisodeOutcome.EARLY_EVENT:
+                not_evaluable_early_events += 1
+            else:
+                not_evaluable_no_event_episodes += 1
             continue
+
         if episode.outcome is EpisodeOutcome.EARLY_EVENT:
-            early_events += 1
             evaluated_early_events += 1
             if scan.alert is None:
                 missed_early_events += 1
@@ -450,21 +476,21 @@ def _policy_summary(
                 correct_but_late += 1
                 missed_early_events += 1
         else:
-            no_event_episodes += 1
             evaluated_no_event_episodes += 1
             if scan.alert is not None:
                 false_episodes.add(episode.q_episode_id)
 
     evaluated_episodes = evaluated_early_events + evaluated_no_event_episodes
     complete_days = len(scenario.complete_eligible_utc_days)
+    recall_evaluable = early_events > 0 and not_evaluable_early_events == 0
     recall = (
         format(
-            (Decimal(early_warnings) / Decimal(evaluated_early_events)).quantize(
+            (Decimal(early_warnings) / Decimal(early_events)).quantize(
                 Decimal("0.000001")
             ),
             "f",
         )
-        if evaluated_early_events
+        if recall_evaluable
         else None
     )
     return {
@@ -472,26 +498,25 @@ def _policy_summary(
         "physical_episode_input_count": len(scenario.episodes),
         "evaluated_episode_count": evaluated_episodes,
         "not_evaluable_episode_count": not_evaluable,
+        "not_evaluable_early_event_episode_count": not_evaluable_early_events,
+        "not_evaluable_no_event_episode_count": not_evaluable_no_event_episodes,
         "censored_episode_count": censored,
-        "early_event_episode_count_total": early_events + sum(
-            episode.outcome is EpisodeOutcome.EARLY_EVENT
-            and by_id[episode.q_episode_id].status is ScanStatus.NOT_EVALUABLE
-            for episode in scenario.episodes
-        ),
+        "early_event_episode_count_total": early_events,
         "evaluated_early_event_episode_count": evaluated_early_events,
         "early_warning_episode_count": early_warnings,
+        "event_recall_denominator": early_events,
+        "event_recall_status": "EVALUABLE" if recall_evaluable else "NOT_EVALUABLE",
         "event_recall": recall,
         "missed_early_event_episode_count": missed_early_events,
         "correct_but_late_episode_count": correct_but_late,
-        "no_event_episode_count_total": no_event_episodes + sum(
-            episode.outcome is EpisodeOutcome.NO_EVENT
-            and by_id[episode.q_episode_id].status is ScanStatus.NOT_EVALUABLE
-            for episode in scenario.episodes
-        ),
+        "no_event_episode_count_total": no_event_episodes,
         "evaluated_no_event_episode_count": evaluated_no_event_episodes,
         "false_unique_physical_episode_count": len(false_episodes),
         "false_unique_physical_episodes_per_complete_day": _decimal_rate(
             len(false_episodes), complete_days
+        ),
+        "false_alert_point_rate_support_status": (
+            "EVALUABLE" if not_evaluable_no_event_episodes == 0 else "NOT_EVALUABLE"
         ),
         "false_alert_budget_per_complete_day": format(FALSE_EPISODE_BUDGET, "f"),
         "budget_disposition": "NOT_EVALUABLE_SYNTHETIC_ONLY",
@@ -505,7 +530,6 @@ def _policy_summary(
             lead_minutes, Decimal("0.90")
         ),
     }
-
 
 def _paired_comparison(
     single_scans: Sequence[EpisodeScan],
