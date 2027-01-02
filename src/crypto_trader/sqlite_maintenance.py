@@ -1,7 +1,7 @@
-"""Installed SQLite integrity and backup helper for the five-module application.
+"""Reusable SQLite integrity, backup, coverage and archive primitives.
 
-This is an operational utility, not an additional trading or prediction module.
-It coordinates the shared FOUNDATION SQLite primitives and the four local stores.
+The command-line interface lives in `scripts/maintenance/sqlite_maintenance.py`.
+This module is importable library code and must not dispatch command arguments.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 import shutil
 import sqlite3
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
