@@ -369,7 +369,13 @@ def _parse_pin() -> dict[str, object]:
         "minimum_trust_epoch", "minimum_metadata_version",
     }:
         raise EvidenceAuthorizationError("Out-of-band root pin has unexpected fields.")
-    if pin.get("schema_version") != 1 or pin.get("repository") != REPOSITORY:
+    pin_schema_version = pin.get("schema_version")
+    if (
+        isinstance(pin_schema_version, bool)
+        or not isinstance(pin_schema_version, int)
+        or pin_schema_version != 1
+        or pin.get("repository") != REPOSITORY
+    ):
         raise EvidenceAuthorizationError("Out-of-band root pin has the wrong schema or repository.")
     fingerprint = pin.get("root_fingerprint_sha256")
     if not isinstance(fingerprint, str) or SHA256_RE.fullmatch(fingerprint) is None:
@@ -427,11 +433,19 @@ def _validate_common_statement(
     payload: dict[str, object], *, field_name: str, key_id: str, trust_epoch: int,
     statement_type: str,
 ) -> None:
-    if payload.get("schema_version") != 1:
+    schema_version = payload.get("schema_version")
+    if (
+        isinstance(schema_version, bool)
+        or not isinstance(schema_version, int)
+        or schema_version != 1
+    ):
         raise EvidenceAuthorizationError(f"{field_name} schema_version is unsupported.")
+    statement_epoch = payload.get("trust_epoch")
+    if isinstance(statement_epoch, bool) or not isinstance(statement_epoch, int):
+        raise EvidenceAuthorizationError(f"{field_name} trust_epoch must be an integer.")
     if payload.get("statement_type") != statement_type:
         raise EvidenceAuthorizationError(f"{field_name} statement_type is invalid.")
-    if payload.get("issuer") != key_id or payload.get("trust_epoch") != trust_epoch:
+    if payload.get("issuer") != key_id or statement_epoch != trust_epoch:
         raise EvidenceAuthorizationError(f"{field_name} issuer or trust epoch is invalid.")
     if payload.get("repository") != REPOSITORY:
         raise EvidenceAuthorizationError(f"{field_name} repository scope is invalid.")
@@ -472,8 +486,11 @@ def _load_verified_authority(
         "trust_epoch", "version", "revoked_key_ids", "issued_at_utc", "expires_at_utc",
     }:
         raise EvidenceAuthorizationError("Root metadata has unexpected fields.")
+    root_schema_version = root_payload.get("schema_version")
     if (
-        root_payload.get("schema_version") != 1
+        isinstance(root_schema_version, bool)
+        or not isinstance(root_schema_version, int)
+        or root_schema_version != 1
         or root_payload.get("repository") != REPOSITORY
         or root_payload.get("issuer") != "owner"
         or root_payload.get("key_id") != key_id
@@ -587,9 +604,12 @@ def begin_evidence_authorization(
     issue_94 = readiness.get("issue_94")
     cohort_decision = readiness.get("cohort_decision")
     interval = readiness.get("interval")
+    issue_94_number = issue_94.get("number") if isinstance(issue_94, dict) else None
     if (
         not isinstance(issue_94, dict)
-        or issue_94.get("number") != 94
+        or isinstance(issue_94_number, bool)
+        or not isinstance(issue_94_number, int)
+        or issue_94_number != 94
         or issue_94.get("status") != "ACCEPTED"
         or not isinstance(issue_94.get("decision_reference"), str)
         or not issue_94["decision_reference"].strip()
@@ -597,9 +617,14 @@ def begin_evidence_authorization(
         raise EvidenceAuthorizationError(
             "Signed data-readiness statement does not accept issue #94."
         )
+    cohort_issue_number = (
+        cohort_decision.get("issue_number") if isinstance(cohort_decision, dict) else None
+    )
     if (
         not isinstance(cohort_decision, dict)
-        or cohort_decision.get("issue_number") != 94
+        or isinstance(cohort_issue_number, bool)
+        or not isinstance(cohort_issue_number, int)
+        or cohort_issue_number != 94
         or cohort_decision.get("status") != "APPROVED"
         or not isinstance(cohort_decision.get("reference"), str)
         or not cohort_decision["reference"].strip()
@@ -620,13 +645,19 @@ def begin_evidence_authorization(
     _require_sha256(readiness.get("evidence_sha256"), "data-readiness.evidence_sha256")
 
     current_commit = _current_runner_commit(repo_root)
+    task_issue_number = task.get("issue_number")
+    task_max_symbols = task.get("max_symbols")
     if (
-        task.get("issue_number") != 376
+        isinstance(task_issue_number, bool)
+        or not isinstance(task_issue_number, int)
+        or task_issue_number != 376
+        or isinstance(task_max_symbols, bool)
+        or not isinstance(task_max_symbols, int)
+        or task_max_symbols != max_symbols
         or task.get("case_id") != case_id
         or task.get("runner_commit_sha") != current_commit
         or task.get("audience") != AUDIENCE
         or task.get("permitted_operation") != PERMITTED_OPERATION
-        or task.get("max_symbols") != max_symbols
         or task.get("start_utc") != _format_utc(start)
         or task.get("end_utc") != _format_utc(end)
     ):
@@ -714,6 +745,9 @@ def _parse_nonce_ledger(raw: bytes, *, trust_epoch: int) -> tuple[set[str], str]
         raise EvidenceAuthorizationError("Nonce ledger is not valid UTF-8.") from exc
     consumed: set[str] = set()
     previous = ZERO_HASH
+    previous_epoch = 0
+    previous_claimed_at: datetime | None = None
+    now = _utc_now()
     for index, line in enumerate(text.splitlines()):
         if not line:
             raise EvidenceAuthorizationError("Nonce ledger contains an empty record.")
@@ -722,7 +756,13 @@ def _parse_nonce_ledger(raw: bytes, *, trust_epoch: int) -> tuple[set[str], str]
             "schema_version", "nonce", "authorization_sha256", "trust_epoch",
             "claimed_at_utc", "previous_sha256", "record_sha256",
         }
-        if set(record) != expected_fields or record.get("schema_version") != 1:
+        record_schema_version = record.get("schema_version")
+        if (
+            set(record) != expected_fields
+            or isinstance(record_schema_version, bool)
+            or not isinstance(record_schema_version, int)
+            or record_schema_version != 1
+        ):
             raise EvidenceAuthorizationError("Nonce ledger contains an unknown record schema.")
         nonce = record.get("nonce")
         if not isinstance(nonce, str):
