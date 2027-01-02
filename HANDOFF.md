@@ -310,3 +310,8 @@ PR #527 remains DRAFT at exact current head `d0b0be4e67f0cf3ddf6a8b0065d94df662f
 ## SEQALERT-454-SYNTHETIC owner-validation head — 2 January 2027
 
 Current exact head is `7f4ab236b02fc5af9946fa3379441bebac2f5b2d` after the test file was changed to load the standalone synthetic script by repository path via importlib. PR #527 is still DRAFT / OPEN / mergeable, 34 commits ahead / zero behind pinned main `aff95a108ad910ef51e442644c6e594ff05356c7`, with exactly four task paths. Owner-side focused tests, Ruff, strict mypy (explicitly include both the script and test files), full pytest and VMware no-merge validation have NOT RUN; no pass is claimed. Maintain the paper/synthetic boundary and do not merge until this exact head passes.
+
+
+## SEQALERT-454-SYNTHETIC owner rerun checkpoint — 2 January 2027
+
+Previous owner run at prior branch head: focused tests 19 passed / 1 failed (missing daily false count output); Ruff B905 on two `zip` calls plus I001 in test imports; strict mypy rejected runtime-loaded SyntheticScenario used as a static type. Fixed on branch. Current exact PR head: `80903e38cb5b733a19ad8c9941b0c8f1fa100908`. Both zip calls now use strict=True; test uses Any for runtime-loaded scenario and dynamic constructor; report includes per-day false episode counts across all 21 days; tests assert false point rate is withheld when any no-event episode is NOT_EVALUABLE. The synthetic report ran successfully on prior version (14 scenarios / 28 H/tau cells), but the fixed head has not yet been rerun locally. Next: fast-forward local task branch from old local head `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`, rerun Ruff, strict mypy on both files, focused tests, report, then full repo runner and exact-head VMware --no-merge. Keep PR draft.
