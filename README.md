@@ -56,6 +56,7 @@ Retain these effective settings:
 - `TRADING_MODE=paper`
 - `LIVE_TRADING_ENABLED=false`
 - `APP_MODEL_TRAINING_ENABLED=false`
+- `APP_HISTORY_BOOTSTRAP_ENABLED=false`
 - Binance private API credentials blank
 
 Do not enable training, start a real-data replay, backfill or promote a model while issue #94 remains OPEN / NOT ACCEPTED. Do not place live orders. Never commit secrets or modify owner-local databases, SQLite WAL/SHM files, model artifacts, paper ledger, local settings or backup files as part of a repository change.
