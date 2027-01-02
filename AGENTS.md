@@ -19,21 +19,21 @@ The Git-native AI team control plane is the current source of role identity, tas
 git fetch origin +refs/heads/ai/team:refs/remotes/origin/ai/team && git show origin/ai/team:tools/ai-team.sh | bash -s -- whoami
 ```
 
-The command auto-identifies the member from its current identity or assigned work branch, fetches the latest team/member state and prints role, authority, active task, exact assigned branch/live head, queue and latest handoff. Do not infer identity or task from chat history, an old README, an archived queue or a stale local file. If the checkout is `main` or otherwise cannot identify a member, add `--member <owner|research-lead|worker-1|worker-2|reviewer>` after `whoami`.
+The command auto-identifies the member from its current identity or assigned work branch, fetches the latest team/member state and prints role, authority, active task, exact assigned branch/live head, queue and latest handoff. Do not infer identity or task from chat history, an old README, an archived queue or a stale local file. If the checkout is `main` or otherwise cannot identify a member, add `--member <owner|research-lead|worker-1|reviewer>` after `whoami`.
 
 Source ownership:
 - This `AGENTS.md` on current main is permanent engineering, product-contract and safety authority.
 - `ai/team:TEAM.md` and `ai/team:POLICY.md` define shared team workflow.
 - `ai/team:QUEUE.md` provides the global sequence; each `ai/member/*:MEMBER.md`, `STATE.json` and `HANDOFF.md` defines that member's identity, current task, queue and resume state.
 - The active GitHub issue/PR holds the task's technical requirements and acceptance criteria.
-- `vm-results` holds validation evidence. A worker reads only its own report.
+- `vm-results` holds append-only validation evidence. The sole worker, `worker-1`, owns both former W1/W2 lanes and may read both legacy report files as one evidence set. New validation records append only to `VM Results W1.txt`; `VM Results W2.txt` is immutable historical evidence. The research lead reads the relevant worker evidence during task disposition.
 - `docs/coordination/CONTINUE.md` and `WORKER_READ_FIRST.md` are compatibility pointers to this control plane, not parallel task queues. Historical worker notes are context only.
 
 When an assignment, branch, task status or handoff changes, the member updates its own identity branch; the research lead updates `ai/team` only for shared roster/policy/global ordering changes. Do not copy the same task details into multiple documents. Keep PR comments to material decisions, findings and final evidence—not repetitive progress narration.
 
 When the owner says "continue" or equivalent, run the identity command and resume the next unblocked task in that member's Git state. Do not ask the owner to restate known objectives or forward worker prompts. Workers use the connected VM over SSH directly; ask the owner for one exact bounded command only when direct access/permission is unavailable.
 
-The research lead refreshes current main, task PR state, branch heads and the relevant worker's own `vm-results` report before a merge/disposition. A changed head invalidates prior exact-head evidence. Keep one active implementation branch per worker and do not start a queued task until its predecessor has a final disposition.
+The research lead refreshes current main, task PR state, branch heads and the relevant `vm-results` evidence before a merge/disposition. A changed head invalidates prior exact-head evidence. There is exactly one implementation worker; keep one active implementation task, branch and worktree, and do not start a queued task until its predecessor has a final disposition.
 
 ## 1. MISSION AND SCOPE
 
@@ -51,11 +51,11 @@ the numbers): only TOWNS/USDT surged recently. About 12 hours ago it was low,
 now it is high. That is the picture of success: the system flags TOWNS/USDT
 at or near the low, enters there, sells near the high, and no other symbol is
 flagged in that window because no other symbol surged. The case is an
-acceptance example for the evaluation harness (W2-2). Never hard-code a
+acceptance example for the synthetic surge-evaluation harness. Never hard-code a
 symbol into production code. Measure the case from data; do not take any
 price, time or size from this paragraph.
 
-SUCCESS MEASURES (Worker 2 freezes the exact definitions in
+SUCCESS MEASURES (the exact definitions are frozen in
 `docs/contracts/model_signal.md` before looking at any result). For one surge:
 L = base low, H = peak, E = entry price (next-candle open plus spread and
 slippage), X = exit price after costs.
@@ -92,32 +92,34 @@ Until its stage lands, leave it alone and do not extend it.
 
 ## 2. ROLES AND OWNERSHIP
 
-The human owner, research lead, Worker 1, Worker 2 and on-demand reviewer have separate identity branches under `ai/member/<id>`. Their role, authority and current task live there. The shared roster and collaboration policy live on `ai/team`. Run the Section 0 identity command; do not duplicate role/task definitions here.
+The human owner, research lead, sole implementation worker (`worker-1`) and optional read-only reviewer have separate identity records under `ai/member/<id>`. Their role, authority and current task live there. The shared roster and collaboration policy live on `ai/team`. Former `worker-2` is retired and is not part of the active roster. Run the Section 0 identity command; do not duplicate role/task definitions here.
 
-Workers own their assigned implementation lane and their own PR lifecycle, including commits, tests, branch sync, PR state, comments, conflict repair, merge and post-merge source-branch cleanup. Merge only under Section 6. A merged PR record is permanent history; never reopen/delete it. Preserve `main`, `vm-results` and another worker's active branch.
+The sole implementation worker owns the full application, test, tooling and task-scoped documentation surface across both former W1/W2 areas and owns its PR lifecycle, including commits, tests, branch sync, PR state, comments, conflict repair, merge and post-merge task-branch cleanup. The reviewer is optional and read-only. Merge only under Section 6. A merged PR record is permanent history; never reopen/delete it. Preserve `main`, `vm-results`, `ai/team` and all active member identity branches.
 
 The owner is not a prompt courier. Workers use the connected VMware host over SSH directly. If owner action is unavoidable, ask for one exact, bounded, SHA-pinned command with expected output and a stop condition; never request broad shell access, credentials or unrelated cleanup. Only the owner's exact words "enable live trading" unlock live trading.
 
 Hosted GitHub Actions are not the validation authority. Run required repository tests on the VMware host using the documented runner and exact-ref workflow.
 
-## 3. WORKER LANES AND COLLABORATION
+## 3. SINGLE IMPLEMENTATION WORKER AND COLLABORATION
 
-The authoritative path-level lane lists and current assigned branches live in the Worker 1 and Worker 2 member profiles on `ai/member/worker-1` and `ai/member/worker-2`. Do not copy those lists into another queue or prompt. Each worker uses one active implementation branch at a time; see `ai/team:QUEUE.md` for sequencing.
+The active roster and branch ownership are defined only in `ai/team:TEAM.json`. There is exactly one implementation worker: `worker-1`, with identity branch `ai/member/worker-1`. This worker owns all former W1 and W2 code, tests, scripts, tooling and task-scoped technical documentation. Former `worker-2` is retired; do not recreate its identity or a second implementation queue.
 
-- A worker may inspect whole-project diagnostics but edits only its own lane.
-- Do not implement, copy, mock or patch the other worker's module/tests. Report cross-lane findings with file:line, exact command, diagnostic/traceback, impact and minimal reproduction; continue independent work.
-- Shared files are edited only within explicitly owned entries/sections. Keep hunks small, coordinate a single owner before touching shared configuration, and resolve conflicts on your own branch by normal rebase/merge; never force-push.
-- Information crosses lanes through code merged to main, concise handoffs on the member branch/PR, and each worker's own append-only `vm-results` report. Do not read, copy or infer from another worker's private report.
-- A worker should not wait for another worker when independent work remains. Escalate only a real dependency or ownership/contract conflict.
+- Only one implementation task, task branch and interactive worktree may be active. New task branches should use `worker/<task-slug>`; existing `w1/*` and `w2/*` task refs both resolve to `worker-1` for historical compatibility.
+- The sole implementation worker may inspect and change any project-owned implementation area within the active task's scope. There is no W1/W2 code fence and no cross-worker handoff dependency.
+- The worker reproduces one root cause, makes the smallest complete fix and adds/retains regression coverage. Escalate only a real product, contract, security, data-authority or ownership decision.
+- Shared control-plane files on `ai/team` and member identity files remain outside the implementation worker's write ownership. The research lead is the designated writer for shared roster/policy/resolver and broad repository-instruction alignment.
+- The reviewer is optional, read-only and commissioned for high-risk independent review; it is not a second implementation worker and does not own a coding queue.
+- `vm-results` remains append-only. `worker-1` may read both legacy W1/W2 report files; the publisher appends new records only to `VM Results W1.txt` and leaves `VM Results W2.txt` unchanged as historical evidence.
+- Keep shared-file hunks small, use normal Git synchronization, and never force-push. A worker does not wait on a retired lane or invent a parallel queue.
 
 ## 4. STANDARD TASK LOOP
 
 1. Run the Section 0 identity command. Use the selected member branch as the durable source for your role, active task, queue and handoff.
-2. Refresh current `origin/main`, your assigned branch and PR; compare exact SHAs and base. Read the active issue/PR and its latest material lead decision. Read only your own VMware report.
+2. Refresh current `origin/main`, your assigned branch and PR; compare exact SHAs and base. Read the active issue/PR and its latest material lead decision. `worker-1` owns both legacy W1/W2 VMware report files and reads the applicable evidence from both as needed.
 3. Reproduce one root cause with a focused test or command. Trace the cause before patching.
 4. Make the smallest complete fix and add/retain regression coverage. Run targeted tests/static checks for fast feedback, then the applicable full VMware checks before acceptance.
 5. Inspect your own diff and update your own member `STATE.json` / `HANDOFF.md` at meaningful task, blocker, validation and completion milestones—not per commit.
-6. Publish only your own validation report to `vm-results`; preserve the independent test and publication exit codes. Missing/stale/wrong-SHA evidence is not PASS.
+6. Publish validation evidence to `vm-results` using the documented publisher, which appends to `VM Results W1.txt` only. Preserve independent test and publication exit codes; never overwrite prior evidence or modify the historical `VM Results W2.txt`. Missing/stale/wrong-SHA evidence is not PASS.
 7. Merge your own PR only when Section 6 and the relevant quality-repair acceptance rules pass. Verify main contains the merge and remove only your completed source branch/worktree.
 8. When the current task reaches DONE or a documented retirement, continue to the next task in your member queue without requiring another prompt.
 
@@ -222,7 +224,7 @@ calibration, execution, exchange or other product PR.
 READING BUDGET. The docs are about 1.2 MB. Read in this order and stop when
 you have enough: this file; README status table, "Safety configuration",
 "Quality checks" and your status block (use `grep -n '^#' README.md` and
-`sed -n`); your coordination file, the other worker's file, handoffs to you;
+`sed -n`); your selected member's `MEMBER.md`, `STATE.json` and `HANDOFF.md`;
 `docs/contracts/*` for your area; the source and tests you will change plus
 the one doc for that feature. Never read `docs/NEXT_SESSION_HANDOVER.md` or
 `docs/CHANGE_HISTORY.md` in full; use `grep -n`. Do not read
@@ -236,10 +238,11 @@ DOCS DISCIPLINE.
 2. README is a landing page. No dated checkpoints, no SHAs in prose. Edit
    only your status block unless your item is a README task.
 3. Change record: add ONE new file `docs/changes/<YYYYMMDD>-<branch>.md` (at
-   most 10 lines: what, why, files, tests, VM result). Do not edit
-   `docs/CHANGE_HISTORY.md`, `NEXT_SESSION_HANDOVER.md` or
-   `docs/COORDINATION.md`; Worker 2's task D1 folds the fragments in. This
-   removes the shared-file conflicts the old rule caused.
+   most 10 lines: what, why, files, tests, VM result). Do not edit the legacy
+   consolidated `docs/CHANGE_HISTORY.md` or dated `NEXT_SESSION_HANDOVER.md`.
+   `docs/COORDINATION.md`, `docs/coordination/W1.md` and `W2.md` are
+   compatibility pointers, not active task ledgers; the research lead keeps
+   those pointers aligned with the Git-native control plane.
 4. Docs-only PRs say so and never claim Python tests ran.
 5. A fact lives in one place; elsewhere link to it.
 6. State date, command and output for any test count, coverage figure or
@@ -252,11 +255,13 @@ BRANCH LIFECYCLE. One branch, one purpose, one PR. Branches are disposable.
   duplicate diff, abandoned (14 days, no open PR), or a failed experiment.
   Record a failed experiment's method and numbers in `docs/research/`
   first, and move any salvageable test or helper to a new branch.
-- Delete only your own branches. For the other worker's, write a handoff.
-- Branch audit at the start and end of every task; the end audit goes in the
-  report. First audit: remote `docs/bstocks-onchain-timeline-audit-20261222`
-  (Worker 2: confirm whether PR #292 merged or closed, then delete) and
-  `w1/local-exchange-state-contract` (PR #298, Worker 1).
+- Delete only task branches within your own ownership, after merge or explicit
+  retirement, no open PR, and preservation/disposition of unique work. Never
+  delete member identity refs, shared control refs or explicitly preserved
+  historical branches.
+- Audit the live remote ref list at task start/end; a historical checklist or
+  a branch name is not proof of current status. Record the exact head SHA and
+  reason for every non-permanent ref disposition.
 - Never delete `main` or a branch with an open PR. Never force-push.
 
 ## 9. REVIEW (non-blocking) AND THE LIVE GATE
@@ -266,17 +271,17 @@ adapters, local exchange state, live config, `scripts/vm_test.sh`,
 `scripts/cleanup_branches.sh`. Label such PRs `money-path`.
 - Review never blocks a merge and never blocks your work. The VM pass is the
   merge condition.
-- After a money-path PR is merged, the OTHER worker reviews it when it
-  reaches that item in its queue (item R in section 14). It writes
-  `docs/coordination/reviews/<branch-with-dashes>.md` ending with
-  `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`, and hands off any
-  finding as a handoff. The owner of the code fixes findings as ordinary
-  items with priority over new items.
-- THE LIVE GATE is where review is mandatory: live trading may not even be
-  proposed until every money-path change on main has a review file ending in
-  `VERDICT: APPROVED` and no open finding, and the README pre-flight list
-  (section 16) is complete. Worker 2 maintains
-  `docs/live_readiness.md` as that checklist with the evidence for each line.
+- Independent review is performed by the optional read-only `reviewer` role
+  when commissioned; there is no second implementation worker. Reviews are
+  recorded in `docs/coordination/reviews/<branch-with-dashes>.md` and end
+  with `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`. The code owner
+  resolves findings through the normal task/PR process.
+- THE LIVE GATE remains independently mandatory: live trading may not even
+  be proposed until every money-path change on main has the required
+  independent review record, no open finding, and the README pre-flight list
+  (section 16) is complete. `docs/live_readiness.md` is the evidence register;
+  the research lead coordinates its maintenance and the owner controls the
+  approvals it records.
 
 ## 10. ENGINEERING RULES
 
@@ -338,7 +343,7 @@ LIVE READINESS (build now, enable only on the owner's word)
 
 ## 13. PROJECT-WIDE QUALITY REPAIR
 
-The active shared repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It defines the VMware baseline, repository-wide Ruff, strict mypy, full pytest, shell regression, lane ownership, no-regression evidence and final-GREEN criteria. Member branches contain each worker's detailed task and queue.
+The shared quality-repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It summarises VMware-authoritative validation, repository-wide Ruff, strict mypy, full pytest, shell regressions, the sole worker's ownership, exact-head evidence and final-GREEN criteria. The sole worker's member branch contains its active task, serial queue and handoff.
 
 Permanent requirements: no suppressed diagnostics or weakened tests; no new/unexplained failures; do not label a baseline-red no-regression result GREEN; final main must pass every required check. Preserve the mission, model/Q_t contracts and operational safety boundaries in this file.
 
@@ -366,8 +371,8 @@ Do not duplicate role/task queues here. Use the Git-native control plane specifi
 For each bug: reproduce first, fix it if it is in your lane or hand it off,
 show the test passing. Record file:line, cause, impact, fix.
 
-## 16. LIVE PRE-FLIGHT (the README list stays the gate; Worker 2 tracks it in
-##     `docs/live_readiness.md`)
+## 16. LIVE PRE-FLIGHT (the README list stays the gate; the evidence register is
+##     `docs/live_readiness.md`, coordinated by the research lead)
 Every money-path change reviewed APPROVED; no open finding; kill switch
 tested; durable reconciliation tested; exchange-side protection or
 supervised-process rule in place; hard limits configured; paper soak of at
@@ -377,7 +382,7 @@ worker skip a line.
 
 ## 17. FINAL REPORT (end of every task)
 
-State your worker number, then:
+State your member ID and role, then:
 1. Merged this task (PR, tested SHA) and still open (PR, status)
 2. Bugs found or fixed: file:line, cause, fix, proving test
 3. Handoffs sent and received

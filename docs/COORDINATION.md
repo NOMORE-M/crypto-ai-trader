@@ -1,11 +1,15 @@
-# Coordination — retired task-board alias
+# Coordination — compatibility pointer
 
-This document is retained as a compatibility pointer. Its historical task board and continuation notes have been preserved in [the 25 December 2026 archive](archive/COORDINATION-20261225.md).
+This document is retained for legacy links only. It is not a task board, role roster or active handoff.
 
-Current instructions and task ownership are maintained in:
-- [AGENTS.md](../AGENTS.md) — authoritative repository workflow, safety rules, worker lanes and task queues.
-- [Worker 1 coordination](coordination/W1.md) — Worker 1 status, branch audit and handoffs.
-- [Worker 2 coordination](coordination/W2.md) — Worker 2 task board, status, validation records and branch audit.
-- [Review records](coordination/reviews/) — formal post-merge review artifacts.
+Current authoritative sources:
+- [AGENTS.md](../AGENTS.md) — permanent mission, engineering, safety and acceptance rules.
+- [Shared team control plane](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team) — roster, collaboration policy, resolver and cross-member dependencies.
+- [Sole implementation worker](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/worker-1) — active task, serial queue and handoff.
+- [Owner identity and authority](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/owner).
+- [Reviewer identity](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/member/reviewer) — optional and read-only.
+- [Quality-repair acceptance rules](coordination/QUALITY_REPAIR.md) — current exact-head validation and merge gates.
+- [Review artifacts](coordination/reviews/) — independent review records.
+- [Historical coordination snapshot](archive/COORDINATION-20261225.md).
 
-Do not use the archived board as current status. The per-worker coordination files and current `main` source take precedence.
+Former W1/W2 coordination ledgers are retained as short compatibility pointers in `docs/coordination/W1.md` and `W2.md`; their historical details remain in Git history. Do not use them to infer current tasks, identities or branch status.
