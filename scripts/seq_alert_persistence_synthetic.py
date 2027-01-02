@@ -8,12 +8,13 @@ never reads market data or imports production forecast/decision code.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from random import Random
-from typing import Any, Sequence
+from typing import Any
 
 SEED = 45420270102
 SYNTHETIC_CROSSING_THRESHOLD = Decimal("0.80")
@@ -66,7 +67,6 @@ H_TAU_CELLS: tuple[CellKey, ...] = (
 _CELL_PRIORITY = {cell: index for index, cell in enumerate(H_TAU_CELLS)}
 
 
-
 class BarStatus(StrEnum):
     ELIGIBLE = "ELIGIBLE"
     MISSING = "MISSING"
@@ -76,12 +76,10 @@ class BarStatus(StrEnum):
     POST_CENSOR = "POST_CENSOR"
 
 
-
 class EpisodeOutcome(StrEnum):
     EARLY_EVENT = "EARLY_EVENT"
     NO_EVENT = "NO_EVENT"
     CENSORED = "CENSORED"
-
 
 
 class ScanStatus(StrEnum):
@@ -129,7 +127,6 @@ class CellTrace:
                 previous = self.bars[expected_index - 1]
                 if bar.completed_at - previous.completed_at != BAR_INTERVAL:
                     raise ValueError("completed_bars_must_follow_five_minute_grid")
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,11 +210,9 @@ class EpisodeScan:
     duplicate_cell_alerts_suppressed: int
 
 
-
 def _require_utc(value: datetime, field_name: str) -> None:
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
         raise ValueError(f"{field_name}_must_be_timezone_aware_utc")
-
 
 
 def _scan_cell(
@@ -310,7 +305,6 @@ def _scan_cell(
     )
 
 
-
 def _family_alert(alerts: Sequence[Alert]) -> Alert | None:
     if not alerts:
         return None
@@ -324,7 +318,6 @@ def _family_alert(alerts: Sequence[Alert]) -> Alert | None:
             alert.q_episode_id,
         ),
     )
-
 
 
 def scan_episode(
@@ -381,7 +374,6 @@ def scan_episode(
     )
 
 
-
 def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     if not values:
         return None
@@ -394,7 +386,6 @@ def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     return ordered[max(0, rank - 1)]
 
 
-
 def _decimal_rate(numerator: int, denominator: int) -> str | None:
     if denominator <= 0:
         return None
@@ -402,11 +393,9 @@ def _decimal_rate(numerator: int, denominator: int) -> str | None:
     return format(rate.quantize(Decimal("0.000001")), "f")
 
 
-
 def _minutes_between(later: datetime, earlier: datetime) -> Decimal:
     seconds = Decimal(str((later - earlier).total_seconds()))
     return seconds / Decimal("60")
-
 
 
 def _nearest_rank_decimal(
@@ -421,7 +410,6 @@ def _nearest_rank_decimal(
         )
     )
     return format(ordered[max(0, rank - 1)].quantize(Decimal("0.001")), "f")
-
 
 
 def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
@@ -460,7 +448,6 @@ def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
             }
         )
     return rows
-
 
 
 def _policy_summary(
@@ -675,10 +662,8 @@ def _paired_comparison(
     }
 
 
-
 def _start_of_day(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=UTC)
-
 
 
 def _make_episode(
@@ -731,11 +716,9 @@ def _make_episode(
     )
 
 
-
 def _complete_days() -> tuple[date, ...]:
     first = date(2026, 1, 1)
     return tuple(first + timedelta(days=index) for index in range(21))
-
 
 
 def _build_first_four_scenarios(
@@ -1026,7 +1009,6 @@ def run_scenario(scenario: SyntheticScenario) -> dict[str, Any]:
     }
 
 
-
 def render_report(seed: int = SEED) -> str:
     scenarios = build_synthetic_scenarios(seed)
     report = {
@@ -1058,7 +1040,6 @@ def render_report(seed: int = SEED) -> str:
         "scenarios": [run_scenario(scenario) for scenario in scenarios],
     }
     return json.dumps(report, sort_keys=True, indent=2, separators=(",", ": ")) + "\n"
-
 
 
 def main() -> None:
