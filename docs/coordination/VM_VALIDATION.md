@@ -14,6 +14,8 @@ For a task PR, run the exact current `main` ref and exact task branch in
 validation-only mode. Substitute the branch from the live PR and member
 `STATE.json`; refresh the current main SHA immediately before running.
 
+Run from the local task-branch checkout (`worker/repo-layout-cleanup-20270102` for PR #530), not from `main`: the validator entrypoint and base-runner bridge are read from the candidate checkout while the orchestrator tests both refs in detached worktrees. Do not reset, clean, stash or overwrite the checkout; stop if it cannot be switched to the task branch without touching local files.
+
 ```bash
 clear
 BRANCH="worker/your-exact-task-slug"
