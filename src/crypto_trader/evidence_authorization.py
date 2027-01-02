@@ -379,7 +379,9 @@ def _parse_pin() -> dict[str, object]:
     if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
         raise EvidenceAuthorizationError("Pinned minimum trust epoch must be a positive integer.")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-        raise EvidenceAuthorizationError("Pinned minimum metadata version must be a positive integer.")
+        raise EvidenceAuthorizationError(
+            "Pinned minimum metadata version must be a positive integer."
+        )
     return pin
 
 
@@ -496,7 +498,9 @@ def _load_verified_authority(
         or len(set(revoked)) != len(revoked)
         or key_id in revoked
     ):
-        raise EvidenceAuthorizationError("Root signer is revoked or revocation metadata is invalid.")
+        raise EvidenceAuthorizationError(
+            "Root signer is revoked or revocation metadata is invalid."
+        )
     now = _utc_now()
     root_expiry = _validate_time_window(
         root_payload, now=now, label="root metadata", max_lifetime=MAX_ROOT_LIFETIME,
@@ -521,7 +525,11 @@ def begin_evidence_authorization(
         raise EvidenceAuthorizationError("Requested authorization interval is invalid.")
     if not isinstance(case_id, str) or not case_id:
         raise EvidenceAuthorizationError("Requested case identifier is missing.")
-    if isinstance(max_symbols, bool) or not isinstance(max_symbols, int) or not 1 <= max_symbols <= 250:
+    if (
+        isinstance(max_symbols, bool)
+        or not isinstance(max_symbols, int)
+        or not 1 <= max_symbols <= 250
+    ):
         raise EvidenceAuthorizationError("Requested max_symbols is outside the supported range.")
 
     public_key, key_id, trust_epoch, _root, _root_expiry = _load_verified_authority()
@@ -586,7 +594,9 @@ def begin_evidence_authorization(
         or not isinstance(issue_94.get("decision_reference"), str)
         or not issue_94["decision_reference"].strip()
     ):
-        raise EvidenceAuthorizationError("Signed data-readiness statement does not accept issue #94.")
+        raise EvidenceAuthorizationError(
+            "Signed data-readiness statement does not accept issue #94."
+        )
     if (
         not isinstance(cohort_decision, dict)
         or cohort_decision.get("issue_number") != 94
@@ -664,11 +674,14 @@ def begin_evidence_authorization(
 def _require_context(context: AuthorizationContext | None) -> AuthorizationContext:
     if not isinstance(context, AuthorizationContext) or context._marker is not _CONTEXT_MARKER:
         raise EvidenceAuthorizationError(
-            "A verified signed authorization context is required; real-data execution remains hard-locked."
+            "A verified signed authorization context is required; "
+            "real-data execution remains hard-locked."
         )
     check_emergency_stop()
     if context.expires_at_utc <= _utc_now():
-        raise EvidenceAuthorizationError("Signed authorization expired before manifest verification.")
+        raise EvidenceAuthorizationError(
+            "Signed authorization expired before manifest verification."
+        )
     return context
 
 
@@ -725,7 +738,9 @@ def _parse_nonce_ledger(raw: bytes, *, trust_epoch: int) -> tuple[set[str], str]
             raise EvidenceAuthorizationError("Nonce ledger hash chain is broken or rolled back.")
         epoch = record.get("trust_epoch")
         if isinstance(epoch, bool) or not isinstance(epoch, int) or not 1 <= epoch <= trust_epoch:
-            raise EvidenceAuthorizationError("Nonce ledger trust epoch is invalid or from the future.")
+            raise EvidenceAuthorizationError(
+                "Nonce ledger trust epoch is invalid or from the future."
+            )
         _parse_utc(record.get("claimed_at_utc"), "nonce.claimed_at_utc")
         claimed_hash = _require_sha256(record.get("record_sha256"), "nonce.record_sha256")
         unsigned = {key: value for key, value in record.items() if key != "record_sha256"}
@@ -776,7 +791,9 @@ def _claim_nonce(context: AuthorizationContext) -> None:
                 "rollback or stale ledger state is possible."
             )
         if context.nonce in consumed:
-            raise EvidenceAuthorizationError("This one-shot task authorization nonce was already used.")
+            raise EvidenceAuthorizationError(
+                "This one-shot task authorization nonce was already used."
+            )
         unsigned: dict[str, object] = {
             "schema_version": 1,
             "nonce": context.nonce,
@@ -822,7 +839,9 @@ def finalize_evidence_authorization(
     if cohort_manifest_sha256 != verified.cohort_manifest_sha256:
         raise EvidenceAuthorizationError("Cohort manifest digest differs from signed readiness.")
     if forecast_manifest_sha256 != verified.forecast_manifest_sha256:
-        raise EvidenceAuthorizationError("Forecast manifest digest differs from task authorization.")
+        raise EvidenceAuthorizationError(
+            "Forecast manifest digest differs from task authorization."
+        )
     _claim_nonce(verified)
     check_emergency_stop()
     return AuthorizationPermit(
@@ -836,7 +855,8 @@ def require_run_permit(permit: AuthorizationPermit | None) -> None:
     """Recheck the owner-only STOP latch at every protected side-effect checkpoint."""
     if not isinstance(permit, AuthorizationPermit) or permit._marker is not _PERMIT_MARKER:
         raise EvidenceAuthorizationError(
-            "A consumed one-shot authorization is required; real-data execution remains hard-locked."
+            "A consumed one-shot authorization is required; "
+            "real-data execution remains hard-locked."
         )
     context = _require_context(permit.context)
     if context.expires_at_utc <= _utc_now():
