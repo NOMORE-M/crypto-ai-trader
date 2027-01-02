@@ -360,8 +360,8 @@ expected_report_tree_files="$(printf '%s\n' 'VM Results W1.txt' 'VM Results W2.t
 #    makes no reference to a retired branch-pinned validation wrapper.
 VM_VALIDATION_FILE="$REPO_ROOT/docs/coordination/VM_VALIDATION.md"
 [[ -f "$VM_VALIDATION_FILE" ]] || fail "VM validation instructions are missing"
-grep -Fq 'bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"' "$VM_VALIDATION_FILE" ||
-    fail "VM runbook does not use the canonical exact-branch validator"
+grep -Fq 'VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"' "$VM_VALIDATION_FILE" ||
+    fail "VM runbook does not use the canonical runner for the base and exact task branch"
 grep -Fq 'BRANCH="worker/your-exact-task-slug"' "$VM_VALIDATION_FILE" ||
     fail "VM runbook does not declare the branch substitution"
 if grep -Fq 'owner_quality_validation.sh' "$VM_VALIDATION_FILE"; then
