@@ -581,7 +581,7 @@ def begin_evidence_authorization(
         raise EvidenceAuthorizationError("Signed data-readiness statement does not accept issue #94.")
     if (
         not isinstance(cohort_decision, dict)
-        or cohort_decision.get("issue_number") != 347
+        or cohort_decision.get("issue_number") != 94
         or cohort_decision.get("status") != "APPROVED"
         or not isinstance(cohort_decision.get("reference"), str)
         or not cohort_decision["reference"].strip()
