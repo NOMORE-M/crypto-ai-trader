@@ -2,7 +2,7 @@
 
 This document contains the full owner-run validation/publishing protocol formerly embedded in `AGENTS.md` Section 5. The short permanent rules remain in `AGENTS.md`; read this longer procedure only when an owner-run test invocation or result publication is required.
 
-## 5. THE OWNER'S TEST COMMAND
+## Owner VMware validation command
 
 Give the owner exactly one fenced block. Its first line is `clear`. Run it
 at the existing interactive prompt inside the owner's current tmux pane.
@@ -17,19 +17,18 @@ validation-only mode. Substitute the branch from the live PR and member
 ```
 clear
 BRANCH="worker/your-exact-task-slug"
-bash scripts/vm_test.sh --no-merge main "$BRANCH"
+bash scripts/validation/vm_test.sh --no-merge main "$BRANCH"
 ```
 
 This command runs the branch-local full quality runner in isolated detached
 worktrees and does not merge, delete branches or publish a report. Preserve
 the complete output and test exit status. Do not use
-`scripts/owner_quality_validation.sh` for a new assignment while that helper
-is still pinned to the retired W1 #521 branch. Use the generic command above
-until the helper is made branch-agnostic and regression-tested. The result
+Use the generic exact-branch command above for every task; there is no separate
+branch-pinned owner wrapper. The result
 must show exact EXPECTED/ACTUAL SHA equality, a `PASS:` line for the current
 branch, and `ALL_BRANCHES=PASS` before it is accepted.
 
-There is one implementation worker. When `scripts/publish_vm_results.sh` is
+There is one implementation worker. When `scripts/validation/publish_vm_results.sh` is
 run after validation, it appends `main` plus the selected task-branch records
 to `VM Results W1.txt` only. The legacy `VM Results W2.txt` remains present
 and byte-for-byte unchanged as historical evidence. The `vm-results` branch
