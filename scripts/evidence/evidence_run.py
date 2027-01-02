@@ -39,11 +39,6 @@ from crypto_trader.evidence_authorization import (
     require_run_permit as _require_run_permit,
 )
 from crypto_trader.foundation import Instrument
-    ModelForecast,
-    PredictionFeatures,
-    PredictionHorizon,
-)
-from crypto_trader.foundation import Instrument
 from crypto_trader.market_intelligence import (
     BinanceSpotAdapter,
     Candle,
