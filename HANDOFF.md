@@ -1,58 +1,41 @@
 # Current worker handoff — ACTIVE (2 January 2027)
 
-## Active assignment — SEQALERT-454-SYNTHETIC
+## Active assignment — REPO-LAYOUT-529
 
-- Canonical issue: [#454 — Research sequential alert persistence under the frozen false-alarm budget](https://github.com/NOMORE-M/crypto-ai-trader/issues/454).
-- Research-lead release: [comment 8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
-- Task ID: `SEQALERT-454-SYNTHETIC`; global queue entry 11; worker status ACTIVE.
-- Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`.
-- Exact branch base: current main `aff95a108ad910ef51e442644c6e594ff05356c7` (2 January 2027).
-- Branch head: `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`; 34 commits ahead / 0 behind current main `aff95a108ad910ef51e442644c6e594ff05356c7`. Draft PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) is open against main. Issue #454 remains open.
+- Canonical issue: [#529 — Repository-wide layout cleanup and single-owner script/test organization](https://github.com/NOMORE-M/crypto-ai-trader/issues/529).
+- Pull request: [#530 — refactor: consolidate repository layout and script ownership](https://github.com/NOMORE-M/crypto-ai-trader/pull/530).
+- Task branch: `worker/repo-layout-cleanup-20270102`.
+- Exact base `main`: `57e8bdc0df040159d30fa49108b962e9c93781a7`.
+- Exact candidate head: `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`.
+- Compare: 147 commits ahead / 0 behind; 46 changed files (+2,673 / -3,350).
+- Worker status: `VALIDATING`; PR #530 is OPEN / DRAFT / mergeable.
+- Canonical layout and validation command catalogue: `scripts/README.md`; owner VMware command and exact-ref process: `docs/coordination/VM_VALIDATION.md`.
 
-## Objective and frozen comparison
+### Current validation checkpoint
 
-Deterministically falsify the already specified two-of-three persistence rule against the existing single-bar first-crossing reference using synthetic completed-bar streams only.
+GitHub Actions run [53278120914](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/53278120914) completed SUCCESS on the exact candidate head `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`:
 
-Compare exactly:
-1. Frozen single-bar first crossing, unchanged.
-2. Two-of-three of the latest three eligible completed feature bars, using the same frozen crossing threshold and triggering only when the second qualifying bar is actually available.
+- Python 3.11: repository Ruff PASS, strict mypy PASS (34 source files), full pytest PASS (1,395 passed / 1 skipped).
+- Python 3.12: same results.
+- Required PR change-history check: PASS.
 
-The 28 H/tau cells are diagnostic views of shared physical episodes, not 28 independent event opportunities. Deduplicate the family union to one first alert per physical `q_episode_id`; never backdate a persistence alert; never re-arm within an episode; do not re-arm a censored/incomplete episode. Preserve the complete eligible-cohort UTC scan-day denominator and the frozen `B=0.1` unique false physical episodes/day budget.
+The prior owner VMware run on candidate `41de5129cd032da096e75c5880a0f06c9078005e` had all candidate stages PASS, including the full publisher regression. Its base `main` run failed only on the pre-migration legacy publisher harness's final static assertion for the retired owner wrapper/runbook heading. The correction at `5b55733b3e00c0331993d8f4f5c89a18475a1f12` now lets pre-migration main explicitly SKIP only that obsolete publisher assertion while retaining its runner and cleanup regressions; the migrated candidate must still run and PASS the complete replacement publisher regression.
 
-## Required synthetic matrix and reporting
+**Exact-head owner VMware validation for `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8` has NOT RUN.** Do not merge until the current documented command validates exact main and candidate SHAs, main records `ALL_STAGES=PASS` with only the documented legacy publisher SKIP, candidate passes every stage including full publisher, and the aggregate reports `ALL_BRANCHES=PASS`, `VM_TEST_EXIT=0`, and `RESULTS_PUBLISH_EXIT=0`. Keep PR #530 draft until that evidence is reviewed.
 
-Use fixed, documented seeds/configuration to cover isolated spikes, alternating noise, persistent evidence, genuine one-bar surges, delayed forecast availability, missing/stale/gap-invalid bars, censoring, valid new-episode re-arm, sparse one/few-symbol events, dense common shocks and clustered no-event days.
+### Scope and safety boundaries
 
-Report per scenario and without hiding regime differences:
-- fixed seeds, scenario/configuration, eligible physical-episode support and complete scan-day denominator;
-- false unique physical episodes and rate/day versus B=0.1 (synthetic-only);
-- trigger/no-trigger/NOT_EVALUABLE counts and definite-early event recall;
-- actual detection delay (median/p90), conservative lead to the synthetic target-touch lower bound and missed genuine one-bar events;
-- correct-but-late alerts and any support/uncertainty limitation.
+The change consolidates package code, runtime/research/maintenance/evidence CLIs, validation orchestration, Python tests and shell regressions into their canonical directories. No workflow YAML, persisted schema, model/Q_t contract, or LONG-only Spot behavior changed. Preserve the paper-only / training-disabled / live-disabled and #376 TOWNS hard-lock controls.
 
-Synthetic rates are method-falsification outputs, not a real-world false-alarm guarantee. Do not claim market EQ, executable fill coverage, after-cost performance, profitability or market lift.
+Do not run the application, branch cleanup with `--apply`, TOWNS evidence, training, calibration, capture/replay/backfill, testnet or live operations. Do not touch owner-local untracked files or databases/settings/credentials. Keep `vm-results` append-only.
 
-## Hard exclusions
+## Latest completed assignment — SEQALERT-454-SYNTHETIC
 
-- No CUSUM: its evidence increment and trigger boundary are not frozen. No e-process/e-detector.
-- No threshold/calibration fitting, policy winner selection or detector parameter selection.
-- No production detector/alert, feature, label, model, schema, decision, risk or trading-path change.
-- No validation/test partition inspection, market rows, owner/local data, credentials, runtime, database, quote capture, archive/backfill, replay, training, promotion, testnet or live activity.
-- No `.github/workflows/*` edits. Keep `APP_MODEL_TRAINING_ENABLED=false`, `LIVE_TRADING_ENABLED=false` and paper-only safeguards unchanged.
-
-## Acceptance and next steps
-
-Current branch head: `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`; draft PR #527. The regression test loads the script through a repository-relative importlib loader to avoid a pytest `scripts` namespace import failure. Focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware validation remain NOT RUN.
-
-1. Run the current identity resolver and refresh main/issue state.
-2. Create the assigned branch from the exact pinned main SHA above; record the live branch head.
-3. Add deterministic synthetic generator/comparison, scenario manifest, tests and a task-scoped research note only.
-4. Prove same-input byte-identical output, no look-ahead/backdating, actual second-bar availability, one-alert family deduplication, no within-episode re-arm, missing/censored support handling and every adversarial case.
-5. Run focused tests, changed-path Ruff, strict mypy and full pytest. Inspect the full diff and file scope.
-6. Obtain exact-head owner VMware no-merge validation against the pinned current main and candidate. Merge only when exact SHA, all required stages and main AGENTS.md §6 are satisfied.
-7. Leave #454 open unless the released acceptance checklist is fully met. Create one PR only after implementation; do not create a duplicate issue/PR now.
-
-Latest completed task: LABEL-335 / PR #335 merged as `aff95a108ad910ef51e442644c6e594ff05356c7`; exact candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a` and baseline `118e5d1da8040a738d871269697becbf2666c73c` both passed owner VMware run `20270102T035909Z-116725` with `ALL_STAGES=PASS`, zero failures and `ALL_BRANCHES=PASS`.
+- Research-lead release: issue #454 comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
+- PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) was squash-merged on 2 January 2027 at `35687222e1e31d6389fee62b2b158a24062b6de5`, pinned to tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`.
+- Exact owner VMware run `20270102T055051Z-137560` passed on exact main `aff95a108ad910ef51e442644c6e594ff05356c7` and candidate: focused pytest 20 passed, full pytest 1,266 passed / 1 skipped, Ruff, strict mypy, fail-closed regression and all runner stages passed; zero stage failures and `ALL_BRANCHES=PASS`.
+- Worker completion checkpoint: issue #454 comment [8300272642](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8300272642). The synthetic comparison selected no winner, fit no threshold, and makes no market-performance or real-world false-alarm guarantee. Issue #454 remains open for any separately authorised future work.
+- Worker 1 is now working on REPO-LAYOUT-529; no further #454 implementation is authorised without a fresh release.
 
 ---
 
