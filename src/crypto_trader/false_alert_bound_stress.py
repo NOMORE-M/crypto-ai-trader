@@ -6,7 +6,8 @@ known synthetic physical-episode rates.
 """
 from __future__ import annotations
 
-undefinedundefinedfrom collections.abc import Sequence
+import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import ceil, exp, isfinite, log, sqrt
 from random import Random
