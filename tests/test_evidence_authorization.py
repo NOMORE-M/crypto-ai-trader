@@ -123,8 +123,8 @@ def _fixture(
         "schema_version": 1,
         "repository": REPOSITORY,
         "root_fingerprint_sha256": fingerprint,
-        "minimum_trust_epoch": pin_epoch if pin_epoch is not None else root_epoch,
-        "minimum_metadata_version": pin_version if pin_version is not None else root_version,
+        "pinned_trust_epoch": pin_epoch if pin_epoch is not None else root_epoch,
+        "pinned_metadata_version": pin_version if pin_version is not None else root_version,
     }
     _write(
         pin_path,
@@ -501,8 +501,8 @@ def test_key_rotation_invalidates_previous_attestations(
     pin_path = auth.OUT_OF_BAND_PIN
     pin = json.loads(pin_path.read_text())
     pin["root_fingerprint_sha256"] = new_fingerprint
-    pin["minimum_trust_epoch"] = 2
-    pin["minimum_metadata_version"] = 2
+    pin["pinned_trust_epoch"] = 2
+    pin["pinned_metadata_version"] = 2
     _write(pin_path, json.dumps(pin).encode(), auth.TRUST_FILE_MODE)
 
     with pytest.raises(auth.EvidenceAuthorizationError, match="untrusted key|signature"):
