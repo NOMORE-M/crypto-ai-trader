@@ -73,6 +73,7 @@ class BarStatus(StrEnum):
     STALE = "STALE"
     GAP_INVALID = "GAP_INVALID"
     INCOMPLETE = "INCOMPLETE"
+    POST_CENSOR = "POST_CENSOR"
 
 
 
