@@ -1,3 +1,23 @@
+# CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (SAFE-DEFAULTS-001 released)
+
+This checkpoint supersedes older opening status notes below. Refresh live refs before further action.
+
+## Released next worker task — SAFE-DEFAULTS-001 / issue #531
+
+- Research-lead release comment: [#531 comment 8305038120](https://github.com/NOMORE-M/crypto-ai-trader/issues/531#issuecomment-8305038120).
+- Mission-board status update: [#334 comment 8305039680](https://github.com/NOMORE-M/crypto-ai-trader/issues/334#issuecomment-8305039680).
+- Canonical task and full acceptance packet: [#531 — P0 fail-safe model-training and history-bootstrap defaults](https://github.com/NOMORE-M/crypto-ai-trader/issues/531).
+- Exact main at release: `512f071f33e6f0ece88c7d352438d20193156e57`.
+- Worker-1 is the sole designated implementation owner. It was STANDBY with no active/queued task, no open PR existed, and the previous quality-repair/layout tasks were marked DONE at release.
+- Worker-1 is instructed to create `worker/safe-defaults-001-20270102` from the pinned main after confirming the live head, then update its own `STATE.json` / `HANDOFF.md` at pickup. No worker branch or PR has been created by the research lead. Do not write to the worker identity branch.
+- Scope: default-off `ModelTrainingRuntimeConfig.enabled`; missing `APP_MODEL_TRAINING_ENABLED` resolves false; missing `APP_HISTORY_BOOTSTRAP_ENABLED` resolves false; update `.env.example`; add isolated regression coverage for scheduler/bootstrap/manual-queue suppression. Full detail and acceptance are in #531.
+- Explicit preservation: do not change `APP_PAPER_ORDER_NOTIONAL` or paper LONG Spot sizing/behavior. Do not change explicit environment override semantics; stronger hard-block governance is separate.
+- No application start/restart, HTTP request/POST to `/api/training/run`, training, bootstrap/backfill execution, owner-local data/DB/registry access, market activity, calibration, threshold selection, promotion, testnet or live activity.
+- #94 remains OPEN / NOT ACCEPTED (Stage A HOLD, Stage B BLOCKED); #347 admits zero historical exact ordinary-crypto Q_t rows; #376 remains TOWNS governance HOLD. This config task does not unblock those gates.
+- Research-lead release work is complete; lead state remains STANDBY. Wait for worker-1's own identity-branch pickup update before treating the worker task as ACTIVE.
+
+---
+
 # CURRENT RESEARCH-LEAD CHECKPOINT — 2 January 2027 (post LABEL-335)
 
 This section supersedes the older opening checkpoints below. Refresh GitHub refs before any further write.
