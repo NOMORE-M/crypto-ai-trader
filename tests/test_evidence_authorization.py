@@ -147,7 +147,7 @@ def _fixture(
             "decision_reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/accepted",
         },
         "cohort_decision": {
-            "issue_number": 347,
+            "issue_number": 94,
             "status": "APPROVED",
             "reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/cohort",
             "population_id": "approved-cohort-v1",
