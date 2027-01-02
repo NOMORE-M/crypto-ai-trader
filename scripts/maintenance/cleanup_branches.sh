@@ -64,6 +64,7 @@ case "$origin_url" in
     ssh://git@github.com/*) repo_slug="${origin_url#ssh://git@github.com/}" ;;
 esac
 repo_slug="${repo_slug%.git}"
+repo_slug="${GH_REPO:-$repo_slug}"
 if [[ -z "$repo_slug" ]] || ! command -v gh >/dev/null 2>&1; then
     echo "ERROR: GitHub CLI and a recognised GitHub origin are required to verify open PRs." >&2
     exit 127
@@ -106,9 +107,7 @@ delete_remote_if_unchanged() {
 
 delete_local_if_unchanged() {
     local branch="$1" expected="$2" current
-    [[ -e ".git/refs/heads/$branch" || -e ".git/refs/heads/${branch%/*}/${branch##*/}" ]] || {
-        git show-ref --verify --quiet "refs/heads/$branch" || return
-    }
+    git show-ref --verify --quiet "refs/heads/$branch" || return
     if [[ "$(git branch --show-current)" == "$branch" ]]; then
         echo "SKIP: refusing to delete checked-out branch $branch"
         return
