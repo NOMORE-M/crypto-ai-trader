@@ -21,7 +21,6 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -83,6 +82,7 @@ class AuthorizationContext:
     start_utc: datetime
     end_utc: datetime
     expires_at_utc: datetime
+    expected_nonce_ledger_head_sha256: str
     authorization_sha256: str
 
 
@@ -185,10 +185,26 @@ def _validate_stat(
         )
 
 
+def _validate_control_directory(path: Path, field_name: str) -> None:
+    _reject_symlink_components(path)
+    try:
+        metadata = os.lstat(path)
+    except OSError as exc:
+        raise EvidenceAuthorizationError(f"{field_name} is unavailable.") from exc
+    _validate_stat(
+        metadata,
+        mode=AUTHORITY_DIRECTORY_MODE,
+        field_name="authority directory",
+        group_gid=_expected_group_gid(),
+    )
+
+
 def _open_authority_directory() -> int:
-    _reject_symlink_components(AUTHORITY_DIRECTORY)
+    _validate_control_directory(AUTHORITY_DIRECTORY.parent, "Authority parent directory")
+    _validate_control_directory(AUTHORITY_DIRECTORY, "Authority directory")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     flags |= getattr(os, "O_CLOEXEC", 0)
+    descriptor = -1
     try:
         descriptor = os.open(AUTHORITY_DIRECTORY, flags)
         metadata = os.fstat(descriptor)
@@ -198,10 +214,8 @@ def _open_authority_directory() -> int:
         )
         return descriptor
     except EvidenceAuthorizationError:
-        try:
-            os.close(descriptor)  # type: ignore[possibly-undefined]
-        except (OSError, UnboundLocalError):
-            pass
+        if descriptor >= 0:
+            os.close(descriptor)
         raise
     except OSError as exc:
         raise EvidenceAuthorizationError(
@@ -334,8 +348,9 @@ def _verify_envelope(
     return payload, payload_object
 
 
-def _parse_pin(group_gid: int) -> dict[str, object]:
+def _parse_pin() -> dict[str, object]:
     # The pin is deliberately outside the authority directory and checkout.
+    _validate_control_directory(OUT_OF_BAND_PIN.parent, "Out-of-band pin directory")
     pin = _json_object(
         _read_secure_file(OUT_OF_BAND_PIN, field_name="out-of-band root pin",
                           max_bytes=16 * 1024),
@@ -399,10 +414,13 @@ def _current_runner_commit(repo_root: Path) -> str:
 
 
 def _validate_common_statement(
-    payload: dict[str, object], *, field_name: str, key_id: str, trust_epoch: int
+    payload: dict[str, object], *, field_name: str, key_id: str, trust_epoch: int,
+    statement_type: str,
 ) -> None:
     if payload.get("schema_version") != 1:
         raise EvidenceAuthorizationError(f"{field_name} schema_version is unsupported.")
+    if payload.get("statement_type") != statement_type:
+        raise EvidenceAuthorizationError(f"{field_name} statement_type is invalid.")
     if payload.get("issuer") != key_id or payload.get("trust_epoch") != trust_epoch:
         raise EvidenceAuthorizationError(f"{field_name} issuer or trust epoch is invalid.")
     if payload.get("repository") != REPOSITORY:
@@ -412,8 +430,7 @@ def _validate_common_statement(
 def _load_verified_authority(
 ) -> tuple[Ed25519PublicKey, str, int, dict[str, object], datetime]:
     check_emergency_stop()
-    group_gid = _expected_group_gid()
-    pin = _parse_pin(group_gid)
+    pin = _parse_pin()
     root_raw = _read_secure_file(
         AUTHORITY_DIRECTORY / ROOT_ENVELOPE,
         field_name="root metadata envelope", max_bytes=MAX_TRUST_FILE_BYTES,
@@ -518,13 +535,29 @@ def begin_evidence_authorization(
         expected_type=TASK_PAYLOAD_TYPE, public_key=public_key,
         expected_key_id=key_id,
     )
+    expected_readiness_fields = {
+        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
+        "issue_94", "cohort_decision", "interval", "cohort_manifest_sha256",
+        "evidence_sha256", "issued_at_utc", "expires_at_utc",
+    }
+    expected_task_fields = {
+        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
+        "issue_number", "case_id", "runner_commit_sha", "cohort_manifest_sha256",
+        "forecast_manifest_sha256", "start_utc", "end_utc", "max_symbols",
+        "audience", "permitted_operation", "nonce_ledger_head_sha256", "nonce",
+        "issued_at_utc", "expires_at_utc",
+    }
+    if set(readiness) != expected_readiness_fields:
+        raise EvidenceAuthorizationError("Data-readiness attestation has unexpected fields.")
+    if set(task) != expected_task_fields:
+        raise EvidenceAuthorizationError("Task authorization has unexpected fields.")
     _validate_common_statement(
         readiness, field_name="data-readiness attestation",
-        key_id=key_id, trust_epoch=trust_epoch,
+        key_id=key_id, trust_epoch=trust_epoch, statement_type="data-readiness",
     )
     _validate_common_statement(
         task, field_name="task authorization attestation",
-        key_id=key_id, trust_epoch=trust_epoch,
+        key_id=key_id, trust_epoch=trust_epoch, statement_type="task-authorization",
     )
     now = _utc_now()
     readiness_expiry = _validate_time_window(
@@ -548,6 +581,7 @@ def begin_evidence_authorization(
         raise EvidenceAuthorizationError("Signed data-readiness statement does not accept issue #94.")
     if (
         not isinstance(cohort_decision, dict)
+        or cohort_decision.get("issue_number") != 347
         or cohort_decision.get("status") != "APPROVED"
         or not isinstance(cohort_decision.get("reference"), str)
         or not cohort_decision["reference"].strip()
@@ -598,6 +632,10 @@ def begin_evidence_authorization(
         raise EvidenceAuthorizationError("Task authorization nonce is not a UUID.") from exc
     if parsed_nonce.version != 4 or str(parsed_nonce) != nonce:
         raise EvidenceAuthorizationError("Task authorization nonce must be a canonical UUIDv4.")
+    expected_ledger_head = _require_sha256(
+        task.get("nonce_ledger_head_sha256"),
+        "task.nonce_ledger_head_sha256",
+    )
     task_sha = hashlib.sha256(task_bytes).hexdigest()
     check_emergency_stop()
     return AuthorizationContext(
@@ -609,7 +647,8 @@ def begin_evidence_authorization(
         forecast_manifest_sha256=forecast_digest,
         start_utc=start,
         end_utc=end,
-        expires_at_utc=min(task_expiry, readiness_expiry),
+        expires_at_utc=min(task_expiry, readiness_expiry, _root_expiry),
+        expected_nonce_ledger_head_sha256=expected_ledger_head,
         authorization_sha256=task_sha,
     )
 
@@ -723,6 +762,11 @@ def _claim_nonce(context: AuthorizationContext) -> None:
         consumed, previous_hash = _parse_nonce_ledger(
             b"".join(chunks), trust_epoch=context.trust_epoch,
         )
+        if previous_hash != context.expected_nonce_ledger_head_sha256:
+            raise EvidenceAuthorizationError(
+                "Nonce ledger checkpoint differs from the signed task authorization; "
+                "rollback or stale ledger state is possible."
+            )
         if context.nonce in consumed:
             raise EvidenceAuthorizationError("This one-shot task authorization nonce was already used.")
         unsigned: dict[str, object] = {
