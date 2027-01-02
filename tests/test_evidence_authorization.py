@@ -144,12 +144,16 @@ def _fixture(
         "issue_94": {
             "number": 94,
             "status": "ACCEPTED",
-            "decision_reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/accepted",
+            "decision_reference": (
+                "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/accepted"
+            ),
         },
         "cohort_decision": {
             "issue_number": 94,
             "status": "APPROVED",
-            "reference": "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/cohort",
+            "reference": (
+                "https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment/cohort"
+            ),
             "population_id": "approved-cohort-v1",
         },
         "interval": {"start_utc": _utc(START), "end_utc": _utc(END)},
@@ -231,7 +235,9 @@ def test_valid_dsse_signatures_and_scope_create_one_durable_permit(
     assert record["nonce"] == task["nonce"]
     assert record["trust_epoch"] == 1
     assert record["record_sha256"] == hashlib.sha256(
-        auth._canonical_json({key: value for key, value in record.items() if key != "record_sha256"})
+        auth._canonical_json(
+            {key: value for key, value in record.items() if key != "record_sha256"}
+        )
     ).hexdigest()
 
 
@@ -330,7 +336,10 @@ def test_missing_authority_directory_is_fail_closed(
         auth.check_emergency_stop()
 
 
-@pytest.mark.parametrize("missing", [auth.ROOT_ENVELOPE, auth.READINESS_ENVELOPE, auth.TASK_ENVELOPE, auth.NONCE_LEDGER])
+@pytest.mark.parametrize(
+    "missing",
+    [auth.ROOT_ENVELOPE, auth.READINESS_ENVELOPE, auth.TASK_ENVELOPE, auth.NONCE_LEDGER],
+)
 def test_missing_authority_material_is_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str,
 ) -> None:
@@ -371,8 +380,16 @@ def test_corrupt_nonce_ledger_is_fail_closed(
 @pytest.mark.parametrize(
     ("readiness_overrides", "task_overrides", "message"),
     [
-        ({"issue_94": {"number": 94, "status": "OPEN", "decision_reference": "x"}}, None, "issue #94"),
-        ({"cohort_decision": {"status": "PENDING", "reference": "x", "population_id": "p"}}, None, "unapproved"),
+        (
+            {"issue_94": {"number": 94, "status": "OPEN", "decision_reference": "x"}},
+            None,
+            "issue #94",
+        ),
+        (
+            {"cohort_decision": {"status": "PENDING", "reference": "x", "population_id": "p"}},
+            None,
+            "unapproved",
+        ),
         (None, {"audience": "other-runner"}, "scope"),
         (None, {"permitted_operation": "execute-orders"}, "scope"),
         (None, {"runner_commit_sha": "f" * 40}, "scope"),
