@@ -445,3 +445,10 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Runtime dataclass/factory defaults and dashboard/.env example defaults now disable scheduled training and history bootstrap when omitted. Explicit environment and dashboard `true` overrides remain available. Paper order notional remains 50.
 - Added fixture-only tests for empty-environment defaults, isolated `LocalApplicationRuntime.from_env` construction with temporary store paths, scheduled cycle suppression, default history-bootstrap scheduler suppression, direct `_queue_manual_training` rejection without HTTP, and explicit dashboard overrides.
 - Implementation and tests are committed, but no pytest/Ruff/mypy/full runner/VMware result has been executed in this assistant session. Refresh repository CI against this exact head, then request the single current-main/exact-candidate VMware no-merge validation command from `docs/coordination/VM_VALIDATION.md`. Keep the PR draft and do not merge until the exact result is PASS and published to W1.
+
+
+## SAFE-DEFAULTS-001 — CI regression remediation (2 January 2027)
+
+- First hosted Python-quality run on prior head `67baeaf1f249e37a677b0b0fc7a98bb5cd2ad139` passed Ruff, strict mypy and the PR history gate on both Python versions, but failed pytest: 14 existing tests relied on the old implicit `ModelTrainingRuntimeConfig()` enabled default; the existing runtime-factory integration test also expected the former true defaults.
+- Corrective test-only change: training-specific tests now explicitly pass `enabled=True`; the runtime factory test now explicitly sets both `APP_MODEL_TRAINING_ENABLED=true` and `APP_HISTORY_BOOTSTRAP_ENABLED=true` to cover supported opt-in behavior. New default-disabled tests are unchanged. No runtime behavior has been reverted.
+- Latest source candidate after this correction: `6bf7222472a5e55971e586a524ad089a1bf73399`. Wait for fresh hosted CI on this exact head, then exact-head owner VMware validation. Previous workflow results are stale and not acceptance evidence.
