@@ -253,3 +253,18 @@ bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-2027010
 
 - Require exact expected/actual SHA equality, `PASS:` lines for main and the current candidate, and `ALL_BRANCHES=PASS`. Preserve complete output. This is validation-only; it does not merge/delete branches or publish a report.
 - Do not use `scripts/owner_quality_validation.sh`; it is still pinned to retired W1 #521.
+
+
+### AI-TEAM-010 final pre-validation inventory — 2 Jan 2027
+
+- Refreshed after the README and team inventory correction. Current PR #528 candidate: `0396b2e1bd958b499737d362f32021e8dd60af8d`; base: `35687222e1e31d6389fee62b2b158a24062b6de5`.
+- Comparison: 25 commits ahead / 0 behind; 11 changed files; 181 additions / 1,640 deletions. PR remains DRAFT and GitHub reports mergeable=true.
+- Current remote branch inventory is 11: the 10-ref post-hygiene baseline plus the one authorised task branch `ai/repo-efficiency-control-plane-20270102`. The task branch must not be treated as stale cleanup while #528 is open.
+- Validation remains pending. Use the one-command, no-merge check below from the existing VMware checkout:
+
+```bash
+clear
+bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-20270102
+```
+
+- Exact expected/actual refs must match, both main and candidate must pass, and output must include `ALL_BRANCHES=PASS`. Preserve the full result. Do not merge, delete or publish from this validation command.
