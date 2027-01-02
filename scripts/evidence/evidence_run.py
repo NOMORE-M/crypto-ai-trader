@@ -23,6 +23,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from crypto_trader.ai_prediction_decision import (
+    ModelForecast,
+    PredictionFeatures,
+    PredictionHorizon,
+)
 from crypto_trader.evidence_authorization import (
     AuthorizationContext,
     AuthorizationPermit,
@@ -33,8 +38,7 @@ from crypto_trader.evidence_authorization import (
     require_manifest_read_authorization as _require_manifest_read_authorization,
     require_run_permit as _require_run_permit,
 )
-
-from crypto_trader.ai_prediction_decision import (
+from crypto_trader.foundation import Instrument
     ModelForecast,
     PredictionFeatures,
     PredictionHorizon,
@@ -71,9 +75,8 @@ MAX_SYMBOLS = 250
 MIN_COHORT_SYMBOLS = 6
 MAX_QUOTE_AGE = timedelta(minutes=10)
 BINANCE_PUBLIC_REST = "https://data-api.binance.vision"
-REAL_DATA_EXECUTION_LOCK_REASON = (
-    "Real-data execution is hard-locked: no approved trust root, authorized issuer, "
-    "or durable one-shot authorization ledger is configured."
+LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON = (
+    "Legacy environment flags and caller-provided claims cannot authorize a TOWNS run."
 )
 
 
@@ -134,10 +137,9 @@ def decimal_value(value: object, field_name: str) -> Decimal:
 
 
 def require_evidence_authorization(environ: Mapping[str, str]) -> None:
-    """Keep real-data execution disabled until an approved trust model exists."""
-    # Retain the parameter for call compatibility; never trust caller values.
+    """Reject the legacy flags-only authorization path."""
     _ = environ
-    raise EvidenceRunError(REAL_DATA_EXECUTION_LOCK_REASON)
+    raise EvidenceRunError(LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON)
 
 
 def research_path(path_value: str | Path, repo_root: Path, field_name: str) -> Path:
@@ -858,17 +860,29 @@ def create_output_directory(
     for path in (data_root, research_root):
         if path.is_symlink():
             raise EvidenceRunError("Refusing a symlink in data/research output path.")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     research_root.mkdir(parents=True, exist_ok=True)
     case_root = research_root / "towns-case"
     runs_root = case_root / "runs"
     for path in (case_root, runs_root):
         if path.is_symlink():
             raise EvidenceRunError("Refusing a symlink in TOWNS output path.")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     runs_root.mkdir(parents=True, exist_ok=True)
     label = f"{start_utc.strftime('%Y%m%dT%H%MZ')}_{end_utc.strftime('%Y%m%dT%H%MZ')}_{digest[:10]}"
     output = runs_root / label
     if output.exists():
         raise EvidenceRunError(f"Refusing to overwrite existing output: {output}")
+    try:
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
     output.mkdir()
     return output
 
