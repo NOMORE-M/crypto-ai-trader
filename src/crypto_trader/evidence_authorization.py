@@ -545,6 +545,180 @@ def _load_verified_authority(
     return public_key, key_id, trust_epoch, root_payload, root_expiry
 
 
+def _verify_readiness_statement(
+    readiness: dict[str, object],
+    *,
+    key_id: str,
+    trust_epoch: int,
+    now: datetime,
+    start: datetime,
+    end: datetime,
+) -> tuple[str, datetime]:
+    """Validate exact signed #94 and cohort readiness scope."""
+    expected_fields = {
+        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
+        "issue_94", "cohort_decision", "interval", "cohort_manifest_sha256",
+        "evidence_sha256", "issued_at_utc", "expires_at_utc",
+    }
+    if set(readiness) != expected_fields:
+        raise EvidenceAuthorizationError("Data-readiness attestation has unexpected fields.")
+    _validate_common_statement(
+        readiness,
+        field_name="data-readiness attestation",
+        key_id=key_id,
+        trust_epoch=trust_epoch,
+        statement_type="data-readiness",
+    )
+    expires = _validate_time_window(
+        readiness,
+        now=now,
+        label="data-readiness attestation",
+        max_lifetime=MAX_READINESS_LIFETIME,
+    )
+    issue = readiness.get("issue_94")
+    decision = readiness.get("cohort_decision")
+    interval = readiness.get("interval")
+    if isinstance(issue, dict) and set(issue) != {
+        "number", "status", "decision_reference",
+    }:
+        raise EvidenceAuthorizationError("Signed issue #94 decision has unexpected fields.")
+    if isinstance(decision, dict) and set(decision) != {
+        "issue_number", "status", "reference", "population_id",
+    }:
+        raise EvidenceAuthorizationError("Signed cohort decision has unexpected fields.")
+    if isinstance(interval, dict) and set(interval) != {"start_utc", "end_utc"}:
+        raise EvidenceAuthorizationError("Signed data-readiness interval has unexpected fields.")
+
+    issue_number = issue.get("number") if isinstance(issue, dict) else None
+    if (
+        not isinstance(issue, dict)
+        or isinstance(issue_number, bool)
+        or not isinstance(issue_number, int)
+        or issue_number != 94
+        or issue.get("status") != "ACCEPTED"
+        or not isinstance(issue.get("decision_reference"), str)
+        or not issue["decision_reference"].strip()
+    ):
+        raise EvidenceAuthorizationError(
+            "Signed data-readiness statement does not accept issue #94."
+        )
+    decision_issue = decision.get("issue_number") if isinstance(decision, dict) else None
+    if (
+        not isinstance(decision, dict)
+        or isinstance(decision_issue, bool)
+        or not isinstance(decision_issue, int)
+        or decision_issue != 94
+        or decision.get("status") != "APPROVED"
+        or not isinstance(decision.get("reference"), str)
+        or not decision["reference"].strip()
+        or not isinstance(decision.get("population_id"), str)
+        or not decision["population_id"].strip()
+    ):
+        raise EvidenceAuthorizationError("Signed cohort decision is missing or unapproved.")
+    if not isinstance(interval, dict):
+        raise EvidenceAuthorizationError("Signed data-readiness interval is missing.")
+    readiness_start = _parse_utc(
+        interval.get("start_utc"), "readiness.interval.start_utc",
+    )
+    readiness_end = _parse_utc(
+        interval.get("end_utc"), "readiness.interval.end_utc",
+    )
+    if readiness_start != start or readiness_end != end:
+        raise EvidenceAuthorizationError("Data-readiness interval does not match this run.")
+    cohort_digest = _require_sha256(
+        readiness.get("cohort_manifest_sha256"),
+        "data-readiness.cohort_manifest_sha256",
+    )
+    _require_sha256(
+        readiness.get("evidence_sha256"),
+        "data-readiness.evidence_sha256",
+    )
+    return cohort_digest, expires
+
+
+def _verify_task_statement(
+    task: dict[str, object],
+    task_bytes: bytes,
+    *,
+    key_id: str,
+    trust_epoch: int,
+    now: datetime,
+    case_id: str,
+    runner_commit: str,
+    start: datetime,
+    end: datetime,
+    max_symbols: int,
+    cohort_digest: str,
+) -> tuple[str, str, datetime, str, str]:
+    """Validate a one-run statement bound to exact runner and manifest scope."""
+    expected_fields = {
+        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
+        "issue_number", "case_id", "runner_commit_sha", "cohort_manifest_sha256",
+        "forecast_manifest_sha256", "start_utc", "end_utc", "max_symbols",
+        "audience", "permitted_operation", "nonce_ledger_head_sha256", "nonce",
+        "issued_at_utc", "expires_at_utc",
+    }
+    if set(task) != expected_fields:
+        raise EvidenceAuthorizationError("Task authorization attestation has unexpected fields.")
+    _validate_common_statement(
+        task,
+        field_name="task authorization attestation",
+        key_id=key_id,
+        trust_epoch=trust_epoch,
+        statement_type="task-authorization",
+    )
+    expires = _validate_time_window(
+        task,
+        now=now,
+        label="task authorization attestation",
+        max_lifetime=MAX_TASK_LIFETIME,
+    )
+    task_issue = task.get("issue_number")
+    task_max_symbols = task.get("max_symbols")
+    if (
+        isinstance(task_issue, bool)
+        or not isinstance(task_issue, int)
+        or task_issue != 376
+        or isinstance(task_max_symbols, bool)
+        or not isinstance(task_max_symbols, int)
+        or task_max_symbols != max_symbols
+        or task.get("case_id") != case_id
+        or task.get("runner_commit_sha") != runner_commit
+        or task.get("audience") != AUDIENCE
+        or task.get("permitted_operation") != PERMITTED_OPERATION
+        or task.get("start_utc") != _format_utc(start)
+        or task.get("end_utc") != _format_utc(end)
+    ):
+        raise EvidenceAuthorizationError("Task authorization is bound to a different run scope.")
+    task_cohort_digest = _require_sha256(
+        task.get("cohort_manifest_sha256"),
+        "task.cohort_manifest_sha256",
+    )
+    forecast_digest = _require_sha256(
+        task.get("forecast_manifest_sha256"),
+        "task.forecast_manifest_sha256",
+    )
+    if task_cohort_digest != cohort_digest:
+        raise EvidenceAuthorizationError(
+            "Data-readiness and task authorization name different cohort manifests."
+        )
+    nonce = task.get("nonce")
+    if not isinstance(nonce, str):
+        raise EvidenceAuthorizationError("Task authorization nonce is missing.")
+    try:
+        parsed_nonce = uuid.UUID(nonce)
+    except ValueError as exc:
+        raise EvidenceAuthorizationError("Task authorization nonce is not a UUID.") from exc
+    if parsed_nonce.version != 4 or str(parsed_nonce) != nonce:
+        raise EvidenceAuthorizationError("Task authorization nonce must be a canonical UUIDv4.")
+    ledger_head = _require_sha256(
+        task.get("nonce_ledger_head_sha256"),
+        "task.nonce_ledger_head_sha256",
+    )
+    task_sha = hashlib.sha256(task_bytes).hexdigest()
+    return forecast_digest, nonce, expires, ledger_head, task_sha
+
+
 def begin_evidence_authorization(
     *,
     repo_root: Path,
@@ -568,153 +742,60 @@ def begin_evidence_authorization(
     ):
         raise EvidenceAuthorizationError("Requested max_symbols is outside the supported range.")
 
-    public_key, key_id, trust_epoch, _root, _root_expiry = _load_verified_authority()
+    public_key, key_id, trust_epoch, _root, root_expiry = _load_verified_authority()
     readiness_raw = _read_secure_file(
         AUTHORITY_DIRECTORY / READINESS_ENVELOPE,
-        field_name="data-readiness attestation", max_bytes=MAX_TRUST_FILE_BYTES,
+        field_name="data-readiness attestation",
+        max_bytes=MAX_TRUST_FILE_BYTES,
     )
     task_raw = _read_secure_file(
         AUTHORITY_DIRECTORY / TASK_ENVELOPE,
-        field_name="task authorization attestation", max_bytes=MAX_TRUST_FILE_BYTES,
+        field_name="task authorization attestation",
+        max_bytes=MAX_TRUST_FILE_BYTES,
     )
-    readiness_bytes, readiness = _verify_envelope(
-        readiness_raw, field_name="data-readiness attestation",
-        expected_type=READINESS_PAYLOAD_TYPE, public_key=public_key,
+    _readiness_bytes, readiness = _verify_envelope(
+        readiness_raw,
+        field_name="data-readiness attestation",
+        expected_type=READINESS_PAYLOAD_TYPE,
+        public_key=public_key,
         expected_key_id=key_id,
     )
     task_bytes, task = _verify_envelope(
-        task_raw, field_name="task authorization attestation",
-        expected_type=TASK_PAYLOAD_TYPE, public_key=public_key,
+        task_raw,
+        field_name="task authorization attestation",
+        expected_type=TASK_PAYLOAD_TYPE,
+        public_key=public_key,
         expected_key_id=key_id,
     )
-    expected_readiness_fields = {
-        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
-        "issue_94", "cohort_decision", "interval", "cohort_manifest_sha256",
-        "evidence_sha256", "issued_at_utc", "expires_at_utc",
-    }
-    expected_task_fields = {
-        "schema_version", "statement_type", "issuer", "trust_epoch", "repository",
-        "issue_number", "case_id", "runner_commit_sha", "cohort_manifest_sha256",
-        "forecast_manifest_sha256", "start_utc", "end_utc", "max_symbols",
-        "audience", "permitted_operation", "nonce_ledger_head_sha256", "nonce",
-        "issued_at_utc", "expires_at_utc",
-    }
-    if set(readiness) != expected_readiness_fields:
-        raise EvidenceAuthorizationError("Data-readiness attestation has unexpected fields.")
-    if set(task) != expected_task_fields:
-        raise EvidenceAuthorizationError("Task authorization has unexpected fields.")
-    _validate_common_statement(
-        readiness, field_name="data-readiness attestation",
-        key_id=key_id, trust_epoch=trust_epoch, statement_type="data-readiness",
-    )
-    _validate_common_statement(
-        task, field_name="task authorization attestation",
-        key_id=key_id, trust_epoch=trust_epoch, statement_type="task-authorization",
-    )
     now = _utc_now()
-    readiness_expiry = _validate_time_window(
-        readiness, now=now, label="data-readiness attestation",
-        max_lifetime=MAX_READINESS_LIFETIME,
+    cohort_digest, readiness_expiry = _verify_readiness_statement(
+        readiness,
+        key_id=key_id,
+        trust_epoch=trust_epoch,
+        now=now,
+        start=start,
+        end=end,
     )
-    task_expiry = _validate_time_window(
-        task, now=now, label="task authorization attestation",
-        max_lifetime=MAX_TASK_LIFETIME,
+    runner_commit = _current_runner_commit(repo_root)
+    (
+        forecast_digest,
+        nonce,
+        task_expiry,
+        ledger_head,
+        task_sha,
+    ) = _verify_task_statement(
+        task,
+        task_bytes,
+        key_id=key_id,
+        trust_epoch=trust_epoch,
+        now=now,
+        case_id=case_id,
+        runner_commit=runner_commit,
+        start=start,
+        end=end,
+        max_symbols=max_symbols,
+        cohort_digest=cohort_digest,
     )
-    issue_94 = readiness.get("issue_94")
-    cohort_decision = readiness.get("cohort_decision")
-    interval = readiness.get("interval")
-    if isinstance(issue_94, dict) and set(issue_94) != {
-        "number", "status", "decision_reference",
-    }:
-        raise EvidenceAuthorizationError("Signed issue #94 decision has unexpected fields.")
-    if isinstance(cohort_decision, dict) and set(cohort_decision) != {
-        "issue_number", "status", "reference", "population_id",
-    }:
-        raise EvidenceAuthorizationError("Signed cohort decision has unexpected fields.")
-    if isinstance(interval, dict) and set(interval) != {"start_utc", "end_utc"}:
-        raise EvidenceAuthorizationError("Signed data-readiness interval has unexpected fields.")
-    issue_94_number = issue_94.get("number") if isinstance(issue_94, dict) else None
-    if (
-        not isinstance(issue_94, dict)
-        or isinstance(issue_94_number, bool)
-        or not isinstance(issue_94_number, int)
-        or issue_94_number != 94
-        or issue_94.get("status") != "ACCEPTED"
-        or not isinstance(issue_94.get("decision_reference"), str)
-        or not issue_94["decision_reference"].strip()
-    ):
-        raise EvidenceAuthorizationError(
-            "Signed data-readiness statement does not accept issue #94."
-        )
-    cohort_issue_number = (
-        cohort_decision.get("issue_number") if isinstance(cohort_decision, dict) else None
-    )
-    if (
-        not isinstance(cohort_decision, dict)
-        or isinstance(cohort_issue_number, bool)
-        or not isinstance(cohort_issue_number, int)
-        or cohort_issue_number != 94
-        or cohort_decision.get("status") != "APPROVED"
-        or not isinstance(cohort_decision.get("reference"), str)
-        or not cohort_decision["reference"].strip()
-        or not isinstance(cohort_decision.get("population_id"), str)
-        or not cohort_decision["population_id"].strip()
-    ):
-        raise EvidenceAuthorizationError("Signed cohort decision is missing or unapproved.")
-    if not isinstance(interval, dict):
-        raise EvidenceAuthorizationError("Signed data-readiness interval is missing.")
-    readiness_start = _parse_utc(interval.get("start_utc"), "readiness.interval.start_utc")
-    readiness_end = _parse_utc(interval.get("end_utc"), "readiness.interval.end_utc")
-    if readiness_start != start or readiness_end != end:
-        raise EvidenceAuthorizationError("Data-readiness interval does not match this run.")
-    cohort_digest = _require_sha256(
-        readiness.get("cohort_manifest_sha256"),
-        "data-readiness.cohort_manifest_sha256",
-    )
-    _require_sha256(readiness.get("evidence_sha256"), "data-readiness.evidence_sha256")
-
-    current_commit = _current_runner_commit(repo_root)
-    task_issue_number = task.get("issue_number")
-    task_max_symbols = task.get("max_symbols")
-    if (
-        isinstance(task_issue_number, bool)
-        or not isinstance(task_issue_number, int)
-        or task_issue_number != 376
-        or isinstance(task_max_symbols, bool)
-        or not isinstance(task_max_symbols, int)
-        or task_max_symbols != max_symbols
-        or task.get("case_id") != case_id
-        or task.get("runner_commit_sha") != current_commit
-        or task.get("audience") != AUDIENCE
-        or task.get("permitted_operation") != PERMITTED_OPERATION
-        or task.get("start_utc") != _format_utc(start)
-        or task.get("end_utc") != _format_utc(end)
-    ):
-        raise EvidenceAuthorizationError("Task authorization is bound to a different run scope.")
-    task_cohort_digest = _require_sha256(
-        task.get("cohort_manifest_sha256"), "task.cohort_manifest_sha256",
-    )
-    forecast_digest = _require_sha256(
-        task.get("forecast_manifest_sha256"), "task.forecast_manifest_sha256",
-    )
-    if task_cohort_digest != cohort_digest:
-        raise EvidenceAuthorizationError(
-            "Data-readiness and task authorization name different cohort manifests."
-        )
-    nonce = task.get("nonce")
-    if not isinstance(nonce, str):
-        raise EvidenceAuthorizationError("Task authorization nonce is missing.")
-    try:
-        parsed_nonce = uuid.UUID(nonce)
-    except ValueError as exc:
-        raise EvidenceAuthorizationError("Task authorization nonce is not a UUID.") from exc
-    if parsed_nonce.version != 4 or str(parsed_nonce) != nonce:
-        raise EvidenceAuthorizationError("Task authorization nonce must be a canonical UUIDv4.")
-    expected_ledger_head = _require_sha256(
-        task.get("nonce_ledger_head_sha256"),
-        "task.nonce_ledger_head_sha256",
-    )
-    task_sha = hashlib.sha256(task_bytes).hexdigest()
     check_emergency_stop()
     return AuthorizationContext(
         _marker=_CONTEXT_MARKER,
@@ -727,8 +808,8 @@ def begin_evidence_authorization(
         end_utc=end,
         max_symbols=max_symbols,
         repo_root=repo_root.resolve(),
-        expires_at_utc=min(task_expiry, readiness_expiry, _root_expiry),
-        expected_nonce_ledger_head_sha256=expected_ledger_head,
+        expires_at_utc=min(task_expiry, readiness_expiry, root_expiry),
+        expected_nonce_ledger_head_sha256=ledger_head,
         authorization_sha256=task_sha,
     )
 
