@@ -24,6 +24,8 @@
 
 Worker 1 is STANDBY. No queued implementation task remains in this member's current state. Do not select or start another task based on historical handoff snapshots; wait for an explicit research-lead release in the Git-native control plane.
 
+Post-merge audit note: current main head is `512f071f33e6f0ece88c7d352438d20193156e57`, one commit after the #530 merge; compare confirms merge `689e708ef272d9ec7c5e573d1327f30cac2649c8` is its ancestor and the intervening commit changes only `docs/CHANGE_HISTORY.md`. The #530 history entry's final sentence still says exact-head VMware validation is pending, although run `20270102T101407Z-155716` passed before merge. Worker did not edit the consolidated history file because current `main:AGENTS.md` §8 docs discipline prohibits worker edits to `docs/CHANGE_HISTORY.md`; route that factual correction through its designated owner/research-lead process. This is a post-merge documentation discrepancy, not a validation failure or remaining implementation task.
+
 ---
 
 ## Historical handoff archive — superseded snapshots (audit context only)
