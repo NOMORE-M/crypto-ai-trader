@@ -153,3 +153,13 @@ Owner directive: reduce the team to one implementation worker because the split 
 - Live open-PR search returned zero. Worker-1 is STANDBY with no active/queued task. No successor was released.
 - Rationale: #94 remains OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED); #347 is closed with zero admitted historical exact ordinary-crypto Q_t rows; #376 remains an owner-governance hold with no approved trust root/issuer and related controls. #454/#486 empirical follow-ups remain NOT_EVALUABLE. Keep #454 and #486 open; do not imply market evidence, select a detector, fit thresholds or start empirical/production work.
 - Next lead action: wait for a material gate change or an owner governance decision; then reassess dependencies and release a narrowly scoped task. Keep `B=0.1` and paper/training/live safeguards unchanged.
+
+
+## AI-TEAM-009 — remote branch hygiene audit (2 Jan 2027)
+
+- Enumerated 17 live remote refs and compared all ten non-permanent task/control refs against current main.
+- Preserve permanent refs: `main`, `vm-results`, `ai/team`, and `ai/member/{owner,research-lead,worker-1,reviewer}`.
+- Preserve explicitly retained closed-unmerged branches `ai/repo-efficiency-20261230` (#523) and `docs/agents-research-lead-worker-assignments-20261223` (#327); previous lead records explicitly say retain their commits.
+- Hold the other unique unmerged branches pending archive/retirement review. They contain real source/test/research/documentation changes not represented on main; branch names that say “closeout” are not proof that their commits are disposable.
+- One clear delete candidate: `w2/closeout-qt-labeler-fill-review-20261226`, exact head `06de1b29eb96f6954032f8c7464e422ceda9a6c4`. Compare reports 0 ahead / 138 behind main, meaning the tip is already contained in main; no open PR references it.
+- Deletion was not executed: the connected GitHub toolset exposes branch listing/search, GET and ref update, but no Git ref deletion action. This is a legacy worker-owned task ref; research lead does not delete worker-owned branches. Ask the worker/owner to run an exact-SHA leased deletion and verify the ref is absent.
