@@ -164,8 +164,8 @@ satisfied on the exact current PR head:
    and they match. The wrapper executes the candidate branch-local runner
    from the exact detached worktree; the run remains read-only with
    `--no-merge`.
-2. `bash -n` passes for `scripts/run_tests.sh`,
-   `scripts/test_run_tests_fail_closed.sh` and `scripts/vm_test.sh`.
+2. `bash -n` passes for `scripts/validation/run_tests.sh`,
+   `tests/shell/test_run_tests_fail_closed.sh` and `scripts/validation/vm_test.sh`.
 3. The fail-closed regression harness passes all seven status scenarios
    and the branch-runner wrapper contract.
 4. Environment preflight, repository Ruff, mypy and full pytest all run as
@@ -236,13 +236,13 @@ DOCS DISCIPLINE.
 1. No status-only PRs. Never open a PR just to record another PR's SHA, a VM
    result or a timestamp.
 2. README is a landing page. No dated checkpoints, no SHAs in prose. Edit
-   only your status block unless your item is a README task.
-3. Change record: add ONE new file `docs/changes/<YYYYMMDD>-<branch>.md` (at
-   most 10 lines: what, why, files, tests, VM result). Do not edit the legacy
-   consolidated `docs/CHANGE_HISTORY.md` or dated `NEXT_SESSION_HANDOVER.md`.
-   `docs/COORDINATION.md`, `docs/coordination/W1.md` and `W2.md` are
-   compatibility pointers, not active task ledgers; the research lead keeps
-   those pointers aligned with the Git-native control plane.
+   only its current status block unless your item is a README task.
+3. PR history: append exactly one complete entry for every PR to
+   `docs/CHANGE_HISTORY.md` in the same PR. The required CI workflow checks
+   this file and the merge-history workflow fills the actual UTC merge date
+   and commit SHA after merge. This is the single canonical PR history.
+   Do not create duplicate per-PR `docs/changes/` fragments. Older
+   fragments remain historical only.
 4. Docs-only PRs say so and never claim Python tests ran.
 5. A fact lives in one place; elsewhere link to it.
 6. State date, command and output for any test count, coverage figure or
@@ -267,8 +267,8 @@ BRANCH LIFECYCLE. One branch, one purpose, one PR. Branches are disposable.
 ## 9. REVIEW (non-blocking) AND THE LIVE GATE
 
 Money-path = orders, sizing, risk limits, the decision/risk gate, exchange
-adapters, local exchange state, live config, `scripts/vm_test.sh`,
-`scripts/cleanup_branches.sh`. Label such PRs `money-path`.
+adapters, local exchange state, live config, `scripts/validation/vm_test.sh`,
+`scripts/maintenance/cleanup_branches.sh`. Label such PRs `money-path`.
 - Review never blocks a merge and never blocks your work. The VM pass is the
   merge condition.
 - Independent review is performed by the optional read-only `reviewer` role
@@ -297,8 +297,8 @@ adapters, local exchange state, live config, `scripts/vm_test.sh`,
    together with its tests.
 7. A change that alters a feature, label, calibration or sampling definition
    bumps that version, with tests.
-8. Run `bash scripts/run_tests.sh` in your sandbox when it can run and show
-   the real output. Only the VM result allows a merge.
+8. Run `bash scripts/validation/run_tests.sh` in your sandbox when it can
+   run and show the real output. Only the exact-head VM result allows a merge.
 9. Give the exact command, date and output for every number you report.
 
 ## 11. HISTORICAL SNAPSHOTS
