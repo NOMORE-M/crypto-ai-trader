@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** ACTIVE
+**Status:** STANDBY
 
 ## Role
 
@@ -24,24 +24,18 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current task and serial queue
+## Current status — STANDBY / no successor task released (2 January 2027)
 
-**Current assignment: `LABEL-335` — behavior-preserving extraction of historical outcome labelling.** Status: ACTIVE.
+**Most recently completed assignment: `LABEL-335` — behavior-preserving historical-label extraction.**
 
-- Existing PR: [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335); issue [#335](https://github.com/NOMORE-M/crypto-ai-trader/issues/335) remains OPEN. Owner continuation after LONGONLY-359 released this next serial queue item; release comment [8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
-- Existing branch: `w2/c8-learning-labels-extraction-20261224`. This is a legacy `w2/*` prefix and belongs to worker-1 under the current single-worker roster. Reuse the existing PR and branch; do not create a duplicate.
-- Current main: `118e5d1da8040a738d871269697becbf2666c73c`. Existing branch head: `b66d573a6a3c3d590dcd931c54f2e538046bc26f`. Compare: 15 commits ahead / 0 behind; merge base is current main `118e5d1da8040a738d871269697becbf2666c73c`.
-- Main does not yet contain `src/crypto_trader/learning_labels.py`; the `OutcomeLabel` record and historical labeling implementation remain in `learning_application.py`, so the extraction is still outstanding.
-- **Main synchronization:** completed as normal two-parent merge `b66d573a6a3c3d590dcd931c54f2e538046bc26f`, preserving the original task head as first parent and pinned main as second parent. No force-push, rebase rewrite or cherry-pick. GitHub now reports the PR mergeable; acceptance validation is still pending.
-- **Next action:** inspect the complete seven-path post-sync diff and run the characterization/compatibility, Ruff, strict mypy and full pytest gates before exact-head owner VMware validation.
-- Scope: the existing seven PR paths only — README, one change note, W2 coordination, `learning_application.py`, `learning_labels.py`, and the two label/application test files.
-- Characterize current output before moving code. Move label records, validation, diagnostics and LONG exit simulation into `learning_labels.py`; re-export public and legacy symbols from `learning_application.py`. Preserve surge fingerprint, next-open entry, adverse-first stop ordering, excursions, direction parsing and persisted historical records.
-- No label, feature, model, calibration, schema or trading-policy changes. No owner data/runtime, market-data reads, quote capture, replay/backfill, training, promotion, testnet or live trading.
-- Acceptance: deterministic characterization/compatibility tests, changed-path Ruff, strict mypy, full pytest, scope/diff review and exact-head owner VMware no-merge validation on the same final SHA. Old-head Ruff/VMware failures are historical and are not PASS evidence. Do not merge until the final synced head is VMware PASS and GitHub reports mergeable.
+- PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) was squash-merged into `main` as `aff95a108ad910ef51e442644c6e594ff05356c7` on 2 January 2027 at 04:01:14 UTC; issue #335 is closed.
+- Exact owner VMware run `20270102T035909Z-116725` tested baseline `118e5d1da8040a738d871269697becbf2666c73c` and final candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`. Both returned `ALL_STAGES=PASS`, zero stage failures and aggregate `ALL_BRANCHES=PASS`; per-suite totals were not included in the report.
+- The seven-path task delivered the extracted historical-label implementation in `learning_labels.py`, compatibility exports from `learning_application.py`, and characterization/re-export tests. No label, schema, feature, model or trading-policy semantics changed.
+- Existing task branch `w2/c8-learning-labels-extraction-20261224` has been deleted following merge. No parallel branch or PR remains active.
+- **Next assignment:** none released. Remain STANDBY until the research lead updates `ai/team:QUEUE.md` with a mission-priority task. Do not self-assign #327/docs reorganisation, cleanup, data capture/replay, training or live work.
+- Project gates remain unchanged: #94 OPEN / NOT ACCEPTED, #347 has zero admitted exact historical ordinary-crypto Q_t rows, paper-only, training disabled and live disabled.
 
-**Last completed task: LONGONLY-359 — residual SHORT order-construction removal.** PR #359 was squash-merged as `118e5d1da8040a738d871269697becbf2666c73c` from tested head `e0ff2518725a91230ab77d4970cd70100075fd02`; issue #345 is CLOSED / COMPLETED; exact VMware run `20270101T145746Z-85225` passed both refs, candidate full pytest 1,244 passed / 1 skipped, focused module 180 passed. Published report: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
-
-**Deferred and untouched:** no other implementation task is active. Preserve all remaining deferred items, particularly no market-data / owner-data / training or live authorization.
+**Previous completed assignment:** LONGONLY-359 — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`, run `20270101T145746Z-85225`; candidate pytest 1,244 passed / 1 skipped, focused application tests 180 passed.
 
 ## Routine authority
 
