@@ -66,6 +66,7 @@ H_TAU_CELLS: tuple[CellKey, ...] = (
 _CELL_PRIORITY = {cell: index for index, cell in enumerate(H_TAU_CELLS)}
 
 
+
 class BarStatus(StrEnum):
     ELIGIBLE = "ELIGIBLE"
     MISSING = "MISSING"
@@ -74,10 +75,12 @@ class BarStatus(StrEnum):
     INCOMPLETE = "INCOMPLETE"
 
 
+
 class EpisodeOutcome(StrEnum):
     EARLY_EVENT = "EARLY_EVENT"
     NO_EVENT = "NO_EVENT"
     CENSORED = "CENSORED"
+
 
 
 class ScanStatus(StrEnum):
@@ -215,9 +218,11 @@ class EpisodeScan:
     duplicate_cell_alerts_suppressed: int
 
 
+
 def _require_utc(value: datetime, field_name: str) -> None:
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
         raise ValueError(f"{field_name}_must_be_timezone_aware_utc")
+
 
 
 def _scan_cell(
@@ -291,6 +296,7 @@ def _scan_cell(
     )
 
 
+
 def _family_alert(alerts: Sequence[Alert]) -> Alert | None:
     if not alerts:
         return None
@@ -304,6 +310,7 @@ def _family_alert(alerts: Sequence[Alert]) -> Alert | None:
             alert.q_episode_id,
         ),
     )
+
 
 
 def scan_episode(
@@ -360,6 +367,7 @@ def scan_episode(
     )
 
 
+
 def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     if not values:
         return None
@@ -372,6 +380,7 @@ def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     return ordered[max(0, rank - 1)]
 
 
+
 def _decimal_rate(numerator: int, denominator: int) -> str | None:
     if denominator <= 0:
         return None
@@ -379,9 +388,11 @@ def _decimal_rate(numerator: int, denominator: int) -> str | None:
     return format(rate.quantize(Decimal("0.000001")), "f")
 
 
+
 def _minutes_between(later: datetime, earlier: datetime) -> Decimal:
     seconds = Decimal(str((later - earlier).total_seconds()))
     return seconds / Decimal("60")
+
 
 
 def _nearest_rank_decimal(
@@ -390,8 +401,13 @@ def _nearest_rank_decimal(
     if not values:
         return None
     ordered = sorted(values)
-    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding=ROUND_CEILING))
+    rank = int(
+        (Decimal(len(ordered)) * percentile).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    )
     return format(ordered[max(0, rank - 1)].quantize(Decimal("0.001")), "f")
+
 
 
 def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
@@ -427,6 +443,7 @@ def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
             }
         )
     return rows
+
 
 
 def _policy_summary(
@@ -554,6 +571,7 @@ def _policy_summary(
         ),
     }
 
+
 def _paired_comparison(
     single_scans: Sequence[EpisodeScan],
     persistence_scans: Sequence[EpisodeScan],
@@ -634,8 +652,10 @@ def _paired_comparison(
     }
 
 
+
 def _start_of_day(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=UTC)
+
 
 
 def _make_episode(
@@ -688,9 +708,11 @@ def _make_episode(
     )
 
 
+
 def _complete_days() -> tuple[date, ...]:
     first = date(2026, 1, 1)
     return tuple(first + timedelta(days=index) for index in range(30))
+
 
 
 def _build_isolated_and_event_scenarios(
@@ -733,6 +755,7 @@ def _build_isolated_and_event_scenarios(
             ),),
         ),
     )
+
 
 
 def _build_data_quality_scenarios(
@@ -788,6 +811,7 @@ def _build_data_quality_scenarios(
     )
 
 
+
 def _build_sparse_scenario(days: tuple[date, ...]) -> SyntheticScenario:
     sparse = [
         _make_episode(
@@ -812,6 +836,7 @@ def _build_sparse_scenario(days: tuple[date, ...]) -> SyntheticScenario:
     return SyntheticScenario("sparse_one_few_symbol_events", days, tuple(sparse))
 
 
+
 def _build_dense_scenario(
     days: tuple[date, ...], rng: Random
 ) -> SyntheticScenario:
@@ -829,6 +854,7 @@ def _build_dense_scenario(
         for index, symbol in enumerate(dense_symbols, start=1)
     )
     return SyntheticScenario("dense_common_shock", days, dense)
+
 
 
 def _build_clustered_no_event_scenario(
@@ -849,6 +875,7 @@ def _build_clustered_no_event_scenario(
     return SyntheticScenario("clustered_no_event_days", days, clustered)
 
 
+
 def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]:
     """Return the fixed scenario inventory; seed only orders synthetic symbols."""
     days = _complete_days()
@@ -860,6 +887,7 @@ def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]
         _build_dense_scenario(days, rng),
         _build_clustered_no_event_scenario(days, rng),
     )
+
 
 def run_scenario(scenario: SyntheticScenario) -> dict[str, Any]:
     single_scans = tuple(
@@ -905,6 +933,7 @@ def run_scenario(scenario: SyntheticScenario) -> dict[str, Any]:
     }
 
 
+
 def render_report(seed: int = SEED) -> str:
     scenarios = build_synthetic_scenarios(seed)
     report = {
@@ -914,7 +943,8 @@ def render_report(seed: int = SEED) -> str:
         "configuration": {
             "crossing_threshold": format(SYNTHETIC_CROSSING_THRESHOLD, "f"),
             "crossing_threshold_role": (
-                "fixed synthetic fixture only; not a production or selected operating threshold"
+                "fixed synthetic fixture only; not a production or "
+                "selected operating threshold"
             ),
             "false_episode_budget_per_complete_day": format(FALSE_EPISODE_BUDGET, "f"),
             "budget_interpretation": (
@@ -932,6 +962,7 @@ def render_report(seed: int = SEED) -> str:
         "scenarios": [run_scenario(scenario) for scenario in scenarios],
     }
     return json.dumps(report, sort_keys=True, indent=2, separators=(",", ": ")) + "\n"
+
 
 
 def main() -> None:
