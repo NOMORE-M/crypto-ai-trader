@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-
+from typing import Any
 
 _MODULE_NAME = "_seq_alert_persistence_synthetic"
 _MODULE_PATH = (
@@ -28,14 +28,13 @@ SYNTHETIC_CROSSING_THRESHOLD = _MODULE.SYNTHETIC_CROSSING_THRESHOLD
 BarStatus = _MODULE.BarStatus
 EpisodeOutcome = _MODULE.EpisodeOutcome
 ScanStatus = _MODULE.ScanStatus
-SyntheticScenario = _MODULE.SyntheticScenario
 build_synthetic_scenarios = _MODULE.build_synthetic_scenarios
 render_report = _MODULE.render_report
 run_scenario = _MODULE.run_scenario
 scan_episode = _MODULE.scan_episode
 
 
-def _scenario(scenario_id: str) -> SyntheticScenario:
+def _scenario(scenario_id: str) -> Any:
     return next(
         scenario
         for scenario in build_synthetic_scenarios()
@@ -206,6 +205,8 @@ def test_missing_stale_gap_and_incomplete_support_are_not_zero_scores() -> None:
             assert summary["not_evaluable_episode_count"] == 1
             assert summary["false_unique_physical_episode_count"] == 0
             assert summary["evaluated_no_event_episode_count"] == 0
+            assert summary["false_alert_point_rate_support_status"] == "NOT_EVALUABLE"
+            assert summary["false_unique_physical_episodes_per_complete_day"] is None
         for cell in report["cell_diagnostics"][POLICY_PERSISTENCE]:
             assert cell["not_evaluable"] == 1
             assert cell["unavailable_bar_observation_count"] == 1
@@ -348,7 +349,7 @@ def test_missing_early_episode_keeps_full_denominator_but_recall_is_unknown() ->
         outcome=EpisodeOutcome.EARLY_EVENT,
         target_touch_lower_bound_at=datetime(2026, 1, 6, 0, 30, tzinfo=UTC),
     )
-    early_scenario = SyntheticScenario(
+    early_scenario = _MODULE.SyntheticScenario(
         scenario.scenario_id,
         scenario.complete_eligible_utc_days,
         (early_episode,),
