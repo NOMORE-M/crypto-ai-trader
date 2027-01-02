@@ -7,15 +7,15 @@ Status: ACTIVE
 
 ## Purpose
 
-This branch is the shared index for member roles, collaboration policy, one serial implementation queue and the read-only identity/task resolver. Do not copy full task prompts or private validation evidence here.
+This branch is the shared home for team roster, collaboration policy, cross-member dependency coordination and the read-only identity/task resolver. It is not a second copy of any member's task queue. Do not copy individual task status, full task prompts or private validation evidence here.
 
 ## Git layout and write ownership
 
 | Ref | Purpose | Write owner |
 |---|---|---|
 | `main` | Application code, permanent project rules and contracts | Sole implementation worker via PR |
-| `ai/team` | Shared roster, common policy, global queue, resolver | Research lead |
-| `ai/repo-efficiency-*` | Research lead's task-scoped repository-work branches | Research lead |
+| `ai/team` | Shared roster, common policy, cross-member dependency register and resolver | Research lead |
+| `ai/repo-efficiency-*` | Legacy research-lead task refs only; do not create new coordination branches by default | Research lead |
 | `ai/member/owner` | Owner authority and decisions | Owner |
 | `ai/member/research-lead` | Lead role, tasks and handoffs | Research lead |
 | `ai/member/worker-1` | Sole implementation worker's role, state and handoff | Sole implementation worker |
@@ -58,8 +58,8 @@ The resolver is read-only. It requires Git, Bash 4+, Python 3 and access to the 
 
 1. Owner's latest explicit product/risk/authorisation decision.
 2. `main:AGENTS.md` for permanent mission, engineering and safety rules.
-3. This branch's `TEAM.md`, `TEAM.json`, `POLICY.md` and `QUEUE.md`.
-4. Selected member branch's `MEMBER.md`, `STATE.json` and `HANDOFF.md`.
+3. This branch's `TEAM.md`, `TEAM.json` and `POLICY.md` for shared rules; `QUEUE.md` only for cross-member dependencies.
+4. Selected member branch's `MEMBER.md`, `STATE.json` and `HANDOFF.md` for that member's assignment, progress and queue.
 5. Active GitHub issue/PR for exact task and acceptance.
 6. Frozen contracts in main.
 7. `vm-results` for exact-SHA evidence. The sole worker may read both legacy W1 and W2 report files because both branch families are now its own.
@@ -69,11 +69,11 @@ The resolver is read-only. It requires Git, Bash 4+, Python 3 and access to the 
 
 - One implementation worker, one active task, branch and worktree.
 - The worker owns the entire W1+W2 source/test surface; no artificial code-lane handoffs.
-- Global tasks are strictly serial. A queued task starts only when its predecessor is DONE or explicitly retired with evidence.
+- The shared register records only dependencies between different roles/members. Each member's personal `STATE.json` is the sole source for that member's active and queued tasks; do not mirror task rows or status in `QUEUE.md`.
 - The worker fixes one reproduced root cause at a time and may continue independent defects across the former W1/W2 areas without waiting for another agent.
 - The worker owns routine engineering and clean exact-head PR merges. Escalate only product/label/risk semantics, money behaviour outside frozen contracts, shared architecture/config conflicts, destructive actions, private data or live authorisation.
-- Issues and PRs are not one-to-one: keep same-deliverable follow-on issues in the existing open PR; split only for materially separate acceptance/risk/release boundaries or after the prior PR has merged. Apply `POLICY.md` and keep every separate follow-up visible in `QUEUE.md`.
-- Reorganise `src/crypto_trader/`, `tests/` and `scripts/` only after all current active, queued, deferred and parked tasks are DONE or explicitly retired; see the post-queue milestone in `QUEUE.md`.
+- Issues and PRs are not one-to-one: keep same-deliverable follow-on issues in the existing open PR; split only for materially separate acceptance/risk/release boundaries or after the prior PR has merged. Record implementation follow-ups in the owning member's state and canonical issue; add to `QUEUE.md` only when another role/member is a true dependency.
+- Reorganise `src/crypto_trader/`, `tests/` and `scripts/` only after the member-owned implementation queues and deferred tasks are DONE or explicitly retired, with separate lead/owner approval.
 - Reviewer is read-only and on demand; it is not counted as a worker and does not create a parallel coding queue.
 - `NO_REGRESSION` is not `GREEN`. Missing, stale or wrong-SHA evidence is not PASS.
 - Never force-push, merge stale heads or delete a branch with an open PR.
@@ -81,4 +81,4 @@ The resolver is read-only. It requires Git, Bash 4+, Python 3 and access to the 
 
 ## State update rules
 
-The research lead updates this branch only for roster, common policy, resolver or global ordering. The sole worker updates only `ai/member/worker-1` at task start, meaningful milestone, blocker and completion. Former worker-2 audit details live in `archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`; no second worker identity branch or member state is part of the active control plane. PRs carry technical discussion; VM reports carry evidence; the one active worker handoff carries the resume note.
+The research lead updates this branch only for roster, common policy, resolver and cross-member dependency gates. The sole worker updates only `ai/member/worker-1` at task start, meaningful milestone, blocker and completion. Member-specific task queues are never copied into `ai/team:QUEUE.md`. Former worker-2 audit details live in `archive/WORKER_IDENTITY_CONSOLIDATION_20261231.md`; no second worker identity branch or member state is part of the active control plane. PRs carry technical discussion; VM reports carry evidence; the one active worker handoff carries the resume note.
