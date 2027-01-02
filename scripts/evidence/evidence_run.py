@@ -33,6 +33,7 @@ from crypto_trader.evidence_authorization import (
     AuthorizationPermit,
     EvidenceAuthorizationError,
     begin_evidence_authorization as _begin_evidence_authorization,
+    bind_authorized_run_scope as _bind_authorized_run_scope,
     check_emergency_stop as _check_emergency_stop,
     finalize_evidence_authorization as _finalize_evidence_authorization,
     require_manifest_read_authorization as _require_manifest_read_authorization,
@@ -779,7 +780,12 @@ async def fetch_public_candles(
     permit: AuthorizationPermit | None = None,
 ) -> tuple[dict[str, tuple[Candle, ...]], dict[str, str]]:
     try:
-        _require_run_permit(permit)
+        _require_run_permit(
+            permit,
+            instrument_keys=tuple(instrument_key(item) for item in instruments),
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end,
+        )
     except EvidenceAuthorizationError as exc:
         raise EvidenceRunError(str(exc)) from exc
     config = MarketIntelligenceConfig(
@@ -939,7 +945,6 @@ async def run_towns_case(
             cohort_manifest_sha256=cohort_digest,
             forecast_manifest_sha256=forecast_digest,
         )
-        _require_run_permit(permit)
     except EvidenceAuthorizationError as exc:
         raise EvidenceRunError(str(exc)) from exc
     fetch_start = start - QUIET_BASE_DURATION - BAR_DURATION + timedelta(milliseconds=1)
@@ -948,6 +953,16 @@ async def run_towns_case(
         cohort_manifest, start_utc=start, end_utc=end,
         fetch_start=fetch_start, fetch_end=fetch_end, max_symbols=max_symbols,
     )
+    try:
+        permit = _bind_authorized_run_scope(
+            permit,
+            instrument_keys=tuple(sorted(cohort)),
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end,
+        )
+        _require_run_permit(permit)
+    except EvidenceAuthorizationError as exc:
+        raise EvidenceRunError(str(exc)) from exc
 
     try:
         _require_run_permit(permit)
