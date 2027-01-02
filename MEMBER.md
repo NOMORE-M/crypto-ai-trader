@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** ACTIVE
+**Status:** STANDBY
 
 ## Role
 
@@ -24,26 +24,16 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current assignment — ACTIVE: SEQALERT-454-SYNTHETIC (2 January 2027)
+## Current status — STANDBY (2 January 2027)
 
-**Most recently completed assignment: `LABEL-335` — behavior-preserving historical-label extraction.**
+**Most recently completed assignment:** `SEQALERT-454-SYNTHETIC`.
 
-- PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) was squash-merged into `main` as `aff95a108ad910ef51e442644c6e594ff05356c7` on 2 January 2027 at 04:01:14 UTC; issue #335 is closed.
-- Exact owner VMware run `20270102T035909Z-116725` tested baseline `118e5d1da8040a738d871269697becbf2666c73c` and candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`. Both returned `ALL_STAGES=PASS`, zero stage failures and aggregate `ALL_BRANCHES=PASS`; per-suite totals were not included.
-- Seven-path scope completed: extracted historical labels, preserved legacy imports and persisted semantics, and merged characterization/compatibility tests. Task branch deleted.
+- PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) was squash-merged on 2 January 2027 as `35687222e1e31d6389fee62b2b158a24062b6de5`, pinned to exact tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`. Main is verified at the merge commit; the source branch was automatically deleted.
+- Exact owner VMware run `20270102T055051Z-137560` tested base main `aff95a108ad910ef51e442644c6e594ff05356c7` and candidate `f356b05f8110d089bbd3f872436c623e1b441157`. Focused tests: 20 passed. Candidate full pytest: 1,266 passed / 1 skipped. Repository Ruff, strict mypy, shell regression and all VMware stages passed; zero stage failures; exact pins and report publication passed. Published result: `vm-results` commit `a040e801ad755d0e8d3aacd6f982f69725380128`.
+- Delivered a deterministic synthetic-only comparison of the frozen single-bar first-crossing reference and two-of-three completed-eligible-bar persistence across 14 scenarios, 21 complete UTC days and 28 H/tau diagnostic views. No policy winner, production threshold, CUSUM/e-process, market-performance result or detector deployment was selected or claimed.
+- Issue #454 remains OPEN for later work requiring separate authorisation and the existing #94/#347 data gates. The issue body's proposed successor references #505, #464 and #472 are all currently CLOSED; no successor is released through the live worker queue. Worker-1 is STANDBY pending the research lead's next valid release.
 
-**Active task:** [issue #454](https://github.com/NOMORE-M/crypto-ai-trader/issues/454), research-lead release comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
-
-- Task ID: `SEQALERT-454-SYNTHETIC`; status ACTIVE.
-- Active branch: `worker/seq-alert-persistence-synthetic-20270102`, created from exact main `aff95a108ad910ef51e442644c6e594ff05356c7`; current head is still the base pending task files.
-- Scope: deterministic synthetic falsification only, comparing the frozen single-bar first-crossing reference with the predeclared two-of-three completed-eligible-bar persistence rule using the same threshold and actual availability of the second qualifying bar.
-- Preserve the 28 H/tau diagnostic views, one first alert per physical `q_episode_id`, no backdating/re-arm within an episode, complete-day denominator and B=0.1 false physical episodes/day. Test sparse/dense shocks, clustered no-event days, one-bar surges, isolated/alternating/persistent scores, delayed forecasts, missing/gap-invalid rows and censoring.
-- Explicit exclusions: CUSUM/e-process, policy winner selection, threshold or calibration fitting, production detector/feature/model/schema/decision/risk/trading changes, market/owner data, quote capture, replay/backfill, training, validation/test access, promotion, testnet/live and workflow edits. Synthetic rates are not real-world guarantees or market-performance evidence.
-- Active branch: `worker/seq-alert-persistence-synthetic-20270102`, head `7f4ab236b02fc5af9946fa3379441bebac2f5b2d` (34 ahead / 0 behind main `aff95a108ad910ef51e442644c6e594ff05356c7`). Draft PR #527 is open. Focused tests, Ruff, strict mypy, full pytest and VMware validation remain NOT RUN. The resolver shell invocation could not be run in this GitHub-only session; identity/assignment/head were refreshed from live Git refs. Keep the issue open; create one PR only after implementation.
-
-**Project gates:** #94 OPEN / NOT ACCEPTED, Stage A HOLD / NOT STARTED and Stage B BLOCKED / NOT RE-SCOPED; #347 admits zero exact historical ordinary-crypto Q_t rows; #376 remains a governance hold with TOWNS hard-locked. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
-
-**Previous completed assignment:** LONGONLY-359 — PR #359 merged as `118e5d1da8040a738d871269697becbf2666c73c`, tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`, run `20270101T145746Z-85225`; candidate pytest 1,244 passed / 1 skipped, focused application tests 180 passed.
+**Project gates:** #94 remains OPEN / NOT ACCEPTED; #347 admits zero exact historical ordinary-crypto Q_t rows. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
 
 ## Routine authority
 
