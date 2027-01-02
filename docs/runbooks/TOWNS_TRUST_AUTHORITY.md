@@ -149,16 +149,30 @@ The verifier:
 5. appends exactly one record and calls fsync before creating a run permit.
 
 Concurrent claims serialize; at most one authorization for a given nonce and
-ledger head can succeed. A later owner-issued task must name the newly advanced
-ledger head. This signed head checkpoint makes a previously issued task fail
-if the ledger has been restored to an earlier valid prefix. Missing, corrupt,
-truncated, malformed or mismatched ledger state denies execution.
+ledger head can succeed. A later owner-issued task must name the newly advanced ledger head.
+The signed head checkpoint detects rollback to a prefix older than the head
+named in the task authorization. It does **not** by itself detect a bit-for-bit
+restore of the exact predecessor prefix to which a still-unexpired task was
+signed, especially if that task envelope is restored together with the ledger.
+This is an inherent limit of file-only local state, not a claim that a hash
+chain is a hardware monotonic counter. Missing, corrupt, truncated, malformed
+or mismatched ledger state denies execution.
 
-A restored backup or host rebuild is not automatically trusted. Owner must
-assert STOP and verify the trust epoch and complete nonce history before any
-recovery. If continuity cannot be established, keep STOP asserted, rotate the
-trust epoch/key as required, invalidate old attestations, and issue new
-readiness/task statements only after recovery is verified.
+**Owner provisioning must resolve this rollback boundary before any real run.**
+The authority directory must live on a durable host-local volume excluded from
+rollback-capable VM snapshots/backups, or the owner must supply a separately
+protected monotonic external anchor. Do not back up and restore the one-run
+task envelope with a matching pre-consumption ledger prefix. If no reliable
+non-rollbackable storage/anchor is available, TOWNS remains hard-locked.
+
+After any host restore/rebuild or uncertain rollback, the owner must assert
+STOP using privileged local access, withhold/remove all prior task
+authorizations, and verify the trust epoch and nonce history before recovery.
+If continuity cannot be established, keep STOP asserted, rotate the trust
+epoch/key as required, invalidate old attestations, establish a fresh ledger
+authority state, and issue new readiness/task statements only after recovery
+is verified. The runner cannot autonomously prove that an entire filesystem
+snapshot has not restored both sides of a previous one-shot claim.
 
 ## Emergency STOP
 
