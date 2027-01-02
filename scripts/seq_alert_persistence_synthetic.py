@@ -8,7 +8,7 @@ never reads market data or imports production forecast/decision code.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
@@ -129,14 +129,7 @@ class CellTrace:
                 previous = self.bars[expected_index - 1]
                 if bar.completed_at - previous.completed_at != BAR_INTERVAL:
                     raise ValueError("completed_bars_must_follow_five_minute_grid")
-        available = [
-            bar.forecast_available_at
-            for bar in self.bars
-            if bar.status is BarStatus.ELIGIBLE
-            and bar.forecast_available_at is not None
-        ]
-        if any(later < earlier for earlier, later in zip(available, available[1:])):
-            raise ValueError("synthetic_v1_requires_monotone_forecast_availability")
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +200,7 @@ class CellScan:
     alert: Alert | None
     eligible_bar_count: int
     unavailable_bar_count: int
+    availability_order_invalid: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,28 +230,47 @@ def _scan_cell(
     if trace is None or not trace.bars:
         return CellScan(ScanStatus.NOT_EVALUABLE, None, 0, 0)
 
-    eligible: list[CellBar] = []
+    eligible_window: list[CellBar] = []
+    eligible_count = 0
     unavailable_count = 0
     unavailable_before_candidate = False
+    previous_availability: datetime | None = None
+
     for bar in trace.bars:
         if bar.status is not BarStatus.ELIGIBLE:
             unavailable_count += 1
             unavailable_before_candidate = True
+            eligible_window.clear()
             continue
 
-        eligible.append(bar)
+        eligible_count += 1
         score = bar.score
         available_at = bar.forecast_available_at
         if score is None or available_at is None:
             raise ValueError("eligible_bar_validation_invariant_failed")
+        if (
+            previous_availability is not None
+            and available_at < previous_availability
+        ):
+            return CellScan(
+                ScanStatus.NOT_EVALUABLE,
+                None,
+                eligible_count,
+                unavailable_count,
+                availability_order_invalid=True,
+            )
+        previous_availability = available_at
+
+        eligible_window.append(bar)
+        if len(eligible_window) > 3:
+            eligible_window.pop(0)
 
         if policy == POLICY_SINGLE:
             triggered = score >= threshold
         elif policy == POLICY_PERSISTENCE:
-            recent = eligible[-3:]
-            triggered = len(recent) == 3 and sum(
+            triggered = len(eligible_window) == 3 and sum(
                 item.score is not None and item.score >= threshold
-                for item in recent
+                for item in eligible_window
             ) >= 2
         else:
             raise ValueError(f"unknown_policy:{policy}")
@@ -276,23 +289,23 @@ def _scan_cell(
                 if unavailable_before_candidate
                 else ScanStatus.WARNING
             )
-            return CellScan(status, alert, len(eligible), unavailable_count)
+            return CellScan(status, alert, eligible_count, unavailable_count)
 
     if policy == POLICY_PERSISTENCE:
-        support_complete = len(eligible) >= 3
+        support_complete = len(eligible_window) == 3
     else:
-        support_complete = len(eligible) >= 1
+        support_complete = eligible_count >= 1
     if unavailable_count or not support_complete:
         return CellScan(
             ScanStatus.NOT_EVALUABLE,
             None,
-            len(eligible),
+            eligible_count,
             unavailable_count,
         )
     return CellScan(
         ScanStatus.NO_WARNING,
         None,
-        len(eligible),
+        eligible_count,
         unavailable_count,
     )
 
@@ -429,6 +442,9 @@ def _cell_diagnostics(scans: Sequence[EpisodeScan]) -> list[dict[str, Any]]:
                 "unavailable_bar_observation_count": sum(
                     item.unavailable_bar_count for item in matching
                 ),
+                "out_of_order_forecast_availability_count": sum(
+                    item.availability_order_invalid for item in matching
+                ),
                 "warning": sum(item.status is ScanStatus.WARNING for item in matching),
                 "no_warning": sum(
                     item.status is ScanStatus.NO_WARNING for item in matching
@@ -465,6 +481,9 @@ def _policy_summary(
     no_event_episodes = 0
     evaluated_no_event_episodes = 0
     false_episodes: set[str] = set()
+    false_counts_by_day = {
+        day: 0 for day in scenario.complete_eligible_utc_days
+    }
     lead_minutes: list[Decimal] = []
     observed_family_alerts = 0
     duplicate_alerts_suppressed = 0
@@ -513,6 +532,7 @@ def _policy_summary(
             evaluated_no_event_episodes += 1
             if scan.alert is not None:
                 false_episodes.add(episode.q_episode_id)
+                false_counts_by_day[episode.scan_day] += 1
 
     evaluated_episodes = evaluated_early_events + evaluated_no_event_episodes
     complete_days = len(scenario.complete_eligible_utc_days)
@@ -714,36 +734,44 @@ def _make_episode(
 
 def _complete_days() -> tuple[date, ...]:
     first = date(2026, 1, 1)
-    return tuple(first + timedelta(days=index) for index in range(30))
+    return tuple(first + timedelta(days=index) for index in range(21))
 
 
 
-def _build_isolated_and_event_scenarios(
+def _build_first_four_scenarios(
     days: tuple[date, ...],
 ) -> tuple[SyntheticScenario, ...]:
-    """Build the isolated, persistent, one-bar and availability cases."""
     return (
         SyntheticScenario(
-            "isolated_spike",
+            "isolated_spikes_separated",
             days,
             (_make_episode(
-                "isolated-false-001", "SYN-001", days[0], EpisodeOutcome.NO_EVENT,
-                tuple(map(Decimal, ("0.10", "0.95", "0.12", "0.10", "0.11"))),
+                "isolated-false-001",
+                "SYN-001",
+                days[0],
+                EpisodeOutcome.NO_EVENT,
+                tuple(map(Decimal, ("0.95", "0.10", "0.10", "0.94", "0.10", "0.10"))),
             ),),
         ),
         SyntheticScenario(
-            "alternating_noise",
+            "alternating_h_l_h",
             days,
             (_make_episode(
-                "alternating-false-001", "SYN-002", days[1], EpisodeOutcome.NO_EVENT,
-                tuple(map(Decimal, ("0.85", "0.10", "0.85", "0.10", "0.85"))),
+                "alternating-false-001",
+                "SYN-002",
+                days[1],
+                EpisodeOutcome.NO_EVENT,
+                tuple(map(Decimal, ("0.85", "0.10", "0.85"))),
             ),),
         ),
         SyntheticScenario(
-            "persistent_evidence",
+            "persistent_early_evidence",
             days,
             (_make_episode(
-                "persistent-early-001", "SYN-003", days[2], EpisodeOutcome.EARLY_EVENT,
+                "persistent-early-001",
+                "SYN-003",
+                days[2],
+                EpisodeOutcome.EARLY_EVENT,
                 tuple(map(Decimal, ("0.20", "0.82", "0.84", "0.86", "0.10"))),
                 target_offset_minutes=45,
             ),),
@@ -752,143 +780,203 @@ def _build_isolated_and_event_scenarios(
             "genuine_one_bar_surge",
             days,
             (_make_episode(
-                "one-bar-early-001", "SYN-004", days[3], EpisodeOutcome.EARLY_EVENT,
-                tuple(map(Decimal, ("0.94", "0.12", "0.10", "0.11", "0.10"))),
+                "one-bar-early-001",
+                "SYN-004",
+                days[3],
+                EpisodeOutcome.EARLY_EVENT,
+                tuple(map(Decimal, ("0.94", "0.12", "0.10"))),
                 target_offset_minutes=35,
             ),),
         ),
     )
 
 
-
-def _build_data_quality_scenarios(
-    days: tuple[date, ...],
-) -> tuple[SyntheticScenario, ...]:
-    """Build delayed, missing, censored and valid re-arm cases."""
-    return (
-        SyntheticScenario(
-            "delayed_forecast_availability",
-            days,
-            (_make_episode(
-                "delayed-early-001", "SYN-005", days[4], EpisodeOutcome.EARLY_EVENT,
-                tuple(map(Decimal, ("0.91", "0.90", "0.10", "0.10"))),
-                target_offset_minutes=8,
-                availability_delays_seconds=(180, 181, 182, 183),
-            ),),
-        ),
-        SyntheticScenario(
-            "missing_stale_gap_invalid_support",
-            days,
-            (_make_episode(
-                "incomplete-no-event-001", "SYN-006", days[5], EpisodeOutcome.NO_EVENT,
-                (Decimal("0.10"), None, None, None, Decimal("0.10")),
-                status_by_index={
-                    1: BarStatus.STALE,
-                    2: BarStatus.MISSING,
-                    3: BarStatus.GAP_INVALID,
-                },
-            ),),
-        ),
-        SyntheticScenario(
-            "censored_episode",
-            days,
-            (_make_episode(
-                "censored-001", "SYN-007", days[6], EpisodeOutcome.CENSORED,
-                tuple(map(Decimal, ("0.91", "0.89", "0.10", "0.10"))),
-            ),),
-        ),
-        SyntheticScenario(
-            "valid_new_episode_rearm",
-            days,
-            (
-                _make_episode(
-                    "rearm-episode-a", "SYN-008", days[7], EpisodeOutcome.NO_EVENT,
-                    tuple(map(Decimal, ("0.90", "0.88", "0.10", "0.10"))),
-                ),
-                _make_episode(
-                    "rearm-episode-b", "SYN-008", days[8], EpisodeOutcome.NO_EVENT,
-                    tuple(map(Decimal, ("0.91", "0.87", "0.10", "0.10"))),
-                ),
-            ),
-        ),
+def _build_delayed_scenario(days: tuple[date, ...]) -> SyntheticScenario:
+    episode = _make_episode(
+        "delayed-early-001",
+        "SYN-005",
+        days[4],
+        EpisodeOutcome.EARLY_EVENT,
+        tuple(map(Decimal, ("0.91", "0.90", "0.10", "0.10"))),
+        target_offset_minutes=8,
+        availability_delays_seconds=(180, 181, 182, 183),
     )
+    return SyntheticScenario("delayed_forecast_availability", days, (episode,))
 
 
+def _build_support_scenario(
+    scenario_id: str,
+    q_episode_id: str,
+    symbol_id: str,
+    day: date,
+    status: BarStatus,
+) -> SyntheticScenario:
+    episode = _make_episode(
+        q_episode_id,
+        symbol_id,
+        day,
+        EpisodeOutcome.NO_EVENT,
+        (Decimal("0.10"), Decimal("0.10"), Decimal("0.10"), Decimal("0.10")),
+        status_by_index={1: status},
+    )
+    return SyntheticScenario(scenario_id, _complete_days(), (episode,))
 
-def _build_sparse_scenario(days: tuple[date, ...]) -> SyntheticScenario:
-    sparse = [
+
+def _build_censored_scenario(days: tuple[date, ...]) -> SyntheticScenario:
+    episode = _make_episode(
+        "tau-boundary-censored-001",
+        "SYN-010",
+        days[9],
+        EpisodeOutcome.CENSORED,
+        tuple(map(Decimal, ("0.10", "0.10", "0.95", "0.96"))),
+        status_by_index={
+            2: BarStatus.POST_CENSOR,
+            3: BarStatus.POST_CENSOR,
+        },
+    )
+    return SyntheticScenario("tau_boundary_censored", days, (episode,))
+
+
+def _build_rearm_scenario(days: tuple[date, ...]) -> SyntheticScenario:
+    episodes = (
         _make_episode(
-            f"sparse-early-{index:02d}",
-            f"SYN-{100 + index:03d}",
-            days[day_index],
-            EpisodeOutcome.EARLY_EVENT,
-            tuple(map(Decimal, ("0.20", "0.86", "0.84", "0.85", "0.10"))),
-            target_offset_minutes=50,
-        )
-        for index, day_index in enumerate((0, 14, 29), start=1)
-    ]
-    sparse.append(
-        _make_episode(
-            "sparse-isolated-false",
-            "SYN-199",
-            days[7],
+            "rearm-episode-a",
+            "SYN-011",
+            days[10],
             EpisodeOutcome.NO_EVENT,
-            tuple(map(Decimal, ("0.10", "0.92", "0.10", "0.10"))),
-        )
+            tuple(map(Decimal, ("0.90", "0.88", "0.10", "0.10"))),
+        ),
+        _make_episode(
+            "rearm-episode-b",
+            "SYN-011",
+            days[11],
+            EpisodeOutcome.NO_EVENT,
+            tuple(map(Decimal, ("0.91", "0.87", "0.10", "0.10"))),
+        ),
     )
-    return SyntheticScenario("sparse_one_few_symbol_events", days, tuple(sparse))
+    return SyntheticScenario("valid_new_episode_rearm", days, episodes)
 
 
+def _override_cell_scores(
+    episode: EpisodeTrace,
+    score_overrides: dict[CellKey, tuple[Decimal, ...]],
+) -> EpisodeTrace:
+    changed_cells: list[CellTrace] = []
+    for trace in episode.cells:
+        values = score_overrides.get(trace.cell)
+        if values is None:
+            changed_cells.append(trace)
+            continue
+        if len(values) != len(trace.bars):
+            raise ValueError("cell_score_override_length_mismatch")
+        bars = tuple(
+            replace(bar, score=value)
+            if bar.status is BarStatus.ELIGIBLE
+            else bar
+            for bar, value in zip(trace.bars, values)
+        )
+        changed_cells.append(replace(trace, bars=bars))
+    return replace(episode, cells=tuple(changed_cells))
 
-def _build_dense_scenario(
+
+def _build_sparse_dense_cell_scenario(
+    days: tuple[date, ...],
+) -> SyntheticScenario:
+    low = tuple(map(Decimal, ("0.10", "0.10", "0.10", "0.10", "0.10")))
+    high = tuple(map(Decimal, ("0.10", "0.86", "0.84", "0.10", "0.10")))
+    sparse_base = _make_episode(
+        "sparse-one-cell-episode",
+        "SYN-012",
+        days[12],
+        EpisodeOutcome.EARLY_EVENT,
+        low,
+        target_offset_minutes=50,
+    )
+    sparse = _override_cell_scores(
+        sparse_base,
+        {H_TAU_CELLS[0]: high},
+    )
+    dense_base = _make_episode(
+        "dense-28-cell-episode",
+        "SYN-013",
+        days[12],
+        EpisodeOutcome.EARLY_EVENT,
+        low,
+        target_offset_minutes=50,
+    )
+    dense = _override_cell_scores(
+        dense_base,
+        {cell: high for cell in H_TAU_CELLS},
+    )
+    return SyntheticScenario("sparse_vs_dense_cell_crossing", days, (sparse, dense))
+
+
+def _build_dense_common_shock(
     days: tuple[date, ...], rng: Random
 ) -> SyntheticScenario:
-    dense_symbols = [f"SYN-{number:03d}" for number in range(200, 208)]
-    rng.shuffle(dense_symbols)
-    dense = tuple(
+    symbols = [f"SYN-{number:03d}" for number in range(200, 228)]
+    rng.shuffle(symbols)
+    episodes = tuple(
         _make_episode(
             f"dense-common-shock-{index:02d}",
             symbol,
-            days[12],
+            days[13],
             EpisodeOutcome.EARLY_EVENT,
             tuple(map(Decimal, ("0.15", "0.90", "0.88", "0.84", "0.10"))),
             target_offset_minutes=60,
         )
-        for index, symbol in enumerate(dense_symbols, start=1)
+        for index, symbol in enumerate(symbols, start=1)
     )
-    return SyntheticScenario("dense_common_shock", days, dense)
+    return SyntheticScenario("dense_common_shock_28_instruments", days, episodes)
 
 
-
-def _build_clustered_no_event_scenario(
+def _build_weekly_clustered_no_event(
     days: tuple[date, ...], rng: Random
 ) -> SyntheticScenario:
-    cluster_symbols = [f"SYN-{number:03d}" for number in range(300, 315)]
-    rng.shuffle(cluster_symbols)
-    clustered = tuple(
+    symbols = [f"SYN-{number:03d}" for number in range(300, 315)]
+    rng.shuffle(symbols)
+    episode_days = (*range(0, 5), *range(7, 12), *range(14, 19))
+    episodes = tuple(
         _make_episode(
             f"clustered-no-event-{index + 1:02d}",
             symbol,
-            days[5 + index // 5],
+            days[day_index],
             EpisodeOutcome.NO_EVENT,
-            tuple(map(Decimal, ("0.86", "0.10", "0.85", "0.10", "0.10"))),
+            tuple(map(Decimal, ("0.86", "0.10", "0.85"))),
         )
-        for index, symbol in enumerate(cluster_symbols)
+        for index, (symbol, day_index) in enumerate(zip(symbols, episode_days))
     )
-    return SyntheticScenario("clustered_no_event_days", days, clustered)
-
+    return SyntheticScenario("weekly_clustered_no_event_days", days, episodes)
 
 
 def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]:
-    """Return the fixed scenario inventory; seed only orders synthetic symbols."""
+    """Return the fixed 14-scenario inventory over 21 synthetic complete days."""
     days = _complete_days()
     rng = Random(seed)
     return (
-        *_build_isolated_and_event_scenarios(days),
-        *_build_data_quality_scenarios(days),
-        _build_sparse_scenario(days),
-        _build_dense_scenario(days, rng),
-        _build_clustered_no_event_scenario(days, rng),
+        *_build_first_four_scenarios(days),
+        _build_delayed_scenario(days),
+        _build_support_scenario(
+            "missing_forecast_support", "missing-forecast-001", "SYN-006",
+            days[5], BarStatus.MISSING,
+        ),
+        _build_support_scenario(
+            "gap_invalid_support", "gap-invalid-001", "SYN-007",
+            days[6], BarStatus.GAP_INVALID,
+        ),
+        _build_support_scenario(
+            "stale_score_support", "stale-score-001", "SYN-008",
+            days[7], BarStatus.STALE,
+        ),
+        _build_support_scenario(
+            "incomplete_bar_support", "incomplete-bar-001", "SYN-009",
+            days[8], BarStatus.INCOMPLETE,
+        ),
+        _build_censored_scenario(days),
+        _build_rearm_scenario(days),
+        _build_sparse_dense_cell_scenario(days),
+        _build_dense_common_shock(days, rng),
+        _build_weekly_clustered_no_event(days, rng),
     )
 
 
@@ -922,7 +1010,9 @@ def run_scenario(scenario: SyntheticScenario) -> dict[str, Any]:
     )
     return {
         "scenario_id": scenario.scenario_id,
-        "complete_eligible_utc_days": len(scenario.complete_eligible_utc_days),
+        "complete_eligible_utc_days": [
+            day.isoformat() for day in scenario.complete_eligible_utc_days
+        ],
         "input_physical_episode_count": len(scenario.episodes),
         "comparison": _paired_comparison(single_scans, persistence_scans, scenario),
         "policies": {
@@ -961,6 +1051,9 @@ def render_report(seed: int = SEED) -> str:
             "h_tau_cells": [cell.label() for cell in H_TAU_CELLS],
             "policy_selection": "NONE",
             "cusum_or_e_process": "EXCLUDED",
+            "monte_carlo": "NONE",
+            "confidence_intervals": "NOT_ESTIMATED",
+            "uncertainty_status": "NOT_ESTIMATED_FIXED_FIXTURE_MATRIX",
         },
         "scenarios": [run_scenario(scenario) for scenario in scenarios],
     }
