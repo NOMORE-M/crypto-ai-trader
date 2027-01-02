@@ -1,34 +1,39 @@
-# Project-wide Quality Repair — Common Acceptance Rules
+# Project-wide Quality Repair — Current Acceptance Contract
 
-This document holds the detailed project-wide quality-repair procedure referenced by `AGENTS.md`. Member identity branches hold lane-specific task packets and sequencing. This file holds shared validation, no-regression and final-green criteria.
+This document supports `AGENTS.md` §13. It is a validation and acceptance reference, not a member task queue or a second status ledger.
 
-## 13. PROJECT-WIDE QUALITY REPAIR — VM-AUTHORITATIVE
+## Ownership and task routing
 
-**Owner directive, effective 30 December 2026.** This section supersedes the bounded-closeout-only restriction and releases W1 and W2 to repair repository-wide Ruff, mypy and test failures. The goal is a clean, tested project—not merely completion of the narrow #521/#519 deliverables.
+- There is exactly one implementation worker: `worker-1` on `ai/member/worker-1`. It owns the full code, test, script and task-scoped documentation surface, including both former W1/W2 areas.
+- Only one implementation task, task branch and interactive worktree may be active. New task branches use `worker/<task-slug>`; legacy `w1/*` and `w2/*` refs map to the same worker for compatibility.
+- The research lead owns shared roster, resolver, policy and cross-member coordination on `ai/team`. The shared `QUEUE.md` records cross-member dependencies only; the worker's `STATE.json` is the sole source for its task queue and status.
+- The reviewer is an optional read-only role for independent high-risk review. It is not a second implementation worker or a parallel coding queue.
+- Former W1/W2 coordination ledgers and split-lane failure plans are historical. Their previous contents remain in Git history; do not resume assignments from them.
 
-### VM is the validation environment
+## Required validation
 
-- Run Ruff, mypy, pytest and shell-regression tests on the owner's connected VMware VM. Workers may use the VM directly over the available SSH connection. When direct invocation or permissions are unavailable, request one exact copy-paste command from the owner; include repository path, branch, exact SHA, command, expected output and stop condition.
-- GitHub Actions are not the validation source. Do not wait for hosted Actions.
-- Establish a fresh baseline on exact current `origin/main` and record its SHA, Python/tool versions, command lines, complete stage output, failure names and counts.
-- Required project checks: `ruff check .` (all tracked Python code, including scripts), `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, `bash scripts/test_run_tests_fail_closed.sh`, and the full branch-local `bash scripts/run_tests.sh` / `bash scripts/vm_test.sh --no-merge ...` stages. Preserve each command's independent exit status. The runner's current repository Ruff stage checks only `src tests`; W1 must extend it to cover the whole repository (`ruff check .`) and add/adjust regression coverage without weakening fail-closed behavior.
-- Run targeted tests for each defect first, fix it, then rerun affected modules and the full suite. Rerun full Ruff and mypy after all changes. Keep complete logs on the VM and publish each worker's own report through `vm-results`; a report must pin the exact remote branch SHA. Never read or copy the other worker's private report.
+- The owner's VMware environment is authoritative. Hosted GitHub Actions are not acceptance evidence.
+- Validate exact current `main` and exact task-branch heads in isolated worktrees with `bash scripts/vm_test.sh --no-merge main <branch>`. The output must identify exact expected and actual SHAs and must not merge or delete branches.
+- Required project checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and the fail-closed shell regression suite. Run focused checks first, then all required checks on the final exact head.
+- Preserve independent exit statuses and complete output. Do not skip or suppress failed stages, weaken tests, relax thresholds or label an incomplete run as PASS.
+- A result is valid only for the exact branch head it tested. Any subsequent commit or base change requires a new validation run.
+- The `vm-results` branch is append-only. New records are written only to `VM Results W1.txt`; `VM Results W2.txt` remains unchanged historical evidence. The sole worker may read both files when reconciling legacy results.
 
-### Work scope and ownership
+## Acceptance vocabulary and merge
 
-- **W1 owns the W1 lane in Section 3:** `exchanges/**`, `trading_execution.py`, `scripts/**`, and the W1 test families listed there. W1 must also fix all reproducible Ruff, mypy, shell-runner and test defects in that lane, not just the scorecard issue. W1 owns the repository-wide Ruff-runner coverage change.
-- **W2 owns the W2 lane in Section 3:** the listed application modules and all other test files, plus its existing evaluator/label contracts. W2 must fix all reproducible Ruff, mypy, collection and test defects in that lane, not just the current Q_t PR failures.
-- Run the whole-project checks on each worker's exact branch so cross-lane failures are visible. Fix only your own lane. For a failure in the other lane, record the exact file:line, command, traceback/diagnostic and minimal reproduction in that worker's existing PR thread; continue independent fixes. Shared configuration changes stay narrow and follow Section 3 ownership rules. Do not edit the other worker's application code.
-- Continue using existing repair PRs in sequence, one active branch per worker: W1 #521 then #327; W2 #519 then #335 then #359. The owner reopened #327/#335/#359 after the latest GitHub close events were refreshed at approximately 17:00 AEDT on 30 December, putting those close events inside the rolling three-hour window. Those three PRs are OPEN / UNMERGED and explicitly released; their prior original closure history is preserved. The reopened PRs are not merge-approved and must be reconciled against current main before work. No new PRs, branches or issues are needed for this repair.
-- #510 remains OPEN / DRAFT / PARKED. Do not advance its separate protection-recovery task unless the current full-suite failure inventory proves a specific #510-owned defect must be fixed to restore the project; in that case record the exact blocker and obtain lead release before touching #510.
-- PRs #327, #335 and #359 are OPEN / UNMERGED following the latest close events at approximately 17:00 AEDT on 30 December; those GitHub close events fell inside the rolling three-hour window and the PRs were reopened. W1 takes #327 after #521; W2 takes #335 then #359 after #519, sequentially. Preserve original branch heads and commit history. Other closed-unmerged work may be reopened only when its latest closure falls within the owner's rolling three-hour window and its task is relevant to project repair, or when the owner separately releases it. After successful merge, remove the completed source branch as already specified above.
+- `FOCUSED_PASS` means changed-component checks pass.
+- `NO_REGRESSION` means exact-main comparison identifies no new or unexplained failures; it is not `GREEN`.
+- `GREEN` requires every applicable required stage to pass on the exact candidate SHA with zero unexplained failures.
+- Merge only when the PR targets `main`, is ready (not draft), GitHub reports it mergeable, and the exact PR head matches accepted VMware evidence. Pin the merge to that exact SHA, verify `main` contains it, and remove only the worker's completed task branch.
+- Never force-push, merge an untested head, or delete an identity, shared control or explicitly preserved historical branch.
 
-### Repair discipline and acceptance
+## Safety and programme gates
 
-- Do not silence failures: no blanket Ruff ignores, mypy ignores, broad `type: ignore`, disabled checks, skipped tests, widened xfails, weakened assertions, relaxed thresholds, or test deletion merely to obtain green.
-- Preserve the frozen Q_t schema, event labels, episode identity, strict availability, interval-censoring, warning/no-warning/unknown distinctions, fixed H/tau support and B=0.1 alert budget. Synthetic tests prove correctness only; they do not prove market lift or profitability.
-- Maintain a single failure ledger in `docs/coordination/CONTINUE.md`: unique diagnostic/test name, owning lane, first failing SHA, current status, proving command and final disposition. Deduplicate repeated test failures; do not create a new issue per failure.
-- **Staged merge is allowed only to unblock the two independent lanes:** a worker may self-merge its own exact head using `REPAIR_NO_REGRESSION: <branch> at <sha>` only after (a) all defects attributed to that worker's lane are fixed; (b) focused tests for every changed component pass; (c) full `ruff check .`, mypy, full pytest and shell harness have all actually run on the exact head; (d) normalized Ruff/mypy diagnostics and pytest failure names are a strict subset of the exact pinned main baseline, with zero new failures and no unexplained differences; (e) every remaining failure is explicitly assigned to the other active lane in the ledger; (f) the ordinary VMware publisher report honestly records the full-suite FAIL (never relabel it PASS) while the raw baseline/candidate comparison is attached to the existing PR thread as `REPAIR_NO_REGRESSION` with exact main SHA, branch SHA, complete commands, normalized diagnostics and pytest failure names; and (g) GitHub PR is open, ready (not draft), targets main and is mergeable. This is not a green claim. Pin the squash merge to that exact SHA, verify main contains it and delete only the worker's completed branch.
-- After the first staged merge, the other worker must sync the new main, rerun baseline/full checks, clear all remaining failures in its lane and achieve ordinary `PASS: <branch> at <sha>` with every required project stage green. The final resulting main must then pass `ruff check .`, mypy, full pytest and the shell harness with zero unexplained failures. If the second lane cannot make the full suite green, do not merge; escalate the exact residual diagnostics.
-- A worker must not use staged acceptance for an unknown failure, a new failure, a regression, a failing changed-path test, an incomplete run or a result that does not match the exact head. Never merge a failing or untested head.
-- No work on market data, backfill, model training, calibration fitting, candid
+- Paper/backtest only. Keep `APP_MODEL_TRAINING_ENABLED=false`, `LIVE_TRADING_ENABLED=false`, and private credentials blank.
+- Issue #94 remains OPEN / NOT ACCEPTED: Stage A HOLD; Stage B BLOCKED. This does not authorise quote capture, owner-data diagnostics, replay, training or economic evaluation.
+- Issue #376's code hard-lock and offline regressions are complete, but TOWNS real-data execution remains hard-locked pending explicit owner governance approval.
+- Synthetic tests establish implementation/evaluator correctness only. They do not establish market performance, calibration validity, executable economics or profitability.
+
+## Current task source
+
+Refresh live GitHub state before acting. The active task, serial queue and handoff live only in `ai/member/worker-1`; shared roles and policy live in `ai/team`; permanent engineering and safety rules live in `main:AGENTS.md`. No task is active merely because a historical issue, PR or branch name remains visible.
