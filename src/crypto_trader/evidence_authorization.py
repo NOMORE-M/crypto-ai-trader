@@ -956,7 +956,9 @@ def bind_authorized_run_scope(
         raise EvidenceAuthorizationError("Validated cohort identities are malformed or empty.")
     keys = frozenset(instrument_keys)
     if len(keys) != len(instrument_keys) or len(keys) > context.max_symbols:
-        raise EvidenceAuthorizationError("Validated cohort identities are duplicate or over the signed symbol limit.")
+        raise EvidenceAuthorizationError(
+            "Validated cohort identities are duplicate or over the signed symbol limit."
+        )
     fetch_start = _parse_utc(_format_utc(fetch_start_utc), "fetch_start_utc")
     fetch_end = _parse_utc(_format_utc(fetch_end_utc), "fetch_end_utc")
     if (
@@ -964,10 +966,14 @@ def bind_authorized_run_scope(
         or fetch_start > context.start_utc
         or fetch_end < context.end_utc
     ):
-        raise EvidenceAuthorizationError("Derived public-candle fetch interval does not contain the signed feature interval.")
+        raise EvidenceAuthorizationError(
+            "Derived public-candle fetch interval does not contain the signed feature interval."
+        )
     with _BOUND_AUTHORIZATIONS_LOCK:
         if permit.authorization_sha256 in _BOUND_AUTHORIZATIONS:
-            raise EvidenceAuthorizationError("This consumed permit is already bound to a run scope.")
+            raise EvidenceAuthorizationError(
+                "This consumed permit is already bound to a run scope."
+            )
         _BOUND_AUTHORIZATIONS.add(permit.authorization_sha256)
     return AuthorizationPermit(
         _marker=_PERMIT_MARKER,
