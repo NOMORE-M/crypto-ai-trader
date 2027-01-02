@@ -17,12 +17,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from crypto_trader.binance_public_data import (
-    DEFAULT_MAX_AGGTRADE_ARCHIVE_BYTES,
-    import_spot_aggtrades,
-    import_spot_klines,
-    stored_spot_symbols,
-)
 from crypto_trader.foundation import backup_sqlite_database, verify_sqlite_connection
 
 DATABASE_FILES = (
@@ -1757,5 +1751,8 @@ def main(argv: list[str] | None = None) -> int:
     cli_main = getattr(module, "main", None)
     if not callable(cli_main):
         raise RuntimeError("SQLite maintenance CLI has no callable main entrypoint")
-    return cli_main(argv)
+    result = cli_main(argv)
+    if not isinstance(result, int):
+        raise RuntimeError("SQLite maintenance CLI returned a non-integer exit status")
+    return result
 
