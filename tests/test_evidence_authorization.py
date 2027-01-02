@@ -228,7 +228,21 @@ def test_valid_dsse_signatures_and_scope_create_one_durable_permit(
         forecast_manifest_sha256=FORECAST_DIGEST,
     )
 
-    auth.require_run_permit(permit)
+    keys = ("binance|crypto|spot|TOWNS/USDT",)
+    fetch_start = START - timedelta(minutes=65)
+    fetch_end = END + timedelta(hours=24, minutes=5)
+    permit = auth.bind_authorized_run_scope(
+        permit,
+        instrument_keys=keys,
+        fetch_start_utc=fetch_start,
+        fetch_end_utc=fetch_end,
+    )
+    auth.require_run_permit(
+        permit,
+        instrument_keys=keys,
+        fetch_start_utc=fetch_start,
+        fetch_end_utc=fetch_end,
+    )
     lines = (authority / auth.NONCE_LEDGER).read_text().splitlines()
     assert len(lines) == 1
     record = json.loads(lines[0])
@@ -239,6 +253,63 @@ def test_valid_dsse_signatures_and_scope_create_one_durable_permit(
             {key: value for key, value in record.items() if key != "record_sha256"}
         )
     ).hexdigest()
+
+
+
+def test_unbound_or_mismatched_permit_scope_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, _authority, _task = _begin(tmp_path, monkeypatch)
+    unbound = auth.finalize_evidence_authorization(
+        context,
+        cohort_manifest_sha256=COHORT_DIGEST,
+        forecast_manifest_sha256=FORECAST_DIGEST,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="not bound"):
+        auth.require_run_permit(unbound)
+
+    keys = ("binance|crypto|spot|TOWNS/USDT",)
+    fetch_start = START - timedelta(minutes=65)
+    fetch_end = END + timedelta(hours=24, minutes=5)
+    bound = auth.bind_authorized_run_scope(
+        unbound, instrument_keys=keys,
+        fetch_start_utc=fetch_start, fetch_end_utc=fetch_end,
+    )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="identities differ"):
+        auth.require_run_permit(
+            bound,
+            instrument_keys=("binance|crypto|spot|OTHER/USDT",),
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end,
+        )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="fetch end differs"):
+        auth.require_run_permit(
+            bound,
+            instrument_keys=keys,
+            fetch_start_utc=fetch_start,
+            fetch_end_utc=fetch_end + timedelta(minutes=5),
+        )
+    with pytest.raises(auth.EvidenceAuthorizationError, match="already bound"):
+        auth.bind_authorized_run_scope(
+            unbound, instrument_keys=keys,
+            fetch_start_utc=fetch_start, fetch_end_utc=fetch_end,
+        )
+
+
+def test_manifest_read_requires_path_under_authorized_research_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, _authority, _task = _begin(tmp_path, monkeypatch)
+    research = tmp_path / "data" / "research"
+    research.mkdir(parents=True)
+    manifest = research / "cohort.json"
+    manifest.write_text("{}")
+    auth.require_manifest_read_authorization(context, manifest)
+
+    private_path = tmp_path / "owner-private.json"
+    private_path.write_text("{}")
+    with pytest.raises(auth.EvidenceAuthorizationError, match="under data/research"):
+        auth.require_manifest_read_authorization(context, private_path)
 
 
 def test_nonce_replay_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
