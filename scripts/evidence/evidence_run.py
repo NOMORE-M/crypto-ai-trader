@@ -860,9 +860,11 @@ def create_output_directory(
     if permit is None:
         raise EvidenceRunError("A one-shot authorization permit is required for output.")
     if (
-        not start_utc.tzinfo
+        start_utc.tzinfo is None
+        or start_utc.utcoffset() is None
         or start_utc.astimezone(UTC) != permit.context.start_utc
-        or not end_utc.tzinfo
+        or end_utc.tzinfo is None
+        or end_utc.utcoffset() is None
         or end_utc.astimezone(UTC) != permit.context.end_utc
         or digest != permit.context.cohort_manifest_sha256
     ):
