@@ -51,8 +51,8 @@ The pin is JSON with exactly these fields:
 - schema_version: 1
 - repository: NOMORE-M/crypto-ai-trader
 - root_fingerprint_sha256: lowercase SHA-256 of the raw 32-byte Ed25519 public key
-- minimum_trust_epoch: positive integer
-- minimum_metadata_version: positive integer
+- pinned_trust_epoch: positive integer
+- pinned_metadata_version: positive integer
 
 The code requires the root metadata epoch and version to match the owner-pinned
 values exactly. Rotation/recovery requires out-of-band pin replacement after
