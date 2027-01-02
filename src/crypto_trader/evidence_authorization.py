@@ -81,6 +81,7 @@ class AuthorizationContext:
     forecast_manifest_sha256: str
     start_utc: datetime
     end_utc: datetime
+    max_symbols: int
     expires_at_utc: datetime
     expected_nonce_ledger_head_sha256: str
     authorization_sha256: str
@@ -93,6 +94,9 @@ class AuthorizationPermit:
     _marker: object
     context: AuthorizationContext
     consumed_at_utc: datetime
+    allowed_instrument_keys: frozenset[str] | None = None
+    fetch_start_utc: datetime | None = None
+    fetch_end_utc: datetime | None = None
 
 
 def _utc_now() -> datetime:
@@ -717,6 +721,7 @@ def begin_evidence_authorization(
         forecast_manifest_sha256=forecast_digest,
         start_utc=start,
         end_utc=end,
+        max_symbols=max_symbols,
         expires_at_utc=min(task_expiry, readiness_expiry, _root_expiry),
         expected_nonce_ledger_head_sha256=expected_ledger_head,
         authorization_sha256=task_sha,
@@ -912,14 +917,79 @@ def finalize_evidence_authorization(
     )
 
 
-def require_run_permit(permit: AuthorizationPermit | None) -> None:
-    """Recheck the owner-only STOP latch at every protected side-effect checkpoint."""
+def bind_authorized_run_scope(
+    permit: AuthorizationPermit,
+    *,
+    instrument_keys: Sequence[str],
+    fetch_start_utc: datetime,
+    fetch_end_utc: datetime,
+) -> AuthorizationPermit:
+    """Narrow a consumed permit to the validated cohort and derived fetch window."""
+    if not isinstance(permit, AuthorizationPermit) or permit._marker is not _PERMIT_MARKER:
+        raise EvidenceAuthorizationError("A consumed one-shot authorization is required.")
+    context = _require_context(permit.context)
+    keys = frozenset(instrument_keys)
+    if (
+        not instrument_keys
+        or len(keys) != len(instrument_keys)
+        or any(not isinstance(key, str) or not key.strip() for key in instrument_keys)
+        or len(keys) > context.max_symbols
+    ):
+        raise EvidenceAuthorizationError(
+            "Validated cohort identities are empty, duplicate, malformed or over the signed symbol limit."
+        )
+    fetch_start = _parse_utc(_format_utc(fetch_start_utc), "fetch_start_utc")
+    fetch_end = _parse_utc(_format_utc(fetch_end_utc), "fetch_end_utc")
+    if (
+        fetch_start >= fetch_end
+        or fetch_start > context.start_utc
+        or fetch_end < context.end_utc
+    ):
+        raise EvidenceAuthorizationError(
+            "Derived public-candle fetch interval does not contain the signed feature interval."
+        )
+    return AuthorizationPermit(
+        _marker=_PERMIT_MARKER,
+        context=context,
+        consumed_at_utc=permit.consumed_at_utc,
+        allowed_instrument_keys=keys,
+        fetch_start_utc=fetch_start,
+        fetch_end_utc=fetch_end,
+    )
+
+
+def require_run_permit(
+    permit: AuthorizationPermit | None,
+    *,
+    instrument_keys: Sequence[str] | None = None,
+    fetch_start_utc: datetime | None = None,
+    fetch_end_utc: datetime | None = None,
+) -> None:
+    """Recheck STOP, expiry and the exact bound cohort/fetch scope."""
     if not isinstance(permit, AuthorizationPermit) or permit._marker is not _PERMIT_MARKER:
         raise EvidenceAuthorizationError(
             "A consumed one-shot authorization is required; "
             "real-data execution remains hard-locked."
         )
     context = _require_context(permit.context)
+    if (
+        permit.allowed_instrument_keys is None
+        or permit.fetch_start_utc is None
+        or permit.fetch_end_utc is None
+    ):
+        raise EvidenceAuthorizationError(
+            "The consumed permit is not bound to a validated cohort and fetch interval."
+        )
+    if instrument_keys is not None and frozenset(instrument_keys) != permit.allowed_instrument_keys:
+        raise EvidenceAuthorizationError("Candle fetch identities differ from the signed cohort scope.")
+    if fetch_start_utc is not None and _parse_utc(
+        _format_utc(fetch_start_utc), "fetch_start_utc"
+    ) != permit.fetch_start_utc:
+        raise EvidenceAuthorizationError("Candle fetch start differs from the signed run scope.")
+    if fetch_end_utc is not None and _parse_utc(
+        _format_utc(fetch_end_utc), "fetch_end_utc"
+    ) != permit.fetch_end_utc:
+        raise EvidenceAuthorizationError("Candle fetch end differs from the signed run scope.")
     if context.expires_at_utc <= _utc_now():
         raise EvidenceAuthorizationError("The one-shot authorization expired during the run.")
     check_emergency_stop()
