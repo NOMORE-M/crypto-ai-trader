@@ -429,3 +429,12 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Fixed both. Current `docs/CHANGE_HISTORY.md` has the expected `- Merged (UTC): pending` and `- Merge commit: pending` markers; runtime entrypoint has the required import spacing.
 - GitHub Actions workflow run `53275912373` is queued on current head 41de5129cd032da096e75c5880a0f06c9078005e. Earlier queued run `53275895866` belongs to immediate prior head `507b24a9e0ddfb3601bd38d6cf54e35f2102b65a`; neither is a passing result yet.
 - Exact-head owner VMware validation of 41de5129cd032da096e75c5880a0f06c9078005e remains NOT RUN. Do not merge until current-head Actions are green and the owner runs the updated VMware validation block with exact SHA matches, all stages PASS, `ALL_BRANCHES=PASS`, test exit 0 and publisher exit 0.
+
+
+### REPO-LAYOUT-529 — GitHub CI green, owner VMware pending (2 January 2027)
+
+- Current candidate: `41de5129cd032da096e75c5880a0f06c9078005e`; exact main base `57e8bdc0df040159d30fa49108b962e9c93781a7`; 145 ahead / 0 behind; PR #530 is OPEN / DRAFT / mergeable.
+- GitHub Actions run 53275912373 completed SUCCESS on the exact current head. Python 3.11 job 164987170507 and Python 3.12 job 164987170812 both passed repository Ruff, strict mypy (34 source files) and full pytest (1,395 passed / 1 skipped per interpreter). PR change-history check 164987170780 also passed.
+- The one skipped test is the explicitly opt-in read-only Binance integration test. The GitHub quality workflow does not cover the custom VMware shell syntax and shell regression harness stages.
+- Initial owner VMware run on prior head `a39d4dd08cb7000314eebcda4c79ae5a61ca351b` failed; corrective changes are described above and in PR #530. No owner VMware run has been performed on `41de5129cd032da096e75c5880a0f06c9078005e` yet.
+- Next step is the full owner command in `docs/coordination/VM_VALIDATION.md`, launched from the task-branch checkout. Require exact EXPECTED/ACTUAL hashes, both branch PASS summaries, shell syntax and all shell regression harnesses PASS, `STAGE_FAILURE_COUNT=0`, `ALL_STAGES=PASS`, `ALL_BRANCHES=PASS`, `VM_TEST_EXIT=0`, and `RESULTS_PUBLISH_EXIT=0`. Do not merge or mark DONE until these exact-head gates pass.
