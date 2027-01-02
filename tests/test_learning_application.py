@@ -7613,10 +7613,11 @@ async def test_local_runtime_factory_uses_safe_defaults_with_isolated_paths(
         "APP_CORPORATE_ACTION_CATALOGUE_PATH": str(tmp_path / "catalogue.json"),
     }
     runtime = LocalApplicationRuntime.from_env(environ)
+    training_config = runtime.orchestrator.model_training_config
 
     try:
-        assert runtime.orchestrator.model_training_config is not None
-        assert runtime.orchestrator.model_training_config.enabled is False
+        assert training_config is not None
+        assert training_config.enabled is False
         assert runtime.orchestrator.config.history_bootstrap_enabled is False
         assert runtime.orchestrator.config.order_notional == Decimal("50")
 
