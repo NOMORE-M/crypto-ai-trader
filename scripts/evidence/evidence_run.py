@@ -71,7 +71,7 @@ MIN_COHORT_SYMBOLS = 6
 MAX_QUOTE_AGE = timedelta(minutes=10)
 BINANCE_PUBLIC_REST = "https://data-api.binance.vision"
 LEGACY_FLAG_AUTHORIZATION_BLOCK_REASON = (
-    "Legacy environment flags and caller-provided claims cannot authorize a TOWNS run."
+    "Legacy environment flags and caller-provided claims cannot bypass the hard-locked TOWNS runner."
 )
 
 
