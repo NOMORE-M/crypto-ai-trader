@@ -3293,6 +3293,7 @@ async def test_scheduled_training_uses_bounded_parallel_instrument_workers(
     application.model_registry = SQLiteModelRegistry(":memory:")
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         history_candle_limit=100,
         maximum_concurrent_instruments=3,
@@ -3366,7 +3367,8 @@ async def test_scheduled_training_retries_insufficient_history_without_spamming(
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3421,7 +3423,8 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
             )
         )
     )
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=400,
         maximum_instruments_per_run=1,
         maximum_examples_per_horizon=300,
@@ -3556,7 +3559,8 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
     )
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -3596,6 +3600,7 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
     application.model_registry = registry
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.20,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3645,6 +3650,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
     application.model_registry = registry
     application.learning_module = _test_learning_module(outcome_labeler=labeler)
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3701,6 +3707,7 @@ async def test_training_retries_immediately_when_surge_stop_configuration_change
         outcome_labeler=original_labeler
     )
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3758,7 +3765,8 @@ async def test_training_retries_immediately_for_legacy_surge_label_version() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3807,6 +3815,7 @@ async def test_training_retries_when_promoted_models_are_missing_from_registry()
     application.model_registry = registry
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3886,7 +3895,8 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     )
     application.model_registry = registry
     application.learning_module = _test_learning_module(outcome_labeler=test_labeler)
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3930,7 +3940,8 @@ async def test_scheduled_training_records_insufficient_labels_after_warmup() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=30,
         maximum_instruments_per_run=1,
         minimum_labelled_examples=200,
@@ -3960,7 +3971,8 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3988,7 +4000,8 @@ async def test_continuous_runtime_does_not_wait_for_background_training(monkeypa
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -6013,7 +6026,7 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
     from urllib.request import Request, urlopen
 
     application, trading, selected = make_application_runtime(with_model=False)
-    application.model_training_config = ModelTrainingRuntimeConfig()
+    application.model_training_config = ModelTrainingRuntimeConfig(enabled=True)
     application.learning_module = object()  # type: ignore[assignment]
     application.model_registry = object()  # type: ignore[assignment]
     application._running = True
@@ -6175,6 +6188,8 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
             "PAPER_TRADING_DATABASE_PATH": ":memory:",
             "APP_DATABASE_PATH": ":memory:",
             "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+            "APP_MODEL_TRAINING_ENABLED": "true",
+            "APP_HISTORY_BOOTSTRAP_ENABLED": "true",
             "PAPER_TRADING_QUOTE_ASSET": "USDT",
             "APP_QUOTE_ASSET": "USDT",
             "APP_DASHBOARD_HOST": "127.0.0.1",
