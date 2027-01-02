@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from scripts.seq_alert_persistence_synthetic import (
     H_TAU_CELLS,
@@ -97,28 +98,30 @@ def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
 def test_two_consecutive_qualifying_bars_trigger_at_second_availability() -> None:
     scenario = _scenario("persistent_evidence")
     episode = scenario.episodes[0]
-    first_cell = episode.cells[0]
-    bars = (
-        replace(first_cell.bars[0], score=__import__(
-            "decimal"
-        ).Decimal("0.91")),
-        replace(first_cell.bars[1], score=__import__(
-            "decimal"
-        ).Decimal("0.92")),
-        first_cell.bars[2],
+    traces = tuple(
+        replace(
+            trace,
+            bars=(
+                replace(trace.bars[0], score=Decimal("0.91")),
+                replace(trace.bars[1], score=Decimal("0.92")),
+                *trace.bars[2:],
+            ),
+        )
+        for trace in episode.cells
     )
-    trace = replace(first_cell, bars=bars)
     result = scan_episode(
         episode.q_episode_id,
-        (trace,),
+        traces,
         threshold=SYNTHETIC_CROSSING_THRESHOLD,
         policy=POLICY_PERSISTENCE,
     )
 
     assert result.alert is not None
     assert result.alert.bar_index == 1
-    assert result.alert.available_at == bars[1].forecast_available_at
-    assert result.status is ScanStatus.NOT_EVALUABLE
+    assert result.alert.available_at == traces[0].bars[1].forecast_available_at
+    assert result.status is ScanStatus.WARNING
+    assert result.observed_cell_alert_count == 28
+
 
 def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
     scenario = _scenario("alternating_noise")
