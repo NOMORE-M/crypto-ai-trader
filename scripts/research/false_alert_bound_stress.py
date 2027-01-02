@@ -19,6 +19,7 @@ from crypto_trader.research.false_alert_bound_stress import (
     run_monte_carlo,
 )
 
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the reference slice or the complete reproducible issue-495 grid."""
     parser = argparse.ArgumentParser(description=__doc__)
