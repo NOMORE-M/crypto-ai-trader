@@ -33,22 +33,22 @@ Preserve `B=0.1` unique false physical `q_episode_id` episodes per complete elig
 
 ### Live branch audit — 2 January 2027
 
-The repository has 16 remote branches after the owner deleted one redundant W2 task ref (2 January 2027). The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
+The repository has 10 remote branches after the owner deleted seven audited legacy task refs (2 January 2027). The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
 
 | Branch | Main comparison | Audit classification |
 |---|---:|---|
 | `ai/repo-efficiency-20261230` | 17 ahead / 9 behind | KEEP — PR #523 closed unmerged / retired; prior lead decision explicitly preserves branch and commits. |
 | `docs/agents-research-lead-worker-assignments-20261223` | 9 ahead / 231 behind | KEEP — PR #327 closed unmerged / retired; prior lead decision explicitly preserves branch and commits. |
-| `docs/agents-surge-only-mission-20261223` | 1 ahead / 234 behind | DELETE READY — old full AGENTS.md snapshot is superseded by current main, which expressly replaces earlier versions; no open PR. |
+| `docs/agents-surge-only-mission-20261223` | 1 ahead / 234 behind | DELETED — owner completed the SHA-leased batch removal; audited head `0dcbe5ffccdb89f8415588da57770c634c5b6a7a`; absent from live remote inventory. Old AGENTS.md snapshot was superseded by main; no open PR. |
 | `w2/bidirectional-surge-event-observations-20261225` | 20 ahead / 167 behind | KEEP — issue #377 is CLOSED / NOT PLANNED; lead comment `8120510330` explicitly preserves this exact scratch branch for historical traceability and prohibits resuming/using it. |
-| `w2/closeout-pr420-fill-side-handoff-20261226` | 5 ahead / 146 behind | DELETE READY — docs-only follow-up to closed issue/merged PR #420; H-W2-to-W1-012 is implemented in merged PR #416; branch status text is stale; no open PR. |
+| `w2/closeout-pr420-fill-side-handoff-20261226` | 5 ahead / 146 behind | DELETED — owner completed the SHA-leased batch removal; audited head `778ca8b5a0c8c72505e7599f0b53e8b5c34d31c4`; absent from live remote inventory. H-W2-to-W1-012 is implemented in merged PR #416; no open PR. |
 | `w2/closeout-qt-labeler-fill-review-20261226` | 0 ahead / 138 behind | DELETED — owner executed SHA-leased remote deletion on 2 Jan 2027; output `[deleted]` and `ls-remote` absence check succeeded. Exact deleted head `06de1b29eb96f6954032f8c7464e422ceda9a6c4`. |
-| `w2/d1-docs-status-20261225` | 1 ahead / 208 behind | DELETE READY — one stale documentation/status snapshot from 25 Dec; PR #348 is merged and current README/member control-plane records supersede it; no open PR. |
-| `w2/family-false-alert-bound-stress-20261227` | 17 ahead / 96 behind | DELETE READY — superseded by merged #502 and current main versions of the same source, tests and research note; main contains all prior symbols plus later stress-grid/sensitivity coverage; no open PR. |
-| `w2/review-w1-persisted-order-identity-20261225` | 2 ahead / 165 behind | DELETE READY — post-merge review is on main via PR #393; change record is byte-identical to main and main review has the later baseline; no open PR. |
-| `w2/three-way-qt-calibration-split-20261227` | 29 ahead / 100 behind | DELETE READY — superseded by merged #500; research note is byte-identical to main and current main helper/tests retain the same public symbols with later refinements; no open PR. |
+| `w2/d1-docs-status-20261225` | 1 ahead / 208 behind | DELETED — owner completed the SHA-leased batch removal; audited head `34626c1afbdee9079a2424feb047ab784154c791`; absent from live remote inventory. Stale documentation snapshot is superseded by merged #348 and current control-plane records. |
+| `w2/family-false-alert-bound-stress-20261227` | 17 ahead / 96 behind | DELETED — owner completed the SHA-leased batch removal; audited head `aed3c461514ac5b0370fc2cb45dfa53a30756b97`; absent from live remote inventory. Superseded by merged #502 and later main stress-grid/sensitivity coverage. |
+| `w2/review-w1-persisted-order-identity-20261225` | 2 ahead / 165 behind | DELETED — owner completed the SHA-leased batch removal; audited head `53f978aaee334178a55b16de2d2e9b2417cc4a3b`; absent from live remote inventory. Post-merge review is preserved on main via #393. |
+| `w2/three-way-qt-calibration-split-20261227` | 29 ahead / 100 behind | DELETED — owner completed the SHA-leased batch removal; audited head `15b836f42966737dc8bb197da1cc2c845f4701f1`; absent from live remote inventory. Superseded by merged #500; current main helper/tests contain later refinements. |
 
-This audit records exact classifications. The owner has already deleted the single fully redundant `w2/closeout-qt-labeler-fill-review-20261226` ref. Six additional refs are marked DELETE READY with exact-head leases to prevent deleting moved refs. The explicitly preserved #377 scratch branch and the two closed-unmerged retained branches are not deletion candidates.
+This audit records exact classifications. All seven approved legacy task-ref removals are now complete: the owner first deleted `w2/closeout-qt-labeler-fill-review-20261226` at `06de1b29eb96f6954032f8c7464e422ceda9a6c4`, then completed the six-ref SHA-leased batch listed above. A fresh live GitHub branch inventory confirms all seven deleted refs are absent and the repository now has exactly 10 remote refs. The retained #377 scratch branch and the two closed-unmerged #523/#327 branches remain intentionally preserved.
 
 ## Scheduling rule
 
