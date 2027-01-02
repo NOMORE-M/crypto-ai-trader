@@ -32,10 +32,10 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 - Exact owner VMware run `20270102T035909Z-116725` tested baseline `118e5d1da8040a738d871269697becbf2666c73c` and candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`. Both returned `ALL_STAGES=PASS`, zero stage failures and aggregate `ALL_BRANCHES=PASS`; per-suite totals were not included.
 - Seven-path scope completed: extracted historical labels, preserved legacy imports and persisted semantics, and merged characterization/compatibility tests. Task branch deleted.
 
-**Released task:** [issue #454](https://github.com/NOMORE-M/crypto-ai-trader/issues/454), research-lead release comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
+**Active task:** [issue #454](https://github.com/NOMORE-M/crypto-ai-trader/issues/454), research-lead release comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
 
 - Task ID: `SEQALERT-454-SYNTHETIC`; status ACTIVE.
-- Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`, from exact main `aff95a108ad910ef51e442644c6e594ff05356c7`.
+- Active branch: `worker/seq-alert-persistence-synthetic-20270102`, created from exact main `aff95a108ad910ef51e442644c6e594ff05356c7`; current head is still the base pending task files.
 - Scope: deterministic synthetic falsification only, comparing the frozen single-bar first-crossing reference with the predeclared two-of-three completed-eligible-bar persistence rule using the same threshold and actual availability of the second qualifying bar.
 - Preserve the 28 H/tau diagnostic views, one first alert per physical `q_episode_id`, no backdating/re-arm within an episode, complete-day denominator and B=0.1 false physical episodes/day. Test sparse/dense shocks, clustered no-event days, one-bar surges, isolated/alternating/persistent scores, delayed forecasts, missing/gap-invalid rows and censoring.
 - Explicit exclusions: CUSUM/e-process, policy winner selection, threshold or calibration fitting, production detector/feature/model/schema/decision/risk/trading changes, market/owner data, quote capture, replay/backfill, training, validation/test access, promotion, testnet/live and workflow edits. Synthetic rates are not real-world guarantees or market-performance evidence.
