@@ -331,3 +331,32 @@ Previous owner run at prior branch head: focused tests 19 passed / 1 failed (mis
 - W1 report append commit: `a040e801ad755d0e8d3aacd6f982f69725380128`; report pins exact candidate and reports `FINAL_BRANCH_RESULT=PASS`.
 - Scope delivered: pure synthetic falsification of frozen single-bar first-crossing versus two-of-three persistence; 14 deterministic scenarios, 21 complete UTC days, 28 H/tau views. One physical Q-episode family alert; budget disposition remains NOT_EVALUABLE_SYNTHETIC_ONLY. No market data, policy winner, production threshold/detector or live/trading change.
 - Issue #454 remains OPEN for follow-up beyond the released synthetic-only slice. #94 remains HOLD / NOT ACCEPTED, #347 has no admitted historical exact ordinary-crypto Q_t rows. The issue's named successor issues #505, #464 and #472 are currently CLOSED; no new task was automatically activated. Worker-1 is STANDBY pending research-lead queue reconciliation/release.
+
+
+## REPO-LAYOUT-529 — repository structure and script/test consolidation (2 Jan 2027)
+
+Owner explicitly activated this task after PR #528 closeout. Issue [#529](https://github.com/NOMORE-M/crypto-ai-trader/issues/529). Task branch: `worker/repo-layout-cleanup-20270102`, created from exact main `57e8bdc0df040159d30fa49108b962e9c93781a7`.
+
+### Main initial findings
+- One literal root `scripts/` directory exists, but script responsibilities are spread among root scripts, CLI entrypoints inside `src/crypto_trader/`, tests under both `scripts/` and `tests/`, and workflow YAML.
+- `scripts/run_tests.sh` and `scripts/run_tests_w2_scoped.sh` are competing runners. `vm_test.sh` retains a W2 override; `owner_quality_validation.sh` is pinned to retired W1 #521.
+- `src/crypto_trader/sqlite_maintenance.py` and `false_alert_bound_stress.py` contain CLIs in importable modules.
+- `scripts/cleanup_branches.sh` still parses retired W1/W2 coordination paths.
+- Python tests in `scripts/` are not covered by the default `pytest testpaths=[tests]` and are specially invoked from the runner.
+- `quality.yml` requires a central `docs/CHANGE_HISTORY.md` entry, which conflicts with the root docs guidance. Workflow edits are prohibited by AGENTS §7, so reconcile policy/docs with the existing CI requirement without touching workflow files.
+
+### Target boundaries
+- `src/crypto_trader/`: importable application/domain libraries only.
+- `scripts/validation/`: one full test runner, one exact-ref VMware orchestrator, shared Git ref helpers, report publisher.
+- `scripts/maintenance/`: cleanup and SQLite maintenance CLI wrappers.
+- `scripts/evidence/`: hard-locked TOWNS/reference evidence CLI and wrapper.
+- `scripts/research/`: standalone synthetic/research/report tools.
+- `tests/`: all Python tests and shell harnesses; no tests in scripts.
+- `.github/workflows/`: orchestration only and immutable in this task.
+- `docs/`: contracts, runbooks and research; no operational executables.
+
+### Required constraints
+Preserve importable APIs, legacy persisted record and SQLite schema compatibility, CLI semantics, exact SHA fail-closed VM checks, append-only vm-results (only new W1 report appends; W2 file immutable), paper-only mode, training/live-disabled controls and TOWNS hard-lock. Do not edit/delete/stage/reset any owner-local or untracked files; do not access owner DB/WAL/SHM, settings, credentials or artifacts.
+
+### First inspection
+No source changes at activation. Next actions: inspect all imports/path references and CLI/test coupling, then move tests/scripts in small behavior-preserving sets and update the single runner/docs. Exact-head VMware validation required before merge.
