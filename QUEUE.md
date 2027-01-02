@@ -42,7 +42,7 @@ Preserve `B=0.1` unique false physical `q_episode_id` episodes per complete elig
 
 ### Live branch audit — 2 January 2027
 
-The repository has 16 remote branches. The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
+The repository has 17 remote branches. The following are permanent refs: `main`, `vm-results`, `ai/team`, and the four active identity branches.
 
 | Branch | Main comparison | Audit classification |
 |---|---:|---|
