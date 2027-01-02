@@ -7540,6 +7540,7 @@ def test_round_trip_cost_rejects_locked_bid_ask() -> None:
 
     assert estimate is None
 
+
 @pytest.mark.asyncio
 async def test_default_runtime_suppresses_training_bootstrap_and_manual_queue(
     monkeypatch: pytest.MonkeyPatch,
@@ -7553,6 +7554,8 @@ async def test_default_runtime_suppresses_training_bootstrap_and_manual_queue(
         {"APP_DATABASE_PATH": ":memory:"}
     )
     application.model_training_config = ModelTrainingRuntimeConfig.from_env({})
+    training_config = application.model_training_config
+    assert training_config is not None
     application.learning_module = object()  # type: ignore[assignment]
     application.model_registry = object()  # type: ignore[assignment]
     application._running = True
@@ -7574,7 +7577,7 @@ async def test_default_runtime_suppresses_training_bootstrap_and_manual_queue(
         await application.run_cycle()
         await asyncio.sleep(0)
 
-        assert application.model_training_config.enabled is False
+        assert training_config.enabled is False
         assert application.config.history_bootstrap_enabled is False
         assert application._training_task is None
         assert application._history_bootstrap_task is None
