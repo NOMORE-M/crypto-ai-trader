@@ -343,7 +343,7 @@ LIVE READINESS (build now, enable only on the owner's word)
 
 ## 13. PROJECT-WIDE QUALITY REPAIR
 
-The active shared repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It defines the VMware baseline, repository-wide Ruff, strict mypy, full pytest, shell regression, lane ownership, no-regression evidence and final-GREEN criteria. Member branches contain each worker's detailed task and queue.
+The shared quality-repair acceptance procedure is maintained in [`docs/coordination/QUALITY_REPAIR.md`](docs/coordination/QUALITY_REPAIR.md). It summarises VMware-authoritative validation, repository-wide Ruff, strict mypy, full pytest, shell regressions, the sole worker's ownership, exact-head evidence and final-GREEN criteria. The sole worker's member branch contains its active task, serial queue and handoff.
 
 Permanent requirements: no suppressed diagnostics or weakened tests; no new/unexplained failures; do not label a baseline-red no-regression result GREEN; final main must pass every required check. Preserve the mission, model/Q_t contracts and operational safety boundaries in this file.
 
