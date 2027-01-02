@@ -558,6 +558,13 @@ def _policy_summary(
             if not_evaluable_no_event_episodes == 0
             else None
         ),
+        "false_unique_physical_episodes_by_utc_day": [
+            {
+                "utc_day": day.isoformat(),
+                "false_unique_physical_episode_count": false_counts_by_day[day],
+            }
+            for day in scenario.complete_eligible_utc_days
+        ],
         "false_alert_point_rate_support_status": (
             "EVALUABLE" if not_evaluable_no_event_episodes == 0 else "NOT_EVALUABLE"
         ),
@@ -856,7 +863,7 @@ def _override_cell_scores(
             replace(bar, score=value)
             if bar.status is BarStatus.ELIGIBLE
             else bar
-            for bar, value in zip(trace.bars, values)
+            for bar, value in zip(trace.bars, values, strict=True)
         )
         changed_cells.append(replace(trace, bars=bars))
     return replace(episode, cells=tuple(changed_cells))
@@ -927,7 +934,7 @@ def _build_weekly_clustered_no_event(
             EpisodeOutcome.NO_EVENT,
             tuple(map(Decimal, ("0.86", "0.10", "0.85"))),
         )
-        for index, (symbol, day_index) in enumerate(zip(symbols, episode_days))
+        for index, (symbol, day_index) in enumerate(zip(symbols, episode_days, strict=True))
     )
     return SyntheticScenario("weekly_clustered_no_event_days", days, episodes)
 
