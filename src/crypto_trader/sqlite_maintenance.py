@@ -1747,5 +1747,8 @@ def main(argv: list[str] | None = None) -> int:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    return module.main(argv)
+    cli_main = getattr(module, "main", None)
+    if not callable(cli_main):
+        raise RuntimeError("SQLite maintenance CLI has no callable main entrypoint")
+    return cli_main(argv)
 
