@@ -10,7 +10,7 @@ Runs the repository's full VMware quality suite on each exact remote branch.
 Each branch is tested in a temporary detached Git worktree so the owner's
 checkout, untracked files, and active branch are not overwritten.
 By default, a green money-path PR is merged with --squash only when its
-Worker 2 review record ends with "VERDICT: APPROVED".
+independent review record ends with "VERDICT: APPROVED".
 
 --no-merge  Run validation only. Do not call GitHub CLI merge or delete branches.
 USAGE
