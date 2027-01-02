@@ -12,6 +12,7 @@ _MODULE_NAME = "_seq_alert_persistence_synthetic"
 _MODULE_PATH = (
     Path(__file__).resolve().parents[1]
     / "scripts"
+    / "research"
     / "seq_alert_persistence_synthetic.py"
 )
 _MODULE_SPEC = importlib.util.spec_from_file_location(_MODULE_NAME, _MODULE_PATH)

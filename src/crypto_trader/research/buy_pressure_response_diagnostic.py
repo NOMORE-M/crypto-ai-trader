@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Synthetic-only buy-pressure / price-response formula diagnostic.
 
 This research helper consumes one completed candle and its exact prior close.

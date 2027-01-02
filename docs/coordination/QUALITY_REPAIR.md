@@ -13,7 +13,7 @@ This document supports `AGENTS.md` §13. It is a validation and acceptance refer
 ## Required validation
 
 - The owner's VMware environment is authoritative. Hosted GitHub Actions are not acceptance evidence.
-- Validate exact current `main` and exact task-branch heads in isolated worktrees with `bash scripts/vm_test.sh --no-merge main <branch>`. The output must identify exact expected and actual SHAs and must not merge or delete branches.
+- Validate exact current `main` and exact task-branch heads in isolated worktrees with `VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main <branch>`. The output must identify exact expected and actual SHAs and must not merge or delete branches.
 - Required project checks are repository-wide `ruff check .`, strict `mypy`, full `pytest --cov=crypto_trader --cov-report=term-missing`, and the fail-closed shell regression suite. Run focused checks first, then all required checks on the final exact head.
 - Preserve independent exit statuses and complete output. Do not skip or suppress failed stages, weaken tests, relax thresholds or label an incomplete run as PASS.
 - A result is valid only for the exact branch head it tested. Any subsequent commit or base change requires a new validation run.

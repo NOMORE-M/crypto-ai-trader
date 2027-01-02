@@ -1,20 +1,39 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import sqlite3
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from quote_pilot_report import (
-    CADENCE_MS,
-    PILOT_WINDOW_MS,
-    QuotePilotReportError,
-    load_verified_manifest,
-    quote_pilot_coverage,
-)
+
+
+def _load_quote_pilot_report_module():
+    module_path = (
+        Path(__file__).resolve().parents[2]
+        / "scripts"
+        / "research"
+        / "quote_pilot_report.py"
+    )
+    spec = importlib.util.spec_from_file_location("_quote_pilot_report", module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load quote-pilot report module from {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_quote_report = _load_quote_pilot_report_module()
+CADENCE_MS = _quote_report.CADENCE_MS
+PILOT_WINDOW_MS = _quote_report.PILOT_WINDOW_MS
+QuotePilotReportError = _quote_report.QuotePilotReportError
+load_verified_manifest = _quote_report.load_verified_manifest
+quote_pilot_coverage = _quote_report.quote_pilot_coverage
 
 START_MS = 1_700_000_100_000
 END_MS = START_MS + PILOT_WINDOW_MS

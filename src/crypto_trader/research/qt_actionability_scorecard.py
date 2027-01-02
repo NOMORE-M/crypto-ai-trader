@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Research-only warning/actionability scorecards; never reads market data.
 
 Consumes the already-resolved #489 onset/observability report and the

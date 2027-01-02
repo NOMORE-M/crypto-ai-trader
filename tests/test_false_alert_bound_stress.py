@@ -5,7 +5,8 @@ from random import Random
 
 import pytest
 
-from crypto_trader.false_alert_bound_stress import (
+from crypto_trader.false_alert_bound_stress import main as legacy_main
+from crypto_trader.research.false_alert_bound_stress import (
     DEFAULT_CELL_COUNT,
     DEFAULT_SEED,
     SENSITIVITY_BOOTSTRAP_DRAWS,
@@ -27,6 +28,12 @@ from crypto_trader.false_alert_bound_stress import (
     run_monte_carlo_grid,
     simulate_weekly_false_episode_counts,
 )
+
+
+def test_legacy_main_api_retains_cli_help() -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        legacy_main(["--help"])
+    assert exc_info.value.code == 0
 
 
 def test_poisson_sampler_handles_sub_ulp_means_without_negative_counts() -> None:

@@ -5,12 +5,34 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from scripts.buy_pressure_response_diagnostic import (
+
+from crypto_trader.q_t_labels import QTOutcomeState
+from crypto_trader.q_t_onset_observability import (
+    QTOnsetEpisode,
+    QTOnsetExecutionStatus,
+    QTOnsetSupportStatus,
+    QTTargetOnsetType,
+    summarize_qt_onset_observability,
+)
+from crypto_trader.q_t_trial_ledger import (
+    TRIAL_PARTITIONS,
+    HoldoutAccess,
+    TrialLedger,
+    TrialLedgerError,
+    TrialOutcome,
+    TrialPartition,
+    TrialRegistration,
+    ValidationAccess,
+    record_trial_outcome,
+    register_trial,
+    registration_fingerprint,
+)
+from crypto_trader.research.buy_pressure_response_diagnostic import (
     BuyPressureResponseEvidence,
     BuyPressureStatus,
     calculate_buy_pressure_response,
 )
-from scripts.qt_actionability_scorecard import (
+from crypto_trader.research.qt_actionability_scorecard import (
     AfterCostOutcome,
     CandidateQualityFrontier,
     CompleteFillIntentEvidence,
@@ -34,28 +56,6 @@ from scripts.qt_actionability_scorecard import (
     paired_minimum_lead_identification,
     select_mission_constrained_candidate,
     select_warning_first_candidate,
-)
-
-from crypto_trader.q_t_labels import QTOutcomeState
-from crypto_trader.q_t_onset_observability import (
-    QTOnsetEpisode,
-    QTOnsetExecutionStatus,
-    QTOnsetSupportStatus,
-    QTTargetOnsetType,
-    summarize_qt_onset_observability,
-)
-from crypto_trader.q_t_trial_ledger import (
-    TRIAL_PARTITIONS,
-    HoldoutAccess,
-    TrialLedger,
-    TrialLedgerError,
-    TrialOutcome,
-    TrialPartition,
-    TrialRegistration,
-    ValidationAccess,
-    record_trial_outcome,
-    register_trial,
-    registration_fingerprint,
 )
 
 BASE_DAY = date(2026, 3, 16)
