@@ -452,3 +452,11 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - First hosted Python-quality run on prior head `67baeaf1f249e37a677b0b0fc7a98bb5cd2ad139` passed Ruff, strict mypy and the PR history gate on both Python versions, but failed pytest: 14 existing tests relied on the old implicit `ModelTrainingRuntimeConfig()` enabled default; the existing runtime-factory integration test also expected the former true defaults.
 - Corrective test-only change: training-specific tests now explicitly pass `enabled=True`; the runtime factory test now explicitly sets both `APP_MODEL_TRAINING_ENABLED=true` and `APP_HISTORY_BOOTSTRAP_ENABLED=true` to cover supported opt-in behavior. New default-disabled tests are unchanged. No runtime behavior has been reverted.
 - Latest source candidate after this correction: `6bf7222472a5e55971e586a524ad089a1bf73399`. Wait for fresh hosted CI on this exact head, then exact-head owner VMware validation. Previous workflow results are stale and not acceptance evidence.
+
+
+## SAFE-DEFAULTS-001 — hosted CI pass / VMware gate pending (2 January 2027)
+
+- Exact candidate `6bf7222472a5e55971e586a524ad089a1bf73399`; exact base/current main `512f071f33e6f0ece88c7d352438d20193156e57`; 11 commits ahead / zero behind; seven authorised paths.
+- GitHub Actions run [53287972048](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/53287972048) completed SUCCESS on this exact head. Python 3.12: Ruff passed, strict mypy passed (34 source files), pytest 1,398 passed / 1 skipped. Python 3.11: Ruff passed, strict mypy passed (34 source files), pytest 1,398 passed / 1 skipped. Change-history gate passed. Previous failed run was on older head and is explicitly superseded by test fixtures opting into legacy training behavior.
+- PR #532 body updated with exact CI evidence; it remains DRAFT / OPEN / mergeable. Hosted CI is supplemental, not the merge gate.
+- Main and branch pins were refreshed immediately before owner request. Next: owner exact-main/exact-candidate VMware `--no-merge` run using the current `docs/coordination/VM_VALIDATION.md` protocol, followed by W1-only report publication. Keep draft until both test and publication statuses pass.
