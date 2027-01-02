@@ -505,6 +505,7 @@ def test_dashboard_settings_store_accepts_optional_text_values_and_blank_reset(
     )
     assert overrides["APP_EXCHANGE_ID"] == ""
 
+
 def test_dashboard_settings_keeps_explicit_training_and_bootstrap_overrides(
     tmp_path: Path,
 ) -> None:
