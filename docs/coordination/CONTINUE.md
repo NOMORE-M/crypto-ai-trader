@@ -16,8 +16,8 @@ It resolves the member from the current identity/task branch and prints the late
 
 - Shared team contract, roster and resolver: [`ai/team`](https://github.com/NOMORE-M/crypto-ai-trader/tree/ai/team)
 - Global work order: [`ai/team:QUEUE.md`](https://github.com/NOMORE-M/crypto-ai-trader/blob/ai/team/QUEUE.md)
-- Member identity/task branches: `ai/member/owner`, `ai/member/research-lead`, `ai/member/worker-1`, `ai/member/worker-2`, `ai/member/reviewer`
-- Validation records: `vm-results` (append-only; each worker reads only its own file)
+- Member identity/task branches: `ai/member/owner`, `ai/member/research-lead`, `ai/member/worker-1`, `ai/member/reviewer` (`worker-2` is retired and its identity ref is deleted)
+- Validation records: `vm-results` (append-only; the sole worker owns both legacy W1/W2 report files)
 - Engineering rules and safety: [`AGENTS.md`](https://github.com/NOMORE-M/crypto-ai-trader/blob/main/AGENTS.md)
 - Task-specific acceptance and technical discussion: the active GitHub issue/PR.
 
