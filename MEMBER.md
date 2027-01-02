@@ -4,7 +4,7 @@
 **Display name:** Sole Implementation Worker  
 **Identity branch:** `ai/member/worker-1`  
 **Scope:** All former W1 and W2 implementation lanes  
-**Status:** ACTIVE — `COHORT-B-001` (public-primary-source cohort evidence; research-only, no code branch/PR required).
+**Status:** STANDBY — `COHORT-B-001` evidence delivered; research-lead adjudication pending.
 
 ## Role
 
@@ -24,16 +24,16 @@ Legacy branch naming remains in place for existing PRs: both `w1/*` and `w2/*` r
 
 There is no W1-vs-W2 code fence anymore. The active task's scope and protected contracts still apply.
 
-## Current status — ACTIVE (2 January 2027)
+## Current status — STANDBY (2 January 2027)
 
-**Current assignment:** `COHORT-B-001` on [issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94), released by research lead/owner comment [8307324482](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307324482).
+**Most recently completed assignment:** `COHORT-B-001` on [issue #94](https://github.com/NOMORE-M/crypto-ai-trader/issues/94).
 
-- Owner approved Option B: a separate, independently sourced Binance Spot research cohort. The historical 542-instrument universe is reference/benchmark context, not a membership gate.
-- Re-assess GRAM/USDT and AERO/USDT as conditional leads only. Verify exact product/asset identity, listing/reopening boundaries, first actual eligible 5-minute candle from Binance public sources, price-basis/event history and whether the full proposed interval has defensible event-history completeness.
-- Add another candidate only with primary-source support. An empty cohort is an acceptable result. No candidate is admitted until research-lead review.
-- Research-only: public sources only. No owner-local files/data, app/runtime, capture, seven-day clock, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS, testnet or live activity.
-- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No code branch or PR is required unless a separate concrete technical defect is established.
-- The required local Git identity resolver is unavailable in this session because no project checkout is mounted; no local test or VMware result is claimed.
+- Owner approved Option B: a separate, independently sourced Binance Spot research cohort; historical 542-instrument universe is reference/benchmark context only.
+- Worker-1 posted one evidence card per conditional lead in [#94 comment 8307464605](https://github.com/NOMORE-M/crypto-ai-trader/issues/94#issuecomment-8307464605).
+- Final worker disposition: **zero admitted**. GRAM/USDT is **INCOMPLETE** (TON native-coin identity and 1:1 rebrand boundary established; first actual Spot 5m candle and exhaustive event-history coverage not verified). AERO/USDT is **INCOMPLETE** (Base old-AERO contract and listing/postponement/upgrade/swap boundaries established; first actual Spot 5m candle and exhaustive interval event-history coverage not verified).
+- No code branch or PR was required or created. Research-lead adjudication is pending; no candidate is called admitted by Worker-1.
+- #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. No owner-local files/data, app/runtime, capture, seven-day clock, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS, testnet or live activity.
+- The official Binance Spot API/archive paths could not be retrieved in this session; local container DNS failed for `data.binance.vision`. No 5m row, checksum, test or VMware result is claimed. The prescribed local Git identity resolver could not run because no project checkout is mounted.
 
 
 ## Routine authority
