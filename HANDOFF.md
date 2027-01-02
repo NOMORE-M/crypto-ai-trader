@@ -236,3 +236,20 @@ bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-2027010
 
 - Acceptance: output must show current exact main and candidate refs, EXPECTED/ACTUAL equality, `PASS:` for both, and `ALL_BRANCHES=PASS`. Preserve the complete output. No merge or branch cleanup is requested by this command.
 - Do not modify #94 Stage A HOLD / Stage B BLOCKED or #376's TOWNS hard-lock. Worker-1 remains STANDBY; no implementation successor is released.
+
+
+### AI-TEAM-010 validation checkpoint — latest head
+
+- PR #528 remains DRAFT / OPEN on `ai/repo-efficiency-control-plane-20270102`.
+- Exact current PR head: `664518f22cca7afa628620e6115d8037d3ff947e`; base main: `35687222e1e31d6389fee62b2b158a24062b6de5`.
+- Live compare: 24 commits ahead / 0 behind; 11 files changed, 181 additions / 1,640 deletions.
+- The current `scripts/run_tests.sh` was inspected: it executes repository-wide `ruff check .`, `mypy`, full pytest and the fail-closed shell regression stage. The updated quality guide therefore matches the actual runner.
+- Exact-head owner VMware no-merge validation still required. Run:
+
+```bash
+clear
+bash scripts/vm_test.sh --no-merge main ai/repo-efficiency-control-plane-20270102
+```
+
+- Require exact expected/actual SHA equality, `PASS:` lines for main and the current candidate, and `ALL_BRANCHES=PASS`. Preserve complete output. This is validation-only; it does not merge/delete branches or publish a report.
+- Do not use `scripts/owner_quality_validation.sh`; it is still pinned to retired W1 #521.
