@@ -1,59 +1,59 @@
-# SEQALERT-454-SYNTHETIC — fixed synthetic falsification matrix
+# SEQALERT-454-SYNTHETIC — fixed synthetic falsification harness
 
-**Status:** research-only implementation task; not production detector approval.  
-**Issue:** #454; research-lead approval comment 8299048988; scope release 8298922621.  
+**Status:** research-only falsification implementation; no production detector approval.  
+**Issue:** #454; scope release comment 8298922621; research-lead approval comment 8299048988.  
 **Base:** main `aff95a108ad910ef51e442644c6e594ff05356c7`.  
-**Contract dependencies:** `docs/research/w1_454_sequential_alert_stopping_rules.md` and `docs/contracts/qt_alert_family_policy.md`.
+**Frozen policy contract:** `docs/contracts/qt_alert_family_policy.md`; design packet: `docs/research/w1_454_sequential_alert_stopping_rules.md`.
 
 ## Decision question
 
-Does the predeclared two-of-three completed-eligible-bar persistence rule reject isolated one-bar crossings, and what delay / missed-one-bar cost does it incur, when compared with the unchanged first-crossing reference on identical synthetic physical Q episodes?
+Does the predeclared two-of-three completed-eligible-bar rule suppress isolated score spikes, and what delay / missed one-bar event cost does it incur, versus the frozen single-bar first-crossing reference on the same synthetic Q episodes?
 
-This is a rule falsification check. It does not select a winner, set an operating point or establish market performance.
+The task compares two policies only. It does not choose a winner, select an operating point or establish market performance.
 
-## Frozen policies
+## Frozen comparison
 
-1. **First crossing:** for each of the frozen 28 H/tau cells, emit its first eligible completed-bar score satisfying the same caller-supplied frozen crossing threshold. The physical episode's family alert is the earliest actual alert availability across cells, with the existing fixed cell order as the deterministic tie-break.
-2. **Two-of-three:** per cell, inspect the latest three consecutive eligible completed 5-minute bars. Trigger on the current third bar when at least two of the three scores meet the same threshold. Do not backdate to an earlier crossing. Use the actual availability time of the current bar (the latest availability in the window under the required monotone-availability condition).
+1. **Single-bar first crossing:** each enabled H/tau cell emits its first eligible completed bar with score greater than or equal to the fixed fixture threshold.
+2. **Two-of-three persistence:** each cell waits for a complete window of three eligible completed 5-minute bars. It triggers on the current third bar only when at least two of those three scores meet the same threshold. Two available bars are not enough. The alert uses the actual availability time of the third bar; it is never backdated.
 
-No threshold grid, calibration, fitting, parameter search, policy selection or winner declaration occurs. The threshold is supplied as a fixed input and the fixture scores are placed just above or below it only to represent the crossing bits.
+The score cutoff `0.80` and scores used by this utility are fixed synthetic fixtures only. They are not a production threshold, calibrated operating point or selected candidate. The seed `45420270102` only fixes the ordering of synthetic symbol labels in the dense/clustered cases; no Monte Carlo draw or probability estimate is performed.
 
-## Physical episode and support rules
+## Physical Q episode and data-support handling
 
-Each synthetic physical episode carries exactly the 28 frozen `DEFAULT_CELL_PRIORITY` H/tau views and a shared completed-bar time grid. It is one exposure regardless of how many cells cross.
+The synthetic utility enumerates the 28 frozen H/tau views. All cells for one physical episode share the same five-minute completed-bar sequence. Each physical `q_episode_id` is scanned once per policy, and the earliest actual family alert wins under the frozen cell priority tie-break. Further cell alerts are counted as suppressed duplicates, not separate events. Different physical Q IDs remain distinct even if they share a symbol or timestamp. A later episode can re-arm only through a new physical Q ID.
 
-The family output contains at most one first alert per `q_episode_id`. A separate physical episode remains a separate exposure even when another instrument has the same timestamp. No re-arm is possible inside the same physical episode; re-arm is represented only by a new distinct Q ID.
+Bars are explicitly marked eligible, missing, stale, gap-invalid, incomplete or post-censor. An unavailable bar before a candidate trigger cannot be silently treated as a below-threshold score. If support is incomplete, the cell/episode is `NOT_EVALUABLE`; an alert found in another cell is retained as an observation but does not make the family result evaluable. A valid trigger ends the scan for that cell, so later bars cannot rewrite an already-issued alert.
 
-Incomplete, stale, missing-forecast or gap-invalid support before a policy's first trigger is `NOT_EVALUABLE`, not a false/no-alert outcome. A missing or invalid slot is never treated as a below-threshold score. The comparison requires consecutive feature-bar indices at a 5-minute cadence and nondecreasing forecast availability. Out-of-order availability is conservatively `NOT_EVALUABLE`; the harness does not reorder or backdate it. Once a policy has actually triggered, later slots cannot rewrite that already-issued alert.
+Forecast availability must be nondecreasing in feature-bar order for this synthetic-v1 harness. Non-monotone availability is rejected at fixture construction rather than retrospectively reordered. The scanner consumes only Q ID, H/tau cell traces, scores and availability; outcome and target-touch metadata are used only after scanning to calculate recall, lead or false-alert classification.
 
-Target outcome and target-touch lower bound are used only after the alert decision to score definite-early, correct-but-late, false or censored results. They never affect trigger selection. Censored episodes are neither early successes nor false alerts.
+## Budget and interpretation
 
-## Frozen family budget and reporting
+The frozen family reference remains **B = 0.1 unique false physical `q_episode_id` episodes per complete eligible-cohort UTC day**. Every scenario supplies a complete 30-day UTC denominator, including zero-alert days. Reports include the false unique physical-episode numerator, denominator, rate where support is complete, per-cell diagnostic counts, duplicate alerts suppressed, early-event denominator/recall, missed and correct-but-late events, censored and NOT_EVALUABLE counts, conservative lead-time quantiles and paired detection delay.
 
-The only operational reference remains **B = 0.1 unique false physical `q_episode_id` episodes per complete eligible-cohort UTC scan day**. For each policy and scenario, report the false physical episode numerator, all complete days in the denominator (including zero-alert days), per-day counts, event recall where support is complete, correct-but-late alerts, missed early episodes, censored and NOT_EVALUABLE counts, duplicate cell alerts suppressed, and paired delay (median/p90) where both policies alert.
+The report always sets `budget_disposition=NOT_EVALUABLE_SYNTHETIC_ONLY`. A synthetic count/rate is not evidence that the real scan controls B. When any no-event physical episode is NOT_EVALUABLE, its false-alert point rate is also withheld; the observed numerator, full denominator and support status remain visible.
 
-The harness marks its evidence scope `SYNTHETIC_ONLY` and its uncertainty status `NOT_ESTIMATED_FIXED_FIXTURE_MATRIX`. There is no Monte Carlo, no confidence interval and no probabilistic claim about how often a fixture occurs in a market. This is deliberate: the repository has not frozen a distribution over noise patterns, event frequencies or cross-symbol dependence; selecting one would add an arbitrary synthetic prior. The scenario matrix probes known logical failure modes rather than estimating a real-world rate. A synthetic point rate below B is not evidence that B is controlled in production.
+No uncertainty interval is calculated. The fixtures are explicit falsification cases, not a sampled model of market frequencies or cross-symbol dependence. No empirical false-alarm guarantee, ARL/PFA guarantee, entry EQ, executable fill coverage, after-cost return, profitability or market lift is claimed.
 
-## Fixed scenarios
+## Fixed scenario inventory
 
-The harness constructs a deterministic 14-scenario matrix over 21 explicit complete UTC scan days:
+The utility emits 11 deterministic scenarios over 30 complete days:
 
-- isolated spikes separated by two sub-threshold bars (`H,L,L,H,L,L`);
-- alternating `H,L,H,L`, which **does trigger** two-of-three at the third bar and is a known limitation, not a failed assertion;
-- persistent early evidence, where persistence should trigger later but before the synthetic target lower bound;
-- a genuine one-bar surge (`H,L,L`), which first crossing detects and two-of-three misses;
-- delayed forecast availability, charging the actual availability delay and counting a persistence alert at/after the target lower bound as correct-but-late;
-- missing forecast, gap-invalid, stale-score and incomplete-bar support;
-- tau-boundary-censored outcome;
-- two distinct consecutive physical Q episodes for one instrument, proving re-arm occurs only at a new Q ID;
-- sparse one-cell versus dense 28-cell crossing, with family deduplication;
-- 28 distinct instruments under a simultaneous dense common shock (28 physical episodes, not one timestamp-deduplicated event);
-- weekly-clustered no-event days, with explicit per-day counts across three weeks.
+1. **Isolated spike:** one threshold crossing followed by sub-threshold bars; persistence rejects it.
+2. **Alternating noise:** `H,L,H,L,H`; two-of-three does trigger at the third bar. This is an explicit limitation, not a failed test.
+3. **Persistent early evidence:** persistence triggers later than first crossing, but before the synthetic target lower bound.
+4. **Genuine one-bar surge:** first crossing detects it; persistence misses it.
+5. **Delayed forecast availability:** delay is measured from actual availability; triggers after the target lower bound are correct-but-late.
+6. **Missing / stale / gap-invalid support:** incomplete support remains NOT_EVALUABLE, never zero-imputed.
+7. **Censored episode:** post-censor bars cannot trigger; the episode is not reclassified as an ordinary false or early event.
+8. **Valid new-episode re-arm:** separate Q IDs for the same synthetic symbol count as distinct physical episodes.
+9. **Sparse one/few-symbol events:** three early episodes plus an isolated false episode.
+10. **Dense common shock:** eight distinct symbols surge together; they remain eight physical episodes, not one timestamp-deduplicated event.
+11. **Clustered no-event days:** fifteen no-event physical episodes cluster across three UTC days; the denominator remains all 30 complete days.
 
-## Interpretation limits
+## Exclusions
 
-This comparison says only what the two fixed rules do on these declared fixtures. It does not show that persistence improves market precision, that any detector meets B under the real scan dependence, or that entries are actionable/profitable. Entry EQ, point-in-time quote completeness, execution cost, after-cost return and formal sequential guarantees are not estimable from this synthetic harness.
+CUSUM is excluded because its likelihood increment, null/reference distribution and boundary are not preregistered. E-process/e-detector is excluded because formal validity has not been established for overlapping H/tau cells, cross-symbol dependence, physical-episode family deduplication and this per-day budget. ARL/PFA results are not interchangeable with unique false physical episodes per complete UTC day.
 
-CUSUM is excluded because no likelihood increment, null/reference distribution or trigger boundary is preregistered. E-process/e-detector is excluded because formal validity has not been established for the overlapping 28-cell family, physical-episode deduplication, cross-symbol shocks and the repository's per-day budget. ARL/PFA theory is not interchangeable with false physical Q episodes per complete UTC day.
+No owner/local or market data, quote capture, archive/backfill, replay, training, calibration fitting, threshold selection, validation/test inspection, promotion, production alert/detector, feature/model/schema/label/decision/risk/trading changes, testnet or live activity are in scope.
 
-**Disposition:** synthetic falsification only. #94 remains HOLD / NOT ACCEPTED; #347 admits no historical exact ordinary-crypto Q_t rows. No market or owner data, quote capture, replay/backfill, training, calibration, threshold fitting, validation/test inspection, promotion, production detector, testnet or live activity is authorised by this note.
+**Disposition:** synthetic falsification only. #94 remains HOLD / NOT ACCEPTED and #347 admits no historical exact ordinary-crypto Q_t rows. Paper-only, training-disabled and live-disabled safeguards remain mandatory.
