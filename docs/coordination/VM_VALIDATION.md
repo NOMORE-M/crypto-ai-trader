@@ -18,22 +18,55 @@ Run from the local task-branch checkout (`worker/repo-layout-cleanup-20270102` f
 
 ```bash
 clear
-BRANCH="worker/your-exact-task-slug"
-MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-VM_COMMAND="VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main $BRANCH"
-LOG_FILE="$(mktemp /tmp/crypto-ai-trader-vm.XXXXXX.log)"
-if VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1; then
-    VM_TEST_EXIT=0
-else
-    VM_TEST_EXIT=$?
+BRANCH="worker/repo-layout-cleanup-20270102"
+STOP=0
+if ! git fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"; then
+    echo "STOP: unable to fetch exact task branch; no checkout changes made."
+    STOP=1
 fi
-cat "$LOG_FILE"
-if bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"; then
-    PUBLISH_EXIT=0
-else
-    PUBLISH_EXIT=$?
+if [[ "$STOP" -eq 0 ]]; then
+    if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
+        if ! git switch "$BRANCH"; then
+            echo "STOP: Git refused to switch to the task branch; no reset/clean/stash attempted."
+            STOP=1
+        fi
+    elif ! git switch --track "origin/$BRANCH"; then
+        echo "STOP: could not create a local tracking branch; no reset/clean/stash attempted."
+        STOP=1
+    fi
 fi
-printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+if [[ "$STOP" -eq 0 ]] && ! git pull --ff-only origin "$BRANCH"; then
+    echo "STOP: task checkout cannot be fast-forwarded safely; no history rewrite attempted."
+    STOP=1
+fi
+if [[ "$STOP" -eq 0 ]]; then
+    LOCAL_SHA="$(git rev-parse HEAD)"
+    REMOTE_SHA="$(git rev-parse "refs/remotes/origin/$BRANCH")"
+    if [[ "$LOCAL_SHA" != "$REMOTE_SHA" ]]; then
+        echo "STOP: local task checkout does not equal the exact remote head."
+        printf 'LOCAL_SHA=%s REMOTE_SHA=%s\\n' "$LOCAL_SHA" "$REMOTE_SHA"
+        STOP=1
+    fi
+fi
+if [[ "$STOP" -eq 0 ]]; then
+    MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+    VM_COMMAND="VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main $BRANCH"
+    LOG_FILE="$(mktemp /tmp/crypto-ai-trader-vm.XXXXXX.log)"
+    if VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1; then
+        VM_TEST_EXIT=0
+    else
+        VM_TEST_EXIT=$?
+    fi
+    cat "$LOG_FILE"
+    if bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"; then
+        PUBLISH_EXIT=0
+    else
+        PUBLISH_EXIT=$?
+    fi
+    printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+else
+    echo "VALIDATION=NOT_RUN"
+fi
 ```
 
 The base ref uses the same single candidate runner because pre-merge `main`
