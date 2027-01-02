@@ -7,7 +7,7 @@
 - Task ID: `SEQALERT-454-SYNTHETIC`; global queue entry 11; worker status ACTIVE.
 - Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`.
 - Exact branch base: current main `aff95a108ad910ef51e442644c6e594ff05356c7` (2 January 2027).
-- Branch head: `1abaf2ce0ce448db0eb14f4213840b371feb7c98`; 32 commits ahead / 0 behind current main `aff95a108ad910ef51e442644c6e594ff05356c7`. Draft PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) is open against main. Issue #454 remains open.
+- Branch head: `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`; 34 commits ahead / 0 behind current main `aff95a108ad910ef51e442644c6e594ff05356c7`. Draft PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) is open against main. Issue #454 remains open.
 
 ## Objective and frozen comparison
 
@@ -42,7 +42,7 @@ Synthetic rates are method-falsification outputs, not a real-world false-alarm g
 
 ## Acceptance and next steps
 
-Current tested branch head: `1abaf2ce0ce448db0eb14f4213840b371feb7c98`; draft PR #527. Focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware validation remain NOT RUN.
+Current branch head: `7f4ab236b02fc5af9946fa3379441bebac2f5b2d`; draft PR #527. The regression test loads the script through a repository-relative importlib loader to avoid a pytest `scripts` namespace import failure. Focused tests, Ruff, strict mypy, full pytest and exact-head owner VMware validation remain NOT RUN.
 
 1. Run the current identity resolver and refresh main/issue state.
 2. Create the assigned branch from the exact pinned main SHA above; record the live branch head.
