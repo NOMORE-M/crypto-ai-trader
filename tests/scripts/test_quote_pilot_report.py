@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import sqlite3
-from datetime import UTC, datetime
-import importlib.util
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
