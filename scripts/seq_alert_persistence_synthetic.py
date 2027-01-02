@@ -8,10 +8,9 @@ never reads market data or imports production forecast/decision code.
 from __future__ import annotations
 
 import json
-from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from random import Random
 from typing import Any, Sequence
@@ -347,7 +346,7 @@ def _nearest_rank(values: Sequence[int], percentile: Decimal) -> int | None:
     if not values:
         return None
     ordered = sorted(values)
-    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding="ROUND_CEILING"))
+    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding=ROUND_CEILING))
     return ordered[max(0, rank - 1)]
 
 
@@ -369,7 +368,7 @@ def _nearest_rank_decimal(
     if not values:
         return None
     ordered = sorted(values)
-    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding="ROUND_CEILING"))
+    rank = int((Decimal(len(ordered)) * percentile).to_integral_value(rounding=ROUND_CEILING))
     return format(ordered[max(0, rank - 1)].quantize(Decimal("0.001")), "f")
 
 
@@ -469,9 +468,6 @@ def _policy_summary(
         else None
     )
     return {
-        "policy": POLICY_SINGLE if scans and all(
-            scan.observed_cell_alert_count <= 0 or True for scan in scans
-        ) else "policy_scan",
         "complete_eligible_utc_day_denominator": complete_days,
         "physical_episode_input_count": len(scenario.episodes),
         "evaluated_episode_count": evaluated_episodes,
@@ -885,7 +881,7 @@ def render_report(seed: int = SEED) -> str:
             "crossing_threshold_role": "fixed synthetic fixture only; not a production or selected operating threshold",
             "false_episode_budget_per_complete_day": format(FALSE_EPISODE_BUDGET, "f"),
             "budget_interpretation": "report point numerator and full denominator; statistical budget status remains NOT_EVALUABLE",
-            "bar_interval_minutes": int(BAR_INTERVAL.total_seconds() / 60),
+            "bar_interval_minutes": BAR_INTERVAL // timedelta(minutes=1),
             "two_of_three_window": 3,
             "policy_count": 2,
             "h_tau_cell_count": len(H_TAU_CELLS),
