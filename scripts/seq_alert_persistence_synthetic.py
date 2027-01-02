@@ -627,147 +627,102 @@ def _complete_days() -> tuple[date, ...]:
     return tuple(first + timedelta(days=index) for index in range(30))
 
 
-def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]:
-    """Return the fixed scenario inventory; seed only orders synthetic symbols."""
-    days = _complete_days()
-    scenarios: list[SyntheticScenario] = []
-
-    scenarios.append(
+def _build_isolated_and_event_scenarios(
+    days: tuple[date, ...],
+) -> tuple[SyntheticScenario, ...]:
+    """Build the isolated, persistent, one-bar and availability cases."""
+    return (
         SyntheticScenario(
             "isolated_spike",
             days,
-            (
-                _make_episode(
-                    "isolated-false-001",
-                    "SYN-001",
-                    days[0],
-                    EpisodeOutcome.NO_EVENT,
-                    tuple(map(Decimal, ("0.10", "0.95", "0.12", "0.10", "0.11"))),
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "isolated-false-001", "SYN-001", days[0], EpisodeOutcome.NO_EVENT,
+                tuple(map(Decimal, ("0.10", "0.95", "0.12", "0.10", "0.11"))),
+            ),),
+        ),
         SyntheticScenario(
             "alternating_noise",
             days,
-            (
-                _make_episode(
-                    "alternating-false-001",
-                    "SYN-002",
-                    days[1],
-                    EpisodeOutcome.NO_EVENT,
-                    tuple(map(Decimal, ("0.85", "0.10", "0.85", "0.10", "0.85"))),
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "alternating-false-001", "SYN-002", days[1], EpisodeOutcome.NO_EVENT,
+                tuple(map(Decimal, ("0.85", "0.10", "0.85", "0.10", "0.85"))),
+            ),),
+        ),
         SyntheticScenario(
             "persistent_evidence",
             days,
-            (
-                _make_episode(
-                    "persistent-early-001",
-                    "SYN-003",
-                    days[2],
-                    EpisodeOutcome.EARLY_EVENT,
-                    tuple(map(Decimal, ("0.20", "0.82", "0.84", "0.86", "0.10"))),
-                    target_offset_minutes=45,
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "persistent-early-001", "SYN-003", days[2], EpisodeOutcome.EARLY_EVENT,
+                tuple(map(Decimal, ("0.20", "0.82", "0.84", "0.86", "0.10"))),
+                target_offset_minutes=45,
+            ),),
+        ),
         SyntheticScenario(
             "genuine_one_bar_surge",
             days,
-            (
-                _make_episode(
-                    "one-bar-early-001",
-                    "SYN-004",
-                    days[3],
-                    EpisodeOutcome.EARLY_EVENT,
-                    tuple(map(Decimal, ("0.94", "0.12", "0.10", "0.11", "0.10"))),
-                    target_offset_minutes=35,
-                ),
-            ),
-        )
+            (_make_episode(
+                "one-bar-early-001", "SYN-004", days[3], EpisodeOutcome.EARLY_EVENT,
+                tuple(map(Decimal, ("0.94", "0.12", "0.10", "0.11", "0.10"))),
+                target_offset_minutes=35,
+            ),),
+        ),
     )
-    scenarios.append(
+
+
+def _build_data_quality_scenarios(
+    days: tuple[date, ...],
+) -> tuple[SyntheticScenario, ...]:
+    """Build delayed, missing, censored and valid re-arm cases."""
+    return (
         SyntheticScenario(
             "delayed_forecast_availability",
             days,
-            (
-                _make_episode(
-                    "delayed-early-001",
-                    "SYN-005",
-                    days[4],
-                    EpisodeOutcome.EARLY_EVENT,
-                    tuple(map(Decimal, ("0.91", "0.90", "0.10", "0.10"))),
-                    target_offset_minutes=8,
-                    availability_delays_seconds=(180, 181, 182, 183),
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "delayed-early-001", "SYN-005", days[4], EpisodeOutcome.EARLY_EVENT,
+                tuple(map(Decimal, ("0.91", "0.90", "0.10", "0.10"))),
+                target_offset_minutes=8,
+                availability_delays_seconds=(180, 181, 182, 183),
+            ),),
+        ),
         SyntheticScenario(
             "missing_stale_gap_invalid_support",
             days,
-            (
-                _make_episode(
-                    "incomplete-no-event-001",
-                    "SYN-006",
-                    days[5],
-                    EpisodeOutcome.NO_EVENT,
-                    (Decimal("0.10"), None, None, None, Decimal("0.10")),
-                    status_by_index={
-                        1: BarStatus.STALE,
-                        2: BarStatus.MISSING,
-                        3: BarStatus.GAP_INVALID,
-                    },
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "incomplete-no-event-001", "SYN-006", days[5], EpisodeOutcome.NO_EVENT,
+                (Decimal("0.10"), None, None, None, Decimal("0.10")),
+                status_by_index={
+                    1: BarStatus.STALE,
+                    2: BarStatus.MISSING,
+                    3: BarStatus.GAP_INVALID,
+                },
+            ),),
+        ),
         SyntheticScenario(
             "censored_episode",
             days,
-            (
-                _make_episode(
-                    "censored-001",
-                    "SYN-007",
-                    days[6],
-                    EpisodeOutcome.CENSORED,
-                    tuple(map(Decimal, ("0.91", "0.89", "0.10", "0.10"))),
-                ),
-            ),
-        )
-    )
-    scenarios.append(
+            (_make_episode(
+                "censored-001", "SYN-007", days[6], EpisodeOutcome.CENSORED,
+                tuple(map(Decimal, ("0.91", "0.89", "0.10", "0.10"))),
+            ),),
+        ),
         SyntheticScenario(
             "valid_new_episode_rearm",
             days,
             (
                 _make_episode(
-                    "rearm-episode-a",
-                    "SYN-008",
-                    days[7],
-                    EpisodeOutcome.NO_EVENT,
+                    "rearm-episode-a", "SYN-008", days[7], EpisodeOutcome.NO_EVENT,
                     tuple(map(Decimal, ("0.90", "0.88", "0.10", "0.10"))),
                 ),
                 _make_episode(
-                    "rearm-episode-b",
-                    "SYN-008",
-                    days[8],
-                    EpisodeOutcome.NO_EVENT,
+                    "rearm-episode-b", "SYN-008", days[8], EpisodeOutcome.NO_EVENT,
                     tuple(map(Decimal, ("0.91", "0.87", "0.10", "0.10"))),
                 ),
             ),
-        )
+        ),
     )
+
+
+def _build_sparse_scenario(days: tuple[date, ...]) -> SyntheticScenario:
     sparse = [
         _make_episode(
             f"sparse-early-{index:02d}",
@@ -788,9 +743,12 @@ def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]
             tuple(map(Decimal, ("0.10", "0.92", "0.10", "0.10"))),
         )
     )
-    scenarios.append(SyntheticScenario("sparse_one_few_symbol_events", days, tuple(sparse)))
+    return SyntheticScenario("sparse_one_few_symbol_events", days, tuple(sparse))
 
-    rng = Random(seed)
+
+def _build_dense_scenario(
+    days: tuple[date, ...], rng: Random
+) -> SyntheticScenario:
     dense_symbols = [f"SYN-{number:03d}" for number in range(200, 208)]
     rng.shuffle(dense_symbols)
     dense = tuple(
@@ -804,27 +762,38 @@ def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]
         )
         for index, symbol in enumerate(dense_symbols, start=1)
     )
-    scenarios.append(SyntheticScenario("dense_common_shock", days, dense))
+    return SyntheticScenario("dense_common_shock", days, dense)
 
+
+def _build_clustered_no_event_scenario(
+    days: tuple[date, ...], rng: Random
+) -> SyntheticScenario:
     cluster_symbols = [f"SYN-{number:03d}" for number in range(300, 315)]
     rng.shuffle(cluster_symbols)
-    clustered: list[EpisodeTrace] = []
-    for index, symbol in enumerate(cluster_symbols):
-        day_index = 5 + index // 5
-        clustered.append(
-            _make_episode(
-                f"clustered-no-event-{index + 1:02d}",
-                symbol,
-                days[day_index],
-                EpisodeOutcome.NO_EVENT,
-                tuple(map(Decimal, ("0.86", "0.10", "0.85", "0.10", "0.10"))),
-            )
+    clustered = tuple(
+        _make_episode(
+            f"clustered-no-event-{index + 1:02d}",
+            symbol,
+            days[5 + index // 5],
+            EpisodeOutcome.NO_EVENT,
+            tuple(map(Decimal, ("0.86", "0.10", "0.85", "0.10", "0.10"))),
         )
-    scenarios.append(
-        SyntheticScenario("clustered_no_event_days", days, tuple(clustered))
+        for index, symbol in enumerate(cluster_symbols)
     )
-    return tuple(scenarios)
+    return SyntheticScenario("clustered_no_event_days", days, clustered)
 
+
+def build_synthetic_scenarios(seed: int = SEED) -> tuple[SyntheticScenario, ...]:
+    """Return the fixed scenario inventory; seed only orders synthetic symbols."""
+    days = _complete_days()
+    rng = Random(seed)
+    return (
+        *_build_isolated_and_event_scenarios(days),
+        *_build_data_quality_scenarios(days),
+        _build_sparse_scenario(days),
+        _build_dense_scenario(days, rng),
+        _build_clustered_no_event_scenario(days, rng),
+    )
 
 def run_scenario(scenario: SyntheticScenario) -> dict[str, Any]:
     single_scans = tuple(
