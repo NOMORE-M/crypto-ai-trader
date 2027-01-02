@@ -20,11 +20,17 @@ BRANCH="worker/your-exact-task-slug"
 MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
 VM_COMMAND="VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main $BRANCH"
 LOG_FILE="$(mktemp /tmp/crypto-ai-trader-vm.XXXXXX.log)"
-VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1
-VM_TEST_EXIT=$?
+if VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1; then
+    VM_TEST_EXIT=0
+else
+    VM_TEST_EXIT=$?
+fi
 cat "$LOG_FILE"
-bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"
-PUBLISH_EXIT=$?
+if bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"; then
+    PUBLISH_EXIT=0
+else
+    PUBLISH_EXIT=$?
+fi
 printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
 ```
 
