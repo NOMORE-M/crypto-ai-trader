@@ -96,10 +96,10 @@ run_stage "SHELL_SYNTAX" "bash" bash -c '
     status=0
     while IFS= read -r -d "" file; do
         if ! bash -n "$file"; then
-            printf "SHELL_SYNTAX_FAIL=%s\n" "$file"
+            printf "SHELL_SYNTAX_FAIL=%s\\n" "$file"
             status=1
         fi
-    done < <(find scripts tests/shell -type f -name "*.sh" -print0)
+    done < <(find scripts tests -type f -name "*.sh" -print0)
     exit "$status"
 '
 
@@ -110,9 +110,30 @@ if [[ "${RUNNER_STUB_TEST_MODE:-0}" == "1" ]]; then
     record_stage "SHELL_CLEANUP_REGRESSION" "SKIP" "disabled_inside_runner_fixture"
     record_stage "SHELL_PUBLISHER_REGRESSION" "SKIP" "disabled_inside_runner_fixture"
 else
-    run_stage "SHELL_RUNNER_REGRESSION" "bash" bash tests/shell/test_run_tests_fail_closed.sh
-    run_stage "SHELL_CLEANUP_REGRESSION" "bash" bash tests/shell/test_cleanup_branches.sh
-    run_stage "SHELL_PUBLISHER_REGRESSION" "bash" bash tests/shell/test_publish_vm_results.sh
+    # Before the layout migration, main stores the equivalent regression
+    # harnesses in scripts/. Use those tests when validating that legacy ref;
+    # candidate refs run the consolidated tests/shell/ suite.
+    if [[ -f tests/shell/test_run_tests_fail_closed.sh \
+        && -f tests/shell/test_cleanup_branches.sh \
+        && -f tests/shell/test_publish_vm_results.sh ]]; then
+        SHELL_TEST_DIR="tests/shell"
+    elif [[ -f scripts/test_run_tests_fail_closed.sh \
+        && -f scripts/test_cleanup_branches.sh \
+        && -f scripts/test_publish_vm_results.sh ]]; then
+        SHELL_TEST_DIR="scripts"
+    else
+        SHELL_TEST_DIR=""
+    fi
+
+    if [[ -z "$SHELL_TEST_DIR" ]]; then
+        record_stage "SHELL_RUNNER_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
+        record_stage "SHELL_CLEANUP_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
+        record_stage "SHELL_PUBLISHER_REGRESSION" "SKIP" "no_complete_shell_regression_suite_on_this_ref"
+    else
+        run_stage "SHELL_RUNNER_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_run_tests_fail_closed.sh"
+        run_stage "SHELL_CLEANUP_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_cleanup_branches.sh"
+        run_stage "SHELL_PUBLISHER_REGRESSION" "bash" bash "$SHELL_TEST_DIR/test_publish_vm_results.sh"
+    fi
 fi
 
 printf 'STAGE_FAILURE_COUNT=%s\n' "$FAILURE_COUNT"
