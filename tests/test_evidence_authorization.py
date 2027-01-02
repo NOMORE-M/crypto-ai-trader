@@ -396,6 +396,23 @@ def test_corrupt_nonce_ledger_is_fail_closed(
         (None, {"case_id": "other-case"}, "scope"),
         (None, {"start_utc": _utc(START + timedelta(minutes=5))}, "scope"),
         (None, {"max_symbols": 99}, "scope"),
+        (None, {"max_symbols": 100.0}, "scope"),
+        (None, {"issue_number": 376.0}, "scope"),
+        (None, {"trust_epoch": True}, "trust_epoch"),
+        (None, {"schema_version": 1.0}, "schema_version"),
+        (
+            {"issue_94": {"number": True, "status": "ACCEPTED", "decision_reference": "x"}},
+            None,
+            "issue #94",
+        ),
+        (
+            {"cohort_decision": {
+                "issue_number": 94.0, "status": "APPROVED",
+                "reference": "x", "population_id": "p",
+            }},
+            None,
+            "unapproved",
+        ),
         (None, {"issuer": "untrusted-issuer"}, "issuer"),
         (None, {"trust_epoch": 2}, "trust epoch"),
         (None, {"expires_at_utc": _utc(datetime.now(UTC) - timedelta(minutes=1))}, "expired"),
