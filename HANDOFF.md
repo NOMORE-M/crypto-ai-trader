@@ -1,20 +1,58 @@
-# Current worker status — STANDBY (2 January 2027)
+# Current worker handoff — QUEUED (2 January 2027)
 
-**No active implementation task is released.** LABEL-335 is complete, validated and merged. Keep this file as the current handoff; older task records remain below.
+## Current assignment — SEQALERT-454-SYNTHETIC
 
-## Completed task — LABEL-335 / PR #335
+- Canonical issue: [#454 — Research sequential alert persistence under the frozen false-alarm budget](https://github.com/NOMORE-M/crypto-ai-trader/issues/454).
+- Research-lead release: [comment 8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
+- Task ID: `SEQALERT-454-SYNTHETIC`; global queue entry 11; worker status QUEUED.
+- Branch to create on pickup: `worker/seq-alert-persistence-synthetic-20270102`.
+- Exact branch base: current main `aff95a108ad910ef51e442644c6e594ff05356c7` (2 January 2027).
+- No task branch or PR exists yet. Worker-1 owns branch creation and implementation; issue #454 remains open.
 
-- **Final candidate:** `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`.
-- **Validation baseline:** main `118e5d1da8040a738d871269697becbf2666c73c`.
-- **Owner VMware run:** `20270102T035909Z-116725`; prechecks PASS; both exact refs `FINAL_BRANCH_RESULT=PASS`, `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`; aggregate `ALL_BRANCHES=PASS`. The published summary omitted per-suite test totals.
-- **Merge:** PR #335 squash-merged as `aff95a108ad910ef51e442644c6e594ff05356c7` on 2 January 2027 at 04:01:14 UTC. Current main is at that merge commit. Issue #335 is closed, and the feature branch was removed.
-- **Delivered:** extracted `OutcomeLabel`, historical validation/diagnostics and LONG exit simulation into `src/crypto_trader/learning_labels.py`; retained public and legacy re-exports through `learning_application.py`; added characterization and compatibility tests. The extracted implementation matched its pre-extraction source block exactly; no label/feature/model/schema/trading semantics changed.
-- **Safety:** no owner data/runtime, market-data reads, quote capture, replay/backfill, training, calibration fitting, candidate selection, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; paper/training/live gates unchanged.
+## Objective and frozen comparison
 
-## Next assignment
+Deterministically falsify the already specified two-of-three persistence rule against the existing single-bar first-crossing reference using synthetic completed-bar streams only.
 
-None has been released. Remain STANDBY. Wait for a mission-priority assignment in the canonical `ai/team:QUEUE.md`; do not self-assign parked documentation/cleanup or any data/training/live task.
+Compare exactly:
+1. Frozen single-bar first crossing, unchanged.
+2. Two-of-three of the latest three eligible completed feature bars, using the same frozen crossing threshold and triggering only when the second qualifying bar is actually available.
 
+The 28 H/tau cells are diagnostic views of shared physical episodes, not 28 independent event opportunities. Deduplicate the family union to one first alert per physical `q_episode_id`; never backdate a persistence alert; never re-arm within an episode; do not re-arm a censored/incomplete episode. Preserve the complete eligible-cohort UTC scan-day denominator and the frozen `B=0.1` unique false physical episodes/day budget.
+
+## Required synthetic matrix and reporting
+
+Use fixed, documented seeds/configuration to cover isolated spikes, alternating noise, persistent evidence, genuine one-bar surges, delayed forecast availability, missing/stale/gap-invalid bars, censoring, valid new-episode re-arm, sparse one/few-symbol events, dense common shocks and clustered no-event days.
+
+Report per scenario and without hiding regime differences:
+- fixed seeds, scenario/configuration, eligible physical-episode support and complete scan-day denominator;
+- false unique physical episodes and rate/day versus B=0.1 (synthetic-only);
+- trigger/no-trigger/NOT_EVALUABLE counts and definite-early event recall;
+- actual detection delay (median/p90), conservative lead to the synthetic target-touch lower bound and missed genuine one-bar events;
+- correct-but-late alerts and any support/uncertainty limitation.
+
+Synthetic rates are method-falsification outputs, not a real-world false-alarm guarantee. Do not claim market EQ, executable fill coverage, after-cost performance, profitability or market lift.
+
+## Hard exclusions
+
+- No CUSUM: its evidence increment and trigger boundary are not frozen. No e-process/e-detector.
+- No threshold/calibration fitting, policy winner selection or detector parameter selection.
+- No production detector/alert, feature, label, model, schema, decision, risk or trading-path change.
+- No validation/test partition inspection, market rows, owner/local data, credentials, runtime, database, quote capture, archive/backfill, replay, training, promotion, testnet or live activity.
+- No `.github/workflows/*` edits. Keep `APP_MODEL_TRAINING_ENABLED=false`, `LIVE_TRADING_ENABLED=false` and paper-only safeguards unchanged.
+
+## Acceptance and next steps
+
+1. Run the current identity resolver and refresh main/issue state.
+2. Create the assigned branch from the exact pinned main SHA above; record the live branch head.
+3. Add deterministic synthetic generator/comparison, scenario manifest, tests and a task-scoped research note only.
+4. Prove same-input byte-identical output, no look-ahead/backdating, actual second-bar availability, one-alert family deduplication, no within-episode re-arm, missing/censored support handling and every adversarial case.
+5. Run focused tests, changed-path Ruff, strict mypy and full pytest. Inspect the full diff and file scope.
+6. Obtain exact-head owner VMware no-merge validation against the pinned current main and candidate. Merge only when exact SHA, all required stages and main AGENTS.md §6 are satisfied.
+7. Leave #454 open unless the released acceptance checklist is fully met. Create one PR only after implementation; do not create a duplicate issue/PR now.
+
+Latest completed task: LABEL-335 / PR #335 merged as `aff95a108ad910ef51e442644c6e594ff05356c7`; exact candidate `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a` and baseline `118e5d1da8040a738d871269697becbf2666c73c` both passed owner VMware run `20270102T035909Z-116725` with `ALL_STAGES=PASS`, zero failures and `ALL_BRANCHES=PASS`.
+
+---
 
 ## Previous completed task — LONGONLY-359
 
