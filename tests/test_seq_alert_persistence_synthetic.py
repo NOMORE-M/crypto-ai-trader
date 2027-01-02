@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from scripts.seq_alert_persistence_synthetic import (
     H_TAU_CELLS,
@@ -9,6 +10,7 @@ from scripts.seq_alert_persistence_synthetic import (
     SYNTHETIC_CROSSING_THRESHOLD,
     EpisodeOutcome,
     ScanStatus,
+    SyntheticScenario,
     build_synthetic_scenarios,
     render_report,
     run_scenario,
@@ -16,7 +18,7 @@ from scripts.seq_alert_persistence_synthetic import (
 )
 
 
-def _scenario(scenario_id: str):
+def _scenario(scenario_id: str) -> SyntheticScenario:
     return next(
         scenario
         for scenario in build_synthetic_scenarios()
@@ -90,6 +92,33 @@ def test_actual_second_qualifying_bar_availability_is_not_backdated() -> None:
     assert persistence.alert.available_at == episode.cells[0].bars[2].forecast_available_at
     assert persistence.alert.available_at > reference.alert.available_at
 
+
+
+def test_two_consecutive_qualifying_bars_trigger_at_second_availability() -> None:
+    scenario = _scenario("persistent_evidence")
+    episode = scenario.episodes[0]
+    first_cell = episode.cells[0]
+    bars = (
+        replace(first_cell.bars[0], score=__import__(
+            "decimal"
+        ).Decimal("0.91")),
+        replace(first_cell.bars[1], score=__import__(
+            "decimal"
+        ).Decimal("0.92")),
+        first_cell.bars[2],
+    )
+    trace = replace(first_cell, bars=bars)
+    result = scan_episode(
+        episode.q_episode_id,
+        (trace,),
+        threshold=SYNTHETIC_CROSSING_THRESHOLD,
+        policy=POLICY_PERSISTENCE,
+    )
+
+    assert result.alert is not None
+    assert result.alert.bar_index == 1
+    assert result.alert.available_at == bars[1].forecast_available_at
+    assert result.status is ScanStatus.NOT_EVALUABLE
 
 def test_first_alert_only_per_cell_and_family_no_within_episode_rearm() -> None:
     scenario = _scenario("alternating_noise")
@@ -212,6 +241,29 @@ def test_sparse_events_preserve_full_day_denominator_and_event_recall() -> None:
     assert persistence["evaluated_early_event_episode_count"] == 3
     assert persistence["early_warning_episode_count"] == 3
     assert persistence["event_recall"] == "1.000000"
+
+
+
+def test_missing_early_episode_stays_in_full_denominator_and_recall_not_evaluable() -> None:
+    scenario = _scenario("missing_stale_gap_invalid_support")
+    episode = scenario.episodes[0]
+    early_episode = replace(
+        episode,
+        outcome=EpisodeOutcome.EARLY_EVENT,
+        target_touch_lower_bound_at=datetime(2026, 1, 6, 0, 30, tzinfo=UTC),
+    )
+    early_scenario = SyntheticScenario(
+        scenario.scenario_id,
+        scenario.complete_eligible_utc_days,
+        (early_episode,),
+    )
+    summary = run_scenario(early_scenario)["policies"][POLICY_PERSISTENCE]
+
+    assert summary["early_event_episode_count_total"] == 1
+    assert summary["evaluated_early_event_episode_count"] == 0
+    assert summary["event_recall_denominator"] == 1
+    assert summary["event_recall_status"] == "NOT_EVALUABLE"
+    assert summary["event_recall"] is None
 
 
 def test_complete_report_is_byte_identical_for_same_fixed_seed() -> None:
