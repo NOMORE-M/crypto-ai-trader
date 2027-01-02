@@ -420,3 +420,12 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - Current exact branch head: 4a4b91b57bb2b6cb4f0624d1e2df5fef00b53a04; base main remains 57e8bdc0df040159d30fa49108b962e9c93781a7; live compare 143 ahead / 0 behind; 45 source paths remain consolidated (46 changed files counting README/history updates). PR #530 is OPEN / DRAFT / mergeable.
 - These corrective changes have NOT been tested. Next step: run the updated docs/coordination/VM_VALIDATION.md owner command from the task branch checkout and verify exact expected/actual SHAs, all stage summaries PASS, ALL_BRANCHES=PASS, VM_TEST_EXIT=0, and RESULTS_PUBLISH_EXIT=0. Keep PR #530 draft; do not merge before exact-head validation.
 - No workflow YAML was changed. The VM run reported branch cleanup disabled; no --apply cleanup, app start, evidence command, database access, training, capture, replay, calibration, testnet or live activity is authorised by this task.
+
+
+### REPO-LAYOUT-529 — latest CI correction (2 January 2027)
+
+- Current branch / PR #530 head: 41de5129cd032da096e75c5880a0f06c9078005e; main base remains `57e8bdc0df040159d30fa49108b962e9c93781a7`. PR remains OPEN / DRAFT.
+- GitHub Actions on prior head `4a4b91b57bb2b6cb4f0624d1e2df5fef00b53a04` showed the remaining lint issue was Ruff I001 in `scripts/runtime/run_application.py`: exactly one blank line is required between the package import and `if __name__ == "__main__"`. It also showed the change-history check requires exact pending marker strings without trailing punctuation.
+- Fixed both. Current `docs/CHANGE_HISTORY.md` has the expected `- Merged (UTC): pending` and `- Merge commit: pending` markers; runtime entrypoint has the required import spacing.
+- GitHub Actions workflow run `53275912373` is queued on current head 41de5129cd032da096e75c5880a0f06c9078005e. Earlier queued run `53275895866` belongs to immediate prior head `507b24a9e0ddfb3601bd38d6cf54e35f2102b65a`; neither is a passing result yet.
+- Exact-head owner VMware validation of 41de5129cd032da096e75c5880a0f06c9078005e remains NOT RUN. Do not merge until current-head Actions are green and the owner runs the updated VMware validation block with exact SHA matches, all stages PASS, `ALL_BRANCHES=PASS`, test exit 0 and publisher exit 0.
