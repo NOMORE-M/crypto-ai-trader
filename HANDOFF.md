@@ -144,3 +144,12 @@ Owner directive: reduce the team to one implementation worker because the split 
 - The main PR branch now documents one-worker ownership, removes cross-lane waiting and staged two-lane merge logic, and confirms that the sole worker reads both legacy VM report files.
 - Current PR #523 head after consolidation and dynamic active-branch VM validation update: `1f37960f52580ecc5a5ec045f811d8705bded17a`. Refresh live before use.
 - Latest Actions run [52761034382](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/52761034382) on this head: change-record validator PASS; live resolver syntax/integration fixture PASS; Ruff FAIL and mypy FAIL on Python 3.11/3.12; pytest was IN_PROGRESS on both matrices at last inspection. Main's baseline Ruff is also known to fail, but there is no same-run main mypy/pytest comparison. VMware exact-head validation remains unrun by this coordinator. Do not merge until exact-head verification completes.
+
+
+## AI-TEAM-008 — SEQALERT closeout and next-task gate (2 Jan 2027)
+
+- Reconciled the shared `ai/team:QUEUE.md` after PR #527 completion. The stale ACTIVE/DRAFT entry is now DONE with exact candidate, owner VMware run, merge SHA and report publication evidence.
+- PR #527 is CLOSED / MERGED at `35687222e1e31d6389fee62b2b158a24062b6de5`; tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`; owner run `20270102T055051Z-137560`: full pytest 1,266 passed / 1 skipped, all required stages PASS, zero failures, `ALL_BRANCHES=PASS`, `PIN_VERIFICATION=PASS`. Main verified at merge; task branch deleted.
+- Live open-PR search returned zero. Worker-1 is STANDBY with no active/queued task. No successor was released.
+- Rationale: #94 remains OPEN / NOT ACCEPTED (Stage A HOLD; Stage B BLOCKED); #347 is closed with zero admitted historical exact ordinary-crypto Q_t rows; #376 remains an owner-governance hold with no approved trust root/issuer and related controls. #454/#486 empirical follow-ups remain NOT_EVALUABLE. Keep #454 and #486 open; do not imply market evidence, select a detector, fit thresholds or start empirical/production work.
+- Next lead action: wait for a material gate change or an owner governance decision; then reassess dependencies and release a narrowly scoped task. Keep `B=0.1` and paper/training/live safeguards unchanged.
