@@ -215,9 +215,17 @@ def _open_authority_directory() -> int:
         return descriptor
     except EvidenceAuthorizationError:
         if descriptor >= 0:
-            os.close(descriptor)
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
         raise
     except OSError as exc:
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
         raise EvidenceAuthorizationError(
             "The protected authority directory is missing or unreadable; "
             "real-data execution remains hard-locked."
