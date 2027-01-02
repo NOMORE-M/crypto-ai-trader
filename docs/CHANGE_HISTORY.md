@@ -2617,3 +2617,11 @@ VM result: fresh exact-head Ruff, strict mypy and pytest validation pending.
 - Merge commit: [689e708ef272d9ec7c5e573d1327f30cac2649c8](https://github.com/NOMORE-M/crypto-ai-trader/commit/689e708ef272d9ec7c5e573d1327f30cac2649c8)
 - Pull request: [#530](https://github.com/NOMORE-M/crypto-ai-trader/pull/530)
 - Summary: Consolidated executable scripts into purpose-owned runtime, validation, maintenance, evidence and research locations; moved all script tests under pytest/shell test directories; established one fail-closed quality runner and exact-ref VMware orchestrator; removed the W2-only runner and retired pinned wrapper; separated SQLite and false-alert CLIs from their reusable libraries; moved the local application start command to `scripts/runtime/run_application.py`; and published a canonical command catalogue. Preserved importable compatibility APIs, existing persisted data/schema contracts, paper-only/live-disabled/training-disabled safeguards, and the TOWNS hard-lock. No workflow YAML, owner-local data or trading behavior changed. Exact-head VMware validation remains pending.
+
+## PR #532 — fix(config): default model training and history bootstrap off
+
+- Merged (UTC): pending
+- Merge commit: pending
+- Pull request: [#532](https://github.com/NOMORE-M/crypto-ai-trader/pull/532)
+- Summary: Make absent configuration fail safe by defaulting scheduled model training and historical bootstrap to disabled in runtime config factories, dashboard setting defaults and `.env.example`. Preserve explicit environment/dashboard `true` overrides and the paper LONG Spot order notional. Add regressions for default config/factory construction, scheduling suppression and direct manual-queue rejection without invoking the HTTP route or starting training/bootstrap.
+- Validation: pending exact-head owner VMware no-merge run and W1 report publication.

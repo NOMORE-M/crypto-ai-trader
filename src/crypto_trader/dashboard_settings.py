@@ -98,7 +98,7 @@ SETTING_DEFINITIONS: tuple[SettingDefinition, ...] = (
     _s("APP_PREDICTION_HORIZONS", "Application runtime", "Prediction horizons", "Comma-separated independent prediction horizons, such as 15m,30m,1h,4h,8h,12h,18h,24h.", "text", "15m,30m,1h,4h,8h,12h,18h,24h"),
     _s("APP_CANDLE_HISTORY_LIMIT", "Application runtime", "Live candle history limit", "Maximum recent candles supplied to live inference.", "integer", "1000"),
     _s("APP_MINIMUM_HISTORY_CANDLES", "Application runtime", "Minimum candle history", "Minimum number of candles required before analysis.", "integer", "21"),
-    _s("APP_HISTORY_BOOTSTRAP_ENABLED", "Application runtime", "Historical bootstrap enabled", "Run the resumable historical candle bootstrap worker.", "boolean", "true"),
+    _s("APP_HISTORY_BOOTSTRAP_ENABLED", "Application runtime", "Historical bootstrap enabled", "Run the resumable historical candle bootstrap worker.", "boolean", "false"),
     _s("APP_HISTORY_BOOTSTRAP_CANDLES", "Application runtime", "Historical bootstrap target", "Closed candles requested per instrument by the bootstrap worker.", "integer", "60000"),
     _s("APP_HISTORY_BOOTSTRAP_WORKERS", "Application runtime", "Historical bootstrap workers", "Concurrent instrument workers for resumable history bootstrap.", "integer", "6"),
     _s("APP_MAX_INSTRUMENTS_PER_CYCLE", "Application runtime", "Instruments per cycle", "Rotating maximum number of instruments processed in one application cycle.", "integer", "50"),
@@ -115,7 +115,7 @@ SETTING_DEFINITIONS: tuple[SettingDefinition, ...] = (
     _s("APP_MODEL_REGISTRY_DATABASE_PATH", "Application runtime", "Model registry database path", "SQLite database for trained model artifacts and registry records. Changing it opens a separate registry; no artifacts are moved.", "path", "data/model_registry.sqlite3"),
     _s("APP_CORPORATE_ACTION_CATALOGUE_PATH", "Application runtime", "Corporate-action catalogue path", "Local point-in-time corporate-action event and completeness catalogue; missing or incomplete coverage fails closed.", "path", "data/corporate_action_catalogue.json"),
 
-    _s("APP_MODEL_TRAINING_ENABLED", "Model training", "Scheduled training enabled", "Enable automatic baseline training from completed local candles.", "boolean", "true"),
+    _s("APP_MODEL_TRAINING_ENABLED", "Model training", "Scheduled training enabled", "Enable automatic baseline training from completed local candles.", "boolean", "false"),
     _s("APP_MODEL_TRAINING_INTERVAL_SECONDS", "Model training", "Training interval (seconds)", "Scheduled retraining interval.", "number", "86400"),
     _s("APP_MODEL_TRAINING_RETRY_SECONDS", "Model training", "Training retry interval (seconds)", "Retry delay after an unsuccessful scheduled training attempt.", "number", "3600"),
     _s("APP_MODEL_TRAINING_HISTORY_CANDLE_LIMIT", "Model training", "Training candle history limit", "Maximum closed candles loaded per instrument for training.", "integer", "60000"),

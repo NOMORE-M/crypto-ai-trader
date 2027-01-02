@@ -1733,6 +1733,7 @@ def test_application_runtime_config_loads_protective_stop_settings() -> None:
             "APP_STOP_LOSS_FRACTION": "0.025",
             "APP_TAKE_PROFIT_FRACTION": "0.08",
             "APP_PAPER_ORDER_NOTIONAL": "75",
+            "APP_HISTORY_BOOTSTRAP_ENABLED": "true",
         }
     )
 
@@ -3151,6 +3152,11 @@ def test_model_training_runtime_config_loads_and_validates_schedule() -> None:
     )
 
     assert config.enabled is False
+    assert ModelTrainingRuntimeConfig().enabled is False
+    assert ModelTrainingRuntimeConfig.from_env({}).enabled is False
+    assert ModelTrainingRuntimeConfig.from_env(
+        {"APP_MODEL_TRAINING_ENABLED": "true"}
+    ).enabled is True
     assert config.interval_seconds == 7200
     assert config.retry_interval_seconds == 300
     assert config.history_candle_limit == 12000
@@ -3287,6 +3293,7 @@ async def test_scheduled_training_uses_bounded_parallel_instrument_workers(
     application.model_registry = SQLiteModelRegistry(":memory:")
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         history_candle_limit=100,
         maximum_concurrent_instruments=3,
@@ -3360,7 +3367,8 @@ async def test_scheduled_training_retries_insufficient_history_without_spamming(
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3415,7 +3423,8 @@ async def test_scheduled_training_builds_candidate_from_completed_stored_candles
             )
         )
     )
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=400,
         maximum_instruments_per_run=1,
         maximum_examples_per_horizon=300,
@@ -3550,7 +3559,8 @@ async def test_training_retries_immediately_when_horizon_configuration_changes()
     )
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -3590,6 +3600,7 @@ async def test_training_retries_immediately_after_training_config_changes() -> N
     application.model_registry = registry
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.20,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3639,6 +3650,7 @@ async def test_training_retries_immediately_when_market_feature_definition_chang
     application.model_registry = registry
     application.learning_module = _test_learning_module(outcome_labeler=labeler)
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3695,6 +3707,7 @@ async def test_training_retries_immediately_when_surge_stop_configuration_change
         outcome_labeler=original_labeler
     )
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3752,7 +3765,8 @@ async def test_training_retries_immediately_for_legacy_surge_label_version() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3801,6 +3815,7 @@ async def test_training_retries_when_promoted_models_are_missing_from_registry()
     application.model_registry = registry
     application.learning_module = _test_learning_module()
     application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,
         instrument_holdout_fraction=0.0,
         interval_seconds=86400,
         retry_interval_seconds=3600,
@@ -3880,7 +3895,8 @@ async def test_partial_active_model_coverage_retries_on_short_interval() -> None
     )
     application.model_registry = registry
     application.learning_module = _test_learning_module(outcome_labeler=test_labeler)
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3924,7 +3940,8 @@ async def test_scheduled_training_records_insufficient_labels_after_warmup() -> 
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=30,
         maximum_instruments_per_run=1,
         minimum_labelled_examples=200,
@@ -3954,7 +3971,8 @@ async def test_application_cycle_invokes_persisted_training_scheduler() -> None:
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         interval_seconds=86400,
         retry_interval_seconds=3600,
         history_candle_limit=100,
@@ -3982,7 +4000,8 @@ async def test_continuous_runtime_does_not_wait_for_background_training(monkeypa
     registry = SQLiteModelRegistry(":memory:")
     application.model_registry = registry
     application.learning_module = _test_learning_module()
-    application.model_training_config = ModelTrainingRuntimeConfig(instrument_holdout_fraction=0.0, 
+    application.model_training_config = ModelTrainingRuntimeConfig(
+        enabled=True,instrument_holdout_fraction=0.0, 
         history_candle_limit=100,
         maximum_instruments_per_run=1,
     )
@@ -6007,7 +6026,7 @@ async def test_manual_training_endpoint_bypasses_retry_and_rejects_duplicates() 
     from urllib.request import Request, urlopen
 
     application, trading, selected = make_application_runtime(with_model=False)
-    application.model_training_config = ModelTrainingRuntimeConfig()
+    application.model_training_config = ModelTrainingRuntimeConfig(enabled=True)
     application.learning_module = object()  # type: ignore[assignment]
     application.model_registry = object()  # type: ignore[assignment]
     application._running = True
@@ -6169,6 +6188,8 @@ async def test_local_runtime_factory_builds_safe_in_memory_paper_services() -> N
             "PAPER_TRADING_DATABASE_PATH": ":memory:",
             "APP_DATABASE_PATH": ":memory:",
             "APP_MODEL_REGISTRY_DATABASE_PATH": ":memory:",
+            "APP_MODEL_TRAINING_ENABLED": "true",
+            "APP_HISTORY_BOOTSTRAP_ENABLED": "true",
             "PAPER_TRADING_QUOTE_ASSET": "USDT",
             "APP_QUOTE_ASSET": "USDT",
             "APP_DASHBOARD_HOST": "127.0.0.1",
@@ -6287,6 +6308,10 @@ def test_application_runtime_config_defaults_to_eight_prediction_horizons() -> N
     config = ApplicationRuntimeConfig.from_env({})
 
     assert config.timeframe == "5m"
+    assert config.history_bootstrap_enabled is False
+    assert ApplicationRuntimeConfig.from_env(
+        {"APP_HISTORY_BOOTSTRAP_ENABLED": "true"}
+    ).history_bootstrap_enabled is True
     assert [item.name for item in config.prediction_horizons] == [
         "15m",
         "30m",
@@ -7529,3 +7554,95 @@ def test_round_trip_cost_rejects_locked_bid_ask() -> None:
     )
 
     assert estimate is None
+
+
+@pytest.mark.asyncio
+async def test_default_runtime_suppresses_training_bootstrap_and_manual_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application, trading, _ = make_application_runtime(
+        with_model=False,
+        timeframe="5m",
+        prediction_horizon=HORIZON_5M,
+    )
+    application.config = ApplicationRuntimeConfig.from_env(
+        {"APP_DATABASE_PATH": ":memory:"}
+    )
+    application.model_training_config = ModelTrainingRuntimeConfig.from_env({})
+    training_config = application.model_training_config
+    assert training_config is not None
+    application.learning_module = object()  # type: ignore[assignment]
+    application.model_registry = object()  # type: ignore[assignment]
+    application._running = True
+    scheduled_training_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def record_scheduled_training(
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        scheduled_training_calls.append((args, kwargs))
+
+    monkeypatch.setattr(
+        application,
+        "_run_training_background",
+        record_scheduled_training,
+    )
+
+    try:
+        await application.run_cycle()
+        await asyncio.sleep(0)
+
+        assert training_config.enabled is False
+        assert application.config.history_bootstrap_enabled is False
+        assert application._training_task is None
+        assert application._history_bootstrap_task is None
+        assert scheduled_training_calls == []
+
+        manual = await application._queue_manual_training()
+        assert manual["status"] == "disabled"
+        assert application._training_task is None
+        assert scheduled_training_calls == []
+    finally:
+        application._running = False
+        await trading.close()
+        application.close()
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_factory_uses_safe_defaults_with_isolated_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CorporateActionCatalogue,
+        "load",
+        classmethod(
+            lambda cls, _path: _test_corporate_action_catalogue()
+        ),
+    )
+    environ = {
+        "MARKET_DATA_DATABASE_PATH": str(tmp_path / "market.sqlite3"),
+        "PAPER_TRADING_DATABASE_PATH": str(tmp_path / "paper.sqlite3"),
+        "APP_DATABASE_PATH": str(tmp_path / "application.sqlite3"),
+        "APP_MODEL_REGISTRY_DATABASE_PATH": str(tmp_path / "registry.sqlite3"),
+        "APP_CORPORATE_ACTION_CATALOGUE_PATH": str(tmp_path / "catalogue.json"),
+    }
+    runtime = LocalApplicationRuntime.from_env(environ)
+    training_config = runtime.orchestrator.model_training_config
+
+    try:
+        assert training_config is not None
+        assert training_config.enabled is False
+        assert runtime.orchestrator.config.history_bootstrap_enabled is False
+        assert runtime.orchestrator.config.order_notional == Decimal("50")
+
+        runtime.orchestrator._schedule_history_bootstrap(
+            (instrument(),),
+            "synthetic-test-scope",
+            "synthetic-test-cycle",
+            BASE,
+        )
+        assert runtime.orchestrator._history_bootstrap_task is None
+    finally:
+        await runtime.close()
+
