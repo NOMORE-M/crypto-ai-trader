@@ -360,3 +360,35 @@ Preserve importable APIs, legacy persisted record and SQLite schema compatibilit
 
 ### First inspection
 No source changes at activation. Next actions: inspect all imports/path references and CLI/test coupling, then move tests/scripts in small behavior-preserving sets and update the single runner/docs. Exact-head VMware validation required before merge.
+
+## REPO-LAYOUT-529 — final validation handoff (2 Jan 2027)
+
+- Draft PR [#530](https://github.com/NOMORE-M/crypto-ai-trader/pull/530), branch `worker/repo-layout-cleanup-20270102`, base main `57e8bdc0df040159d30fa49108b962e9c93781a7`, exact candidate head `a936860b9828590148df29d1b1dc35e0ff7325f2`.
+- Live compare: 126 ahead / 0 behind; 45 paths changed (+2,557 / -3,321). PR is mergeable=true but remains DRAFT.
+- Canonical boundaries now: application libraries in `src/crypto_trader/`, reusable research in `src/crypto_trader/research/`, command entrypoints in `scripts/{runtime,validation,maintenance,evidence,research}/`, Python tests in `tests/`, shell harnesses in `tests/shell/`, operator docs in `docs/runbooks/`.
+- One runner: `scripts/validation/run_tests.sh`; one exact-ref VM orchestrator: `scripts/validation/vm_test.sh`; one append-only publisher: `scripts/validation/publish_vm_results.sh`. No W2 scoped runner, W2 override or #521-pinned wrapper remains. VM validation no longer runs broad branch cleanup. The separate cleanup CLI defaults to dry-run and requires explicit `--apply`.
+- CLI dispatch moved out of importable modules for SQLite, false-alert stress and local-app start. Legacy `main()` APIs are preserved as adapters. Research libraries moved to `crypto_trader.research`. All Python tests are pytest-discovered under `tests/`; shell regressions are under `tests/shell/`.
+- Central PR-history entry exists in `docs/CHANGE_HISTORY.md`. Workflows unchanged; inspected workflow files contain no references to old runner/command paths.
+- No executable test, Ruff, mypy or VMware run has been performed on this candidate from this session. Do not report PASS/GREEN or merge. Owner exact-head validation must run the complete block from `docs/coordination/VM_VALIDATION.md` with:
+
+```bash
+clear
+BRANCH="worker/repo-layout-cleanup-20270102"
+MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+VM_COMMAND="VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main $BRANCH"
+LOG_FILE="$(mktemp /tmp/crypto-ai-trader-vm.XXXXXX.log)"
+if VM_MAIN_RUNNER_OVERRIDE=scripts/validation/run_tests.sh bash scripts/validation/vm_test.sh --no-merge main "$BRANCH" > "$LOG_FILE" 2>&1; then
+    VM_TEST_EXIT=0
+else
+    VM_TEST_EXIT=$?
+fi
+cat "$LOG_FILE"
+if bash scripts/validation/publish_vm_results.sh --log "$LOG_FILE" --test-exit "$VM_TEST_EXIT" --main-sha "$MAIN_SHA" --command "$VM_COMMAND"; then
+    PUBLISH_EXIT=0
+else
+    PUBLISH_EXIT=$?
+fi
+printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EXIT"
+```
+
+- Acceptance requires exact EXPECTED/ACTUAL matches, both `main` and candidate `PASS:` results, `ALL_BRANCHES=PASS`, and publisher exit 0. Any failure stays recorded as failure; no merge. No application start, cleanup `--apply`, evidence run, owner data, trading or training activity is authorised by this validation.
