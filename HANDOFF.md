@@ -1,41 +1,28 @@
-# Current worker handoff — ACTIVE (2 January 2027)
+# Current worker handoff — STANDBY (2 January 2027)
 
-## Active assignment — REPO-LAYOUT-529
+## Latest completed task — REPO-LAYOUT-529
 
-- Canonical issue: [#529 — Repository-wide layout cleanup and single-owner script/test organization](https://github.com/NOMORE-M/crypto-ai-trader/issues/529).
-- Pull request: [#530 — refactor: consolidate repository layout and script ownership](https://github.com/NOMORE-M/crypto-ai-trader/pull/530).
-- Task branch: `worker/repo-layout-cleanup-20270102`.
-- Exact base `main`: `57e8bdc0df040159d30fa49108b962e9c93781a7`.
-- Exact candidate head: `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`.
-- Compare: 147 commits ahead / 0 behind; 46 changed files (+2,673 / -3,350).
-- Worker status: `VALIDATING`; PR #530 is OPEN / DRAFT / mergeable.
-- Canonical layout and validation command catalogue: `scripts/README.md`; owner VMware command and exact-ref process: `docs/coordination/VM_VALIDATION.md`.
+- Issue [#529 — Repository-wide layout cleanup and single-owner script/test organization](https://github.com/NOMORE-M/crypto-ai-trader/issues/529) is closed/completed.
+- PR [#530 — refactor: consolidate repository layout and script ownership](https://github.com/NOMORE-M/crypto-ai-trader/pull/530) was squash-merged on 2 January 2027. Merge commit: `689e708ef272d9ec7c5e573d1327f30cac2649c8`.
+- Merge was pinned to the exact tested candidate head `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`; exact base `main` was `57e8bdc0df040159d30fa49108b962e9c93781a7`.
+- GitHub confirms `main` is now exactly the merge commit and the source task branch `worker/repo-layout-cleanup-20270102` is absent.
+- Owner VMware run: `20270102T101407Z-155716`. Exact expected/actual SHAs matched for both refs. Base `main`: Ruff, mypy (30 files), full pytest (1,266 passed / 1 skipped), shell syntax, runner and cleanup regressions PASS; only the documented legacy publisher wrapper/runbook assertion was SKIP. Candidate: Ruff, mypy (34 files), full pytest (1,395 passed / 1 skipped), shell syntax, runner, cleanup and full publisher regressions PASS. Both refs had `STAGE_FAILURE_COUNT=0` and `ALL_STAGES=PASS`; aggregate `ALL_BRANCHES=PASS`, `VM_TEST_EXIT=0`, `RESULTS_PUBLISH_EXIT=0`.
+- W1 report published append-only at `vm-results` commit `b73975af8dc7d65a41feee559077e90966eb714b`, in `VM Results W1.txt`. No W2 report content was changed.
+- GitHub Actions run [53278120914](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/53278120914) also passed on exact candidate head: Python 3.11 and 3.12 Ruff, strict mypy, full pytest (1,395 passed / 1 skipped each), and change-history check.
+- PR classification `money-path` reflects the branch cleanup and VMware orchestration scripts touched; no product/trading behavior was changed. No independent review is being represented as completed, and this merge did not unlock the live gate.
+- No application/runtime start, branch cleanup `--apply`, TOWNS evidence execution, training, calibration, capture, replay, testnet or live operation was run. Owner-local untracked files and databases/settings/credentials were left untouched.
+- Final layout: importable code under `src/crypto_trader/`; CLIs under `scripts/{runtime,validation,maintenance,evidence,research}/`; all tests under `tests/`; operational guidance under `docs/runbooks/`.
 
-### Current validation checkpoint
-
-GitHub Actions run [53278120914](https://github.com/NOMORE-M/crypto-ai-trader/actions/runs/53278120914) completed SUCCESS on the exact candidate head `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`:
-
-- Python 3.11: repository Ruff PASS, strict mypy PASS (34 source files), full pytest PASS (1,395 passed / 1 skipped).
-- Python 3.12: same results.
-- Required PR change-history check: PASS.
-
-The prior owner VMware run on candidate `41de5129cd032da096e75c5880a0f06c9078005e` had all candidate stages PASS, including the full publisher regression. Its base `main` run failed only on the pre-migration legacy publisher harness's final static assertion for the retired owner wrapper/runbook heading. The correction at `5b55733b3e00c0331993d8f4f5c89a18475a1f12` now lets pre-migration main explicitly SKIP only that obsolete publisher assertion while retaining its runner and cleanup regressions; the migrated candidate must still run and PASS the complete replacement publisher regression.
-
-**Exact-head owner VMware validation for `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8` has NOT RUN.** Do not merge until the current documented command validates exact main and candidate SHAs, main records `ALL_STAGES=PASS` with only the documented legacy publisher SKIP, candidate passes every stage including full publisher, and the aggregate reports `ALL_BRANCHES=PASS`, `VM_TEST_EXIT=0`, and `RESULTS_PUBLISH_EXIT=0`. Keep PR #530 draft until that evidence is reviewed.
-
-### Scope and safety boundaries
-
-The change consolidates package code, runtime/research/maintenance/evidence CLIs, validation orchestration, Python tests and shell regressions into their canonical directories. No workflow YAML, persisted schema, model/Q_t contract, or LONG-only Spot behavior changed. Preserve the paper-only / training-disabled / live-disabled and #376 TOWNS hard-lock controls.
-
-Do not run the application, branch cleanup with `--apply`, TOWNS evidence, training, calibration, capture/replay/backfill, testnet or live operations. Do not touch owner-local untracked files or databases/settings/credentials. Keep `vm-results` append-only.
-
-## Latest completed assignment — SEQALERT-454-SYNTHETIC
+## Previous completed task — SEQALERT-454-SYNTHETIC
 
 - Research-lead release: issue #454 comment [8298922621](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8298922621).
 - PR [#527](https://github.com/NOMORE-M/crypto-ai-trader/pull/527) was squash-merged on 2 January 2027 at `35687222e1e31d6389fee62b2b158a24062b6de5`, pinned to tested candidate `f356b05f8110d089bbd3f872436c623e1b441157`.
-- Exact owner VMware run `20270102T055051Z-137560` passed on exact main `aff95a108ad910ef51e442644c6e594ff05356c7` and candidate: focused pytest 20 passed, full pytest 1,266 passed / 1 skipped, Ruff, strict mypy, fail-closed regression and all runner stages passed; zero stage failures and `ALL_BRANCHES=PASS`.
-- Worker completion checkpoint: issue #454 comment [8300272642](https://github.com/NOMORE-M/crypto-ai-trader/issues/454#issuecomment-8300272642). The synthetic comparison selected no winner, fit no threshold, and makes no market-performance or real-world false-alarm guarantee. Issue #454 remains open for any separately authorised future work.
-- Worker 1 is now working on REPO-LAYOUT-529; no further #454 implementation is authorised without a fresh release.
+- Exact owner VMware run `20270102T055051Z-137560` passed on exact main and candidate with focused pytest 20 passed, full pytest 1,266 passed / 1 skipped, Ruff, strict mypy, fail-closed regression and all runner stages; zero stage failures and `ALL_BRANCHES=PASS`.
+- The synthetic comparison chose no winner, fit no threshold and makes no market-performance or real-world false-alarm guarantee. Issue #454 remains open for any separately authorised future work.
+
+## Worker status and next step
+
+Worker 1 is STANDBY. No queued implementation task remains in this member's current state. Do not select or start another task based on historical handoff snapshots; wait for an explicit research-lead release in the Git-native control plane.
 
 ---
 
