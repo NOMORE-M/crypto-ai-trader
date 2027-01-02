@@ -27,6 +27,7 @@ from crypto_trader.sqlite_maintenance import (
     verify_stores,
 )
 
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify or back up the local Crypto AI Trader SQLite stores."
