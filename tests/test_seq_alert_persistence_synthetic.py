@@ -1,23 +1,38 @@
 from __future__ import annotations
 
+import importlib.util
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
-from scripts.seq_alert_persistence_synthetic import (
-    H_TAU_CELLS,
-    POLICY_PERSISTENCE,
-    POLICY_SINGLE,
-    SYNTHETIC_CROSSING_THRESHOLD,
-    BarStatus,
-    EpisodeOutcome,
-    ScanStatus,
-    SyntheticScenario,
-    build_synthetic_scenarios,
-    render_report,
-    run_scenario,
-    scan_episode,
+
+_MODULE_NAME = "_seq_alert_persistence_synthetic"
+_MODULE_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "seq_alert_persistence_synthetic.py"
 )
+_MODULE_SPEC = importlib.util.spec_from_file_location(_MODULE_NAME, _MODULE_PATH)
+if _MODULE_SPEC is None or _MODULE_SPEC.loader is None:
+    raise ImportError(f"Could not load synthetic alert harness from {_MODULE_PATH}")
+_MODULE = importlib.util.module_from_spec(_MODULE_SPEC)
+sys.modules[_MODULE_NAME] = _MODULE
+_MODULE_SPEC.loader.exec_module(_MODULE)
+
+H_TAU_CELLS = _MODULE.H_TAU_CELLS
+POLICY_PERSISTENCE = _MODULE.POLICY_PERSISTENCE
+POLICY_SINGLE = _MODULE.POLICY_SINGLE
+SYNTHETIC_CROSSING_THRESHOLD = _MODULE.SYNTHETIC_CROSSING_THRESHOLD
+BarStatus = _MODULE.BarStatus
+EpisodeOutcome = _MODULE.EpisodeOutcome
+ScanStatus = _MODULE.ScanStatus
+SyntheticScenario = _MODULE.SyntheticScenario
+build_synthetic_scenarios = _MODULE.build_synthetic_scenarios
+render_report = _MODULE.render_report
+run_scenario = _MODULE.run_scenario
+scan_episode = _MODULE.scan_episode
 
 
 def _scenario(scenario_id: str) -> SyntheticScenario:
