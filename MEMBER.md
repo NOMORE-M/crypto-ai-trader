@@ -28,13 +28,12 @@ There is no W1-vs-W2 code fence anymore. The active task's scope and protected c
 
 **Current assignment:** `TOWNS-TRUST-001` on [issue #376](https://github.com/NOMORE-M/crypto-ai-trader/issues/376), released by owner/research-lead comment [8307796981](https://github.com/NOMORE-M/crypto-ai-trader/issues/376#issuecomment-8307796981).
 
-- Implement the approved offline Ed25519 trust root verification, DSSE v1 typed attestations for distinct data-readiness and per-run task permissions, versioned trust metadata/revocation/expiry, owner-only persistent STOP read checks, and durable one-shot nonce claims using a file-based mechanism.
-- Fixed authority root path: `/var/lib/crypto-ai-trader/evidence-authority/`. Code must read it fail-closed; do not provision or mutate it.
-- Runner may read STOP/trust state but must not write or clear it. Owner alone may activate/clear STOP using privileged local OS access.
-- Tests use temporary directories and synthetic keys/data only. Keep runner hard-locked by default.
-- Prohibited: actual host directory provisioning/chmod/chown/write; real owner private key generation/storage; TOWNS runner/helper invocation; owner DB/WAL/SHM/settings/credentials/manifest access; public network/data requests; app/runtime, capture, backfill, training, replay, calibration, evaluation, promotion, testnet/live; workflow edits.
-- Base main: `ff1c6d395d06c8e32e423064dab711dc63deea3a`. Exact-head owner VMware no-merge and local focused/static/full checks required before merge. No test/VM result is claimed yet.
-- The local resolver cannot be run until an actual repository checkout is mounted in this session.
+- Draft PR [#533](https://github.com/NOMORE-M/crypto-ai-trader/pull/533) is open on `worker/towns-trust-001-20270102`, exact head `69b874a2657604d34e95891e5467dee26c3edb1f`, base/current main `ff1c6d395d06c8e32e423064dab711dc63deea3a`. Seven changed paths, including the verifier, runner permit integration, synthetic tests, `cryptography>=51.0.1`, two runbooks and one change-history record.
+- Implemented offline Ed25519 root pinning, typed DSSE readiness/task statements, strict scope/expiry checks, persistent owner-only STOP, append-only one-shot nonce claims, rollback checkpoint, permit binding to exact cohort/fetch scope, manifest path gating and per-request/side-effect STOP checks.
+- Tests are deterministic and use temporary directories/synthetic keys. They have **NOT RUN** in this worker session. Ruff, strict mypy, full pytest, shell tests and exact-head VMware validation are also **NOT RUN** because no project checkout or SSH/VM tool is mounted.
+- Exact-head owner VMware no-merge validation request and command are in [#376 comment 8308473692](https://github.com/NOMORE-M/crypto-ai-trader/issues/376#issuecomment-8308473692). PR remains DRAFT until exact validation. Do not merge or mark accepted.
+- The runner remains hard-locked. No actual host authority directory was provisioned or modified; no real private key, runner/helper, owner data, app/runtime, public market fetch, quote capture, backfill, training, replay, calibration, evaluation, promotion, TOWNS run, testnet or live activity occurred.
+- Important deployment boundary: a local file hash chain cannot autonomously detect a complete rollback restoring both the exact predecessor ledger prefix and still-valid task envelope. The runbook requires the owner to use storage excluded from rollback-capable snapshots/backups or an independent monotonic anchor, and STOP/re-enrolment after uncertain restore. The code uses `/etc/crypto-ai-trader/evidence-root.pin` as proposed OOB pin path; owner confirmation is required before provisioning.
 
 
 ## Routine authority
