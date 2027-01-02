@@ -5,6 +5,10 @@ has one owner and one canonical path. Python tests live under `tests/`;
 shell regression harnesses live under `tests/shell/`. No tests or operating
 documentation belong inside `scripts/`.
 
+## Runtime
+
+- Local paper application: `python scripts/runtime/run_application.py`. This starts the local application and is not part of the validation runner. Do not invoke it during repository-only validation or while the owner has not explicitly requested an application start.
+
 ## Validation — one runner
 
 - Full local quality suite: `bash scripts/validation/run_tests.sh`.
