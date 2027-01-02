@@ -5,13 +5,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from scripts.seq_alert_persistence_synthetic import (
+    BarStatus,
+    EpisodeOutcome,
     H_TAU_CELLS,
     POLICY_PERSISTENCE,
     POLICY_SINGLE,
-    SYNTHETIC_CROSSING_THRESHOLD,
-    BarStatus,
-    EpisodeOutcome,
     ScanStatus,
+    SYNTHETIC_CROSSING_THRESHOLD,
     SyntheticScenario,
     build_synthetic_scenarios,
     render_report,
@@ -127,7 +127,10 @@ def test_persistent_evidence_is_not_backdated() -> None:
     assert persistence.alert is not None
     assert reference.alert.bar_index == 1
     assert persistence.alert.bar_index == 2
-    assert persistence.alert.available_at == episode.cells[0].bars[2].forecast_available_at
+    assert (
+        persistence.alert.available_at
+        == episode.cells[0].bars[2].forecast_available_at
+    )
     assert persistence.alert.available_at > reference.alert.available_at
 
 
@@ -193,7 +196,7 @@ def test_missing_stale_gap_and_incomplete_support_are_not_zero_scores() -> None:
             assert cell["unavailable_bar_observation_count"] == 1
 
 
-def test_out_of_order_forecast_availability_is_not_evaluable_and_not_reordered() -> None:
+def test_out_of_order_availability_is_not_evaluable_or_reordered() -> None:
     episode = _scenario("persistent_early_evidence").episodes[0]
     trace = episode.cells[0]
     first, second = trace.bars[:2]
@@ -265,7 +268,7 @@ def test_valid_new_physical_episode_rearms_but_same_episode_does_not() -> None:
     assert persistence["duplicate_cell_alerts_suppressed"] == 54
 
 
-def test_sparse_one_cell_and_dense_twenty_eight_cell_views_are_one_exposure_each() -> None:
+def test_sparse_and_dense_views_are_one_exposure_each() -> None:
     report = run_scenario(_scenario("sparse_vs_dense_cell_crossing"))
     persistence = report["policies"][POLICY_PERSISTENCE]
 
@@ -302,15 +305,27 @@ def test_weekly_clustered_no_event_days_report_every_day_and_full_denominator() 
     assert persistence["complete_eligible_utc_day_denominator"] == 21
     assert persistence["false_unique_physical_episodes_per_complete_day"] == "0.714286"
     assert len(daily) == 21
-    assert [item["false_unique_physical_episode_count"] for item in daily[:5]] == [1] * 5
-    assert [item["false_unique_physical_episode_count"] for item in daily[5:7]] == [0, 0]
-    assert [item["false_unique_physical_episode_count"] for item in daily[7:12]] == [1] * 5
-    assert [item["false_unique_physical_episode_count"] for item in daily[12:14]] == [0, 0]
-    assert [item["false_unique_physical_episode_count"] for item in daily[14:19]] == [1] * 5
-    assert [item["false_unique_physical_episode_count"] for item in daily[19:]] == [0, 0]
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[:5]
+    ] == [1] * 5
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[5:7]
+    ] == [0, 0]
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[7:12]
+    ] == [1] * 5
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[12:14]
+    ] == [0, 0]
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[14:19]
+    ] == [1] * 5
+    assert [
+        item["false_unique_physical_episode_count"] for item in daily[19:]
+    ] == [0, 0]
 
 
-def test_missing_early_episode_stays_in_full_denominator_and_recall_not_evaluable() -> None:
+def test_missing_early_episode_keeps_full_denominator_but_recall_is_unknown() -> None:
     scenario = _scenario("missing_forecast_support")
     episode = scenario.episodes[0]
     early_episode = replace(
