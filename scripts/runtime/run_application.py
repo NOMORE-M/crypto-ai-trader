@@ -8,5 +8,6 @@ executable command dispatch outside the importable `src/crypto_trader` package.
 from __future__ import annotations
 
 from crypto_trader.learning_application import main
+
 if __name__ == "__main__":
     main()
