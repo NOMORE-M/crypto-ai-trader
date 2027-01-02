@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Bounded, read-only TOWNS reference-case evaluator.
 
-The future runner design is limited to public Binance Spot klines and
-precomputed forecasts. It never trains, calibrates, reads the registry or
-owner stores, or submits orders. Real-data execution is currently
-unconditionally hard-locked because no trusted authorization mechanism has
-been approved. Caller-controlled flags and manifest fields are not authority.
+The runner consumes public Binance Spot klines and precomputed forecasts only.
+It never trains, calibrates, reads the registry or owner stores, or submits
+orders. Execution requires the owner-provisioned offline trust authority,
+separate signed readiness/task statements and a consumed one-shot nonce.
+Caller-controlled flags and manifest self-claims are never authority.
 """
 from __future__ import annotations
 
@@ -784,10 +784,6 @@ async def fetch_public_candles(
         _require_run_permit(permit)
     except EvidenceAuthorizationError as exc:
         raise EvidenceRunError(str(exc)) from exc
-    try:
-        _require_run_permit(permit)
-    except EvidenceAuthorizationError as exc:
-        raise EvidenceRunError(str(exc)) from exc
     config = MarketIntelligenceConfig(
         rest_base_url=BINANCE_PUBLIC_REST, request_timeout_seconds=20.0,
         max_retries=3, retry_backoff_seconds=1.0,
@@ -989,10 +985,6 @@ async def run_towns_case(
             _require_run_permit(permit)
         except EvidenceAuthorizationError as exc:
             raise EvidenceRunError(str(exc)) from exc
-        try:
-            _require_run_permit(permit)
-        except EvidenceAuthorizationError as exc:
-            raise EvidenceRunError(str(exc)) from exc
         (output / "preflight-failure.json").write_text(
             json.dumps({
                 "status": "INCOMPLETE_PUBLIC_CANDLE_FETCH",
@@ -1055,6 +1047,10 @@ async def run_towns_case(
             "cohort_manifest_sha256": cohort_digest,
             "forecast_manifest_sha256": forecast_digest,
         }
+        try:
+            _require_run_permit(permit)
+        except EvidenceAuthorizationError as exc:
+            raise EvidenceRunError(str(exc)) from exc
         (output / "preflight-failure.json").write_text(
             json.dumps(json_value(failure), indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
