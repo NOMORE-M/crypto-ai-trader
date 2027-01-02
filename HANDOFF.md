@@ -1,17 +1,22 @@
-# Current active task — LABEL-335 (1 January 2027)
+# Current worker status — STANDBY (2 January 2027)
 
-**Status: ACTIVE / owner continuation release.** PR [#335](https://github.com/NOMORE-M/crypto-ai-trader/pull/335) and its existing branch are the next serial implementation assignment following completion of LONGONLY-359. Owner release: [PR comment 8283911993](https://github.com/NOMORE-M/crypto-ai-trader/pull/335#issuecomment-8283911993).
+**No active implementation task is released.** LABEL-335 is complete, validated and merged. Keep this file as the current handoff; older task records remain below.
 
-- **Branch:** `w2/c8-learning-labels-extraction-20261224` (legacy name; the sole worker-1 now owns this `w2/*` branch).
-- **Current main:** `118e5d1da8040a738d871269697becbf2666c73c`.
-- **Existing PR branch head:** `b66d573a6a3c3d590dcd931c54f2e538046bc26f`.
-- **Compare:** 14 ahead / 225 behind; diverged. Merge base `e3b9d9dd7d21b3a68b5ca8c043a36aa0726df23c`.
-- **Current repository evidence:** `src/crypto_trader/learning_labels.py` is absent from main; `OutcomeLabel` and label implementation remain in `learning_application.py`. The extraction is still outstanding.
-- **Sync completed:** normal two-parent merge commit `b66d573a6a3c3d590dcd931c54f2e538046bc26f`; parents are original task head `06d2489000532b677e3f8c803d298bd9d4ebfc3f` and pinned main `118e5d1da8040a738d871269697becbf2666c73c`.
-- **Current compare:** 15 ahead / 0 behind; GitHub reports the PR mergeable. The seven-path scope is unchanged.
-- **Next action:** inspect the complete post-sync diff and characterize the extraction; run tests, changed-path Ruff, strict mypy and full pytest. Stop on behavior drift or scope expansion; then request exact-head owner VMware no-merge validation.
+## Completed task — LABEL-335 / PR #335
 
-## Last completed task — LONGONLY-359
+- **Final candidate:** `b2d6443e6e171a49f30385e3fe0718f55cc5dc4a`.
+- **Validation baseline:** main `118e5d1da8040a738d871269697becbf2666c73c`.
+- **Owner VMware run:** `20270102T035909Z-116725`; prechecks PASS; both exact refs `FINAL_BRANCH_RESULT=PASS`, `ALL_STAGES=PASS`, `STAGE_FAILURE_COUNT=0`; aggregate `ALL_BRANCHES=PASS`. The published summary omitted per-suite test totals.
+- **Merge:** PR #335 squash-merged as `aff95a108ad910ef51e442644c6e594ff05356c7` on 2 January 2027 at 04:01:14 UTC. Current main is at that merge commit. Issue #335 is closed, and the feature branch was removed.
+- **Delivered:** extracted `OutcomeLabel`, historical validation/diagnostics and LONG exit simulation into `src/crypto_trader/learning_labels.py`; retained public and legacy re-exports through `learning_application.py`; added characterization and compatibility tests. The extracted implementation matched its pre-extraction source block exactly; no label/feature/model/schema/trading semantics changed.
+- **Safety:** no owner data/runtime, market-data reads, quote capture, replay/backfill, training, calibration fitting, candidate selection, promotion, testnet or live activity. #94 remains OPEN / NOT ACCEPTED; paper/training/live gates unchanged.
+
+## Next assignment
+
+None has been released. Remain STANDBY. Wait for a mission-priority assignment in the canonical `ai/team:QUEUE.md`; do not self-assign parked documentation/cleanup or any data/training/live task.
+
+
+## Previous completed task — LONGONLY-359
 
 PR #359 was squash-merged at `118e5d1da8040a738d871269697becbf2666c73c`, pinned to tested candidate `e0ff2518725a91230ab77d4970cd70100075fd02`. Issue #345 is closed/completed. Exact owner VMware run `20270101T145746Z-85225` passed on main and candidate with zero failures; candidate full pytest 1,244 passed / 1 skipped and focused application tests 180 passed. Published worker report commit: `c9e57d4a25eee7480a6f373ca71fc03d7e5cd8a9`.
 
