@@ -384,3 +384,13 @@ Resume cohort work only when worker-1 updates its own state and starts COHORT-B-
 - ai/team:QUEUE.md updated at commit af66dd81147a17b6ea032d87d5655395a262a11f: #94 remains OPEN / NOT ACCEPTED; Stage A HOLD / NOT STARTED; Stage B BLOCKED / NOT RE-SCOPED. Option B remains approved and 542-instrument universe reference-only.
 - Worker-1 member state records COHORT-B-001 DONE and STANDBY. No successor is released: a future public-source retrieval/completeness task needs a workable retrieval path and fresh bounded release. #376 still awaits owner security/governance decisions; #454/#486 empirical work remains blocked by the empty cohort.
 - No owner data, quote capture, runtime, backfill, training, replay, calibration, held-out/economic evaluation, promotion, TOWNS runner, testnet or live activity performed or authorized.
+
+
+## #376 — owner-approved single-root and emergency STOP policy (2 January 2027)
+
+- Owner selected one owner-controlled offline Ed25519 root and explicitly requires an independent persistent emergency STOP for root-key loss/compromise. Decision recorded on #376 comment 8307675932 and mission board #334 comment 8307676490.
+- STOP must be activatable without signing key, override even valid unexpired attestations/unused nonces, persist across restart/reboot, block new runs and request cancellation of any active run at safe checkpoints. Scope is TOWNS evidence-runner side effects only; ordinary paper-trading safeguards are unchanged.
+- Lost-key recovery cannot be authorised by that lost key: owner local recovery, replacement key generation, out-of-band public fingerprint verification, trust-epoch increment and reissue of all attestations; clear STOP only as final owner action. Invalid/missing trust metadata or missing/corrupt/rollback-uncertain nonce state remains DENY.
+- Proposed format remains TUF-style versioned root metadata plus two DSSE typed attestations (data-readiness and distinct per-run one-shot permission). Nonce use must be durably consumed before any side effect. No SQLite/WAL/SHM may be created or modified under main AGENTS.md.
+- Remaining owner choices before implementation: exact protected authority-directory path on runner host, OS owner/group/mode and STOP activator, and nonce/attestation backup/restore policy (uncertain rollback => STOP). Shared queue update: 7e565f9caf76e656fda322a750a6a1481b3a013a.
+- No implementation, runner invocation or worker successor is released yet. Keep TOWNS hard-locked.
