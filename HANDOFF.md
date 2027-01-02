@@ -423,3 +423,15 @@ printf 'VM_TEST_EXIT=%s RESULTS_PUBLISH_EXIT=%s\\n' "$VM_TEST_EXIT" "$PUBLISH_EX
 - VM overall status was correctly FAIL because main shell-publisher harness exited 1; `ALL_BRANCHES=FAIL`; `VM_TEST_EXIT=1`. Report publication independently succeeded (`RESULTS_PUBLISH_EXIT=0`) and recorded `6ccd26cc7f27581e32bfaeea4a4557c24534968b`.
 - Corrective commit `5b55733b3e00c0331993d8f4f5c89a18475a1f12` changes only pre-migration-main compatibility dispatch: main still runs legacy runner and cleanup regressions, but records the obsolete publisher wrapper/runbook contract as `SKIP` with an explicit reason. Migrated candidate still runs all three replacement shell regression harnesses, including full publisher. The next doc commit adds the rationale to `docs/coordination/VM_VALIDATION.md`.
 - Current branch head after runbook clarification is `bbbf027583190478b0ee2654c9ec0b92c9dbd2d8`; compare 147 ahead / 0 behind; PR #530 remains DRAFT. GitHub Actions and exact-head owner VMware validation have not yet completed on this latest head. Next step: current-head CI green, then rerun exact-head owner command. Require main `ALL_STAGES=PASS` with only the documented superseded publisher stage SKIP, candidate all stages PASS, both exact SHA matches, `ALL_BRANCHES=PASS`, VM exit 0 and publisher exit 0. No merge or DONE before then.
+
+
+
+## SAFE-DEFAULTS-001 — active pickup (2 January 2027)
+
+- Canonical issue: [#531](https://github.com/NOMORE-M/crypto-ai-trader/issues/531), released to worker-1 by research-lead comment 8305038120.
+- Task branch: `worker/safe-defaults-001-20270102`, created from exact main `512f071f33e6f0ece88c7d352438d20193156e57`. The branch currently contains only the base commit; no PR has been opened yet.
+- Change only the default for `ModelTrainingRuntimeConfig.enabled`, missing environment fallbacks for `APP_MODEL_TRAINING_ENABLED` and `APP_HISTORY_BOOTSTRAP_ENABLED`, `.env.example`, and directly relevant regression tests/guidance. Absent configuration must disable both training and history bootstrap. Explicit `true` environment overrides remain supported unchanged.
+- Test default dataclass/factory/default-runtime construction, suppression of scheduled training/bootstrap, and rejection of the internal manual queue helper without enqueueing. Use isolated stubs and temporary paths; do not start the app or call the HTTP route.
+- Preserve `APP_PAPER_ORDER_NOTIONAL` exactly and keep paper LONG Spot execution/risk/exit behavior unchanged. Do not access owner-local data, database, registry, credentials, model artifacts, paper ledger or catalogue. No training/bootstrap/backfill, market data/replay, calibration, threshold selection, promotion, testnet/live or workflow edits.
+- Required acceptance: focused tests, Ruff, strict mypy, full pytest, shell regressions, then exact-main/exact-candidate owner VMware no-merge PASS and successful W1 report publication. Merge only under current main `AGENTS.md` §6.
+- Current implementation checks have not yet been run. Continue by tracing the config definitions, default runtime composition, scheduler creation and manual queue guard before writing the smallest targeted change.
